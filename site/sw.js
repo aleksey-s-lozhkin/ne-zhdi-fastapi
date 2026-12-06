@@ -1,6 +1,6 @@
 // Сгенерировано tools/gen_sw.cjs — не править руками.
 // Пересобрать после добавления страниц или картинок: node tools/gen_sw.cjs
-const CACHE = "nz-fastapi-v7d24ba01";
+const CACHE = "nz-fastapi-v335c548e";
 const PRECACHE = [
   "./404.html",
   "./assets/app.js",

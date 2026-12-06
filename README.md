@@ -28,7 +28,7 @@ python3 -m http.server 8901 --bind 127.0.0.1   # из этой папки
 ```
 
 Публикация — в отдельный репозиторий `ne-zhdi-fastapi` на GitHub Pages:
-`https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/`.
+`https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/` (опубликован 6.12.2026, ветка `gh-pages`).
 
 ## Проверки
 

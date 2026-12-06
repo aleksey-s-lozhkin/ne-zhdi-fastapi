@@ -73,3 +73,5 @@ node tools/preview.cjs    # скриншоты 1280/390 в /tmp/nz-preview
 Проверка времени: чипы 30–35/35–40 (урок) + «отдельный заход» у задач + сборки 45–60; согласованность обещаний на обложке, карте, README и в план-доках.
 
 PWA: манифест с PNG-иконками (192/512/maskable/apple-touch), manifest и apple-touch-icon на всех 66 страницах; страница `site/install.html` (Android, iOS, Windows/macOS/Linux, Firefox, проверка офлайна) в `course.js` и футерах; CDP-аудит — 0 ошибок манифеста и установки; офлайн-кэш 108 файлов.
+
+Публикация: репозиторий `aleksey-s-lozhkin/ne-zhdi-fastapi` создан, `main` и `gh-pages` запушены; GitHub Pages собрал сайт — https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/ (status built, 6.12.2026). Live-проверка: index/install/manifest/sw/иконки/404 — 200; CDP: 0 ошибок манифеста и установки, SW active, офлайн-кэш 108 файлов.
