@@ -1,0 +1,580 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 30. Модель против схемы — Не жди</title>
+<meta name="description" content="LinkRow против LinkCreate и LinkRead: зачем две модели на одну сущность, from_attributes и model_validate от ORM-объекта, почему нельзя отдавать ORM наружу, где живёт преобразование и что показывают реальные ответы FastAPI.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+</head>
+<body data-page="day-30" data-part="4">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 30 · модель и схема</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>30</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 30 · Часть IV. Данные</div>
+      <h1>Модель против схемы</h1>
+      <p class="dayhead__lead">В базе ссылка лежит строкой таблицы, у клиента — JSON с полями контракта. Между ними два разных класса и один переход. Сегодня разберём, зачем «Полке» и <code class="inl">LinkRow</code>, и <code class="inl">LinkRead</code>, где происходит превращение и что ломается, если отдать ORM наружу.</p>
+      <div class="meta">
+        <span class="chip">⏱ 35–40 минут · урок</span>
+        <span class="chip">🪞 ORM и Pydantic</span>
+        <span class="chip">🔁 model_validate</span>
+        <span class="chip">🧪 Postgres и asyncpg</span>
+        <span class="chip">🎯 задача: чтение с БД</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>На складе у коробки есть штрих-код, место на полке и дата приёмки. Но клиенту выдают не коробку и не складскую накладную, а бланк: номер, название, теги, дата. Одно и то же, разные бумаги.</p>
+        <p><code class="inl">LinkRow</code> — коробка с накладной. <code class="inl">LinkRead</code> — бланк выдачи. Сегодня научимся превращать одно в другое и не показывать клиенту склад.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Три вопроса из прошлых дней. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Что задают <code class="inl">Mapped</code> и <code class="inl">mapped_column</code> в SQLAlchemy 2.0? <details><summary>Показать ответ</summary><p>Описание столбцов таблицы прямо в классе: тип, первичный ключ, уникальность, умолчание. Класс-наследник <code class="inl">DeclarativeBase</code> описывает таблицу, а не JSON.</p></details></li>
+        <li>Что делает <code class="inl">async_sessionmaker</code> и <code class="inl">AsyncSession</code>? <details><summary>Показать ответ</summary><p>Фабрика сессий и сама сессия — «единица работы»: через неё выполняют <code class="inl">select</code>, она копит изменения и закрывается после запроса.</p></details></li>
+        <li>Что делает <code class="inl">response_model</code>? <details><summary>Показать ответ</summary><p>Проверяет ответ по Pydantic-схеме и отсекает всё лишнее: клиент получает только поля контракта. Если ответ не подходит — сервер отвечает 500.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="two">
+      <div class="kicker">Два класса</div>
+      <h2 class="h2"><span class="badge">🪞</span>Одна сущность в двух ролях</h2>
+      <p>Соблазн — завести один класс и использовать его везде: и таблицу описать, и тело запроса принять, и ответ вернуть. Пока проект маленький, это работает. Потом таблице нужен новый служебный столбец, и он тут же появляется в API. Или клиенту нужно поле, которого в таблице нет, — и приходится врать в модели.</p>
+      <p>Поэтому роли разделяют. <code class="inl">LinkRow</code> живёт в <code class="inl">app/orm.py</code> и описывает строку таблицы. <code class="inl">LinkCreate</code> и <code class="inl">LinkRead</code> живут в <code class="inl">app/models.py</code> и описывают контракт: что клиент присылает и что получает. Это два независимых изменения: миграция базы не обязана менять API, а новое поле ответа не обязано появляться в базе.</p>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Класс</th><th>Где живёт</th><th>Роль</th><th>Поля</th></tr></thead>
+          <tbody>
+            <tr><td><code>LinkRow</code></td><td><code>app/orm.py</code></td><td>строка таблицы <code>links</code></td><td>все столбцы, включая служебные</td></tr>
+            <tr><td><code>LinkCreate</code></td><td><code>app/models.py</code></td><td>тело запроса</td><td><code>url</code>, <code>title</code>, <code>description</code>, <code>tags</code>, <code>is_public</code></td></tr>
+            <tr><td><code>LinkRead</code></td><td><code>app/models.py</code></td><td>ответ клиенту</td><td>то же плюс <code>id</code> и <code>created_at</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>У этих классов разная частота изменений. Колонка в таблице меняется миграцией и требует бэкапа; поле в ответе меняется правкой схемы и обсуждением с клиентом. Пока класс один, каждое такое изменение приходится делать дважды — и однажды забыть про вторую сторону. Два класса стоят пары строк кода и экономят часы на согласовании.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/orm.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from datetime import datetime
+
+from sqlalchemy import Boolean, DateTime, Integer, Text, func, text
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class LinkRow(Base):
+    __tablename__ = "links"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    url: Mapped[str] = mapped_column(Text, unique=True)
+    title: Mapped[str] = mapped_column(Text)
+    description: Mapped[str | None] = mapped_column(Text, default=None)
+    is_public: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/models.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl
+
+
+class LinkCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    url: HttpUrl
+    title: str = Field(min_length=3, max_length=120)
+    description: str | None = Field(default=None, max_length=500)
+    tags: list[str] = Field(default_factory=list)
+    is_public: bool = False
+
+
+class LinkRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    url: str
+    title: str
+    description: str | None
+    tags: list[str] = Field(default_factory=list)
+    is_public: bool
+    created_at: datetime</code></pre>
+      </div>
+
+      <div class="note">
+        <div class="callout__title">💡 Почему tags пока пустые</div>
+        <p>В таблице <code class="inl">links</code> нет тегов: они появятся завтра отдельными таблицами <code class="inl">tags</code> и <code class="inl">link_tags</code>. <code class="inl">LinkCreate</code> уже принимает список тегов, а <code class="inl">LinkRead</code> отдаёт пустой — контракт опережает хранение на один день. Это нормально, если помнить: поле в ответе есть всегда, даже когда хранить его негде.</p>
+      </div>
+    </section>
+
+    <section class="section" id="table">
+      <div class="kicker">Таблица</div>
+      <h2 class="h2"><span class="badge">🗄️</span>Класс и таблица: смотреть вместе</h2>
+      <p><code class="inl">mapped_column</code> — не украшение: это описание DDL. Уникальность <code class="inl">url</code> станет ограничением в базе (на дне 34 оно превратится в <code class="inl">IntegrityError</code> и <code class="inl">409</code>), <code class="inl">server_default=func.now()</code> — значением по умолчанию на стороне Postgres, а <code class="inl">server_default=text("false")</code> — тем же для <code class="inl">is_public</code>. Посмотрим на живую таблицу:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">psql -h 127.0.0.1 -p 5544 -U postgres -d polka30 -c '\d links'</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">                                       Table "public.links"
+   Column    |           Type           | Collation | Nullable |              Default
+-------------+--------------------------+-----------+----------+-----------------------------------
+ id          | integer                  |           | not null | nextval('links_id_seq'::regclass)
+ url         | text                     |           | not null |
+ title       | text                     |           | not null |
+ description | text                     |           |          |
+ is_public   | boolean                  |           | not null | false
+ created_at  | timestamp with time zone |           | not null | now()
+Indexes:
+    "links_pkey" PRIMARY KEY, btree (id)
+    "links_url_key" UNIQUE CONSTRAINT, btree (url)</code></pre>
+      </div>
+
+      <p>Сравни с классом: каждая строка вывода — один <code class="inl">Mapped</code>. Это и есть маппинг: Python-класс знает, в какие колонки превращается его состояние. Но клиент про эти колонки ничего не знает — он видит только <code class="inl">LinkRead</code>.</p>
+    </section>
+
+    <section class="section" id="input">
+      <div class="kicker">Вход</div>
+      <h2 class="h2"><span class="badge">📥</span>LinkCreate превращается в строку</h2>
+      <p>Репозиторий получает сессию и работает с ORM-объектами. Метод <code class="inl">add</code> перекладывает поля схемы в строку таблицы: <code class="inl">HttpUrl</code> превращает в строку, остальное передаёт как есть. <code class="inl">id</code> и <code class="inl">created_at</code> не передаются — их назначит база.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/repo.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">class LinkRepo:
+    def __init__(self, session: AsyncSession) -&gt; None:
+        self.session = session
+
+    async def add(self, payload: LinkCreate) -&gt; LinkRow:
+        row = LinkRow(
+            url=str(payload.url),
+            title=payload.title,
+            description=payload.description,
+            is_public=payload.is_public,
+        )
+        self.session.add(row)
+        await self.session.commit()
+        await self.session.refresh(row)
+        return row</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@app.post("/links", response_model=LinkRead, status_code=201)
+async def create_link(payload: LinkCreate, repo: RepoDep):
+    return await repo.add(payload)</code></pre>
+      </div>
+
+      <p>Проверим на живом сервере: сначала список пуст, потом создаём ссылку с тегами и читаем её обратно.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · httpx</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">GET /links  -&gt;  200
+[]
+
+POST /links  -&gt;  201
+{"id":1,"url":"https://example.com/article","title":"Про asyncio","description":"Коротко о цикле событий","tags":[],"is_public":true,"created_at":"2026-12-01T18:43:39.927301Z"}
+
+GET /links  -&gt;  200
+[{"id":1,"url":"https://example.com/article","title":"Про asyncio","description":"Коротко о цикле событий","tags":[],"is_public":true,"created_at":"2026-12-01T18:43:39.927301Z"}]
+
+GET /links/1  -&gt;  200
+{"id":1,"url":"https://example.com/article","title":"Про asyncio","description":"Коротко о цикле событий","tags":[],"is_public":true,"created_at":"2026-12-01T18:43:39.927301Z"}
+
+GET /links/999  -&gt;  404
+{"detail":"ссылка не найдена"}</code></pre>
+      </div>
+
+      <p>Схема входа знает только пять полей — и это защита. Попробуй прислать <code class="inl">id</code> вместе с телом: <code class="inl">extra="forbid"</code> из дня 17 не пропустит.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · POST с лишним полем id</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">POST /links  -&gt;  422
+{"detail":[{"type":"extra_forbidden","loc":["body","id"],"msg":"Extra inputs are not permitted","input":5}]}</code></pre>
+      </div>
+
+      <p>Клиент не может назначить идентификатор и не может подделать время создания — эти поля появляются только в <code class="inl">LinkRead</code>. Такая асимметрия и есть смысл двух схем: вход беднее выхода.</p>
+    </section>
+
+    <section class="section" id="output">
+      <div class="kicker">Выход</div>
+      <h2 class="h2"><span class="badge">📤</span>LinkRow превращается в LinkRead</h2>
+      <p>Обработчик возвращает <code class="inl">LinkRow</code>, а объявленный <code class="inl">response_model=LinkRead</code> превращает его в контрактный JSON. Превращение вручную выглядит так — и здесь нужен <code class="inl">from_attributes=True</code>:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Конвертация вручную</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">row = await session.get(LinkRow, 1)
+read = LinkRead.model_validate(row)
+print(read)</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">id=1 url='https://example.com/article' title='Про asyncio' description='Коротко о цикле событий' tags=[] is_public=True created_at=datetime.datetime(2026, 12, 1, 18, 43, 39, 927301, tzinfo=datetime.timezone.utc)</code></pre>
+      </div>
+
+      <p>А теперь то же самое без <code class="inl">from_attributes</code> — Pydantic видит объект какого-то класса и не знает, что у него можно брать атрибуты по именам полей:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · схема без from_attributes</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">ValidationError -&gt; 1 validation error for LinkReadStrict
+  Input should be a valid dictionary or instance of LinkReadStrict [type=model_type, input_value=&lt;app.orm.LinkRow object at 0x10c7e92b0&gt;, input_type=LinkRow]</code></pre>
+      </div>
+
+      <p>По умолчанию Pydantic ждёт словарь. <code class="inl">from_attributes=True</code> разрешает читать атрибуты объекта — именно это и нужно ORM-строке. В этой версии FastAPI сам передаёт такой флаг при проверке ответа, поэтому <code class="inl">response_model</code> работает даже со схемой без настройки. Но явный конфиг — единственный способ не зависеть от внутреннего поведения и главное — работать при ручном <code class="inl">model_validate</code>.</p>
+
+      <p>Кстати, такой ответ FastAPI готовит через <code class="inl">jsonable_encoder</code>: он читает публичные атрибуты объекта и пропускает служебные <code class="inl">_sa_*</code>-атрибуты SQLAlchemy. Поэтому в <code class="inl">/raw</code> нет <code class="inl">_sa_instance_state</code>, хотя в <code class="inl">vars(row)</code> он есть. Это ещё одна причина не считать «голый» ответ ORM безопасным: состав полей определяет не контракт, а внутренний механизм сериализации, который может измениться.</p>
+
+      <p>Если в ответе не хватает обязательного поля, FastAPI не отдаст «что получилось», а упадёт с <code class="inl">ResponseValidationError</code>. Проверим на схеме, где <code class="inl">tags</code> обязательный, а в строке его пока нет:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · лог сервера</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">GET /no-tags  -&gt;  500
+fastapi.exceptions.ResponseValidationError: 1 validation error:
+  {'type': 'missing', 'loc': ('response', 'tags'), 'msg': 'Field required', 'input': &lt;app.orm.LinkRow object at 0x10ba66350&gt;}</code></pre>
+      </div>
+
+      <figure class="art">
+        <img src="assets/maps/db-layer.svg" alt="Слой базы данных: HTTP-запрос, обработчик, Depends(get_repo), LinkRepo, AsyncSession, engine с пулом и PostgreSQL; справа жизненный цикл сессии: begin, execute, flush, commit или rollback" width="1000" height="720" loading="lazy">
+        <figcaption>Место <code class="inl">LinkRow</code> в цепочке: репозиторий получает сессию и возвращает строку, схема появляется только на границе ответа. Сессия живёт один запрос — это пригодится завтра, когда у строки появятся связи.</figcaption>
+      </figure>
+    </section>
+
+    <section class="section" id="direct">
+      <div class="kicker">Плохая идея</div>
+      <h2 class="h2"><span class="badge">🚫</span>Почему нельзя отдать ORM напрямую</h2>
+      <p>Уберём <code class="inl">response_model</code> и вернём строку как есть. FastAPI не упадёт: он аккуратно сериализует публичные атрибуты объекта. Проблема в том, что именно он вернёт.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · /raw без response_model</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">{"url":"https://example.com/article","title":"Про asyncio","is_public":true,"id":1,"description":"Коротко о цикле событий","created_at":"2026-12-01T18:43:39.927301+00:00"}</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · /read с response_model</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">{"id":1,"url":"https://example.com/article","title":"Про asyncio","description":"Коротко о цикле событий","tags":[],"is_public":true,"created_at":"2026-12-01T18:43:39.927301Z"}</code></pre>
+      </div>
+
+      <p>Разница не только в порядке полей. В первом ответе нет <code class="inl">tags</code>, хотя контракт обещает список тегов. <code class="inl">created_at</code> отдан с суффиксом <code class="inl">+00:00</code>, а схема сериализует его в <code class="inl">Z</code> — клиент, который парсит строку, увидит два разных формата одного поля. И это только сегодня.</p>
+      <p>Главная же проблема — контракт исчез. Завтра в <code class="inl">links</code> появится столбец, и он автоматически утечёт в ответ без единой правки кода. Без <code class="inl">response_model</code> в <code class="inl">/docs</code> у эндпоинта нет схемы ответа: документация начинает врать (помнишь день 22?), а клиенты — угадывать.</p>
+
+      <p>Есть и цена в байтах. Пока таблица маленькая, лишние поля незаметны; когда в ней двадцать служебных колонок, список из сотни ссылок вырастает в разы — и это уже трафик, который никто не планировал. Схема отвечает за то, чтобы клиент получал ровно обещанное.</p>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ ORM-объект живёт недолго</div>
+        <p>Строка привязана к сессии. Пока сессия открыта, ленивые атрибуты можно подтянуть; после закрытия — уже нет. Завтра, когда у <code class="inl">LinkRow</code> появятся теги, отдача объекта напрямую станет ещё опаснее: сериализация может полезть за связью в закрытую сессию. Схема читает только явно загруженные поля и не тянет за собой ничего лишнего.</p>
+      </div>
+    </section>
+
+    <section class="section" id="where">
+      <div class="kicker">Граница</div>
+      <h2 class="h2"><span class="badge">🧭</span>Где живёт преобразование</h2>
+      <p>Канон «Полки» простой: репозиторий возвращает <code class="inl">LinkRow</code>, роутер объявляет <code class="inl">response_model</code>, преобразование делает FastAPI на границе ответа. Одна строка кода в декораторе — и контракт держится для всех обработчиков сразу.</p>
+      <p>Второй вариант — явный <code class="inl">LinkRead.model_validate(row)</code> внутри репозитория или сервиса. Так делают, когда ответ собирается из нескольких источников или когда нужно отдать схему не через HTTP, а из фоновой задачи. В «Полке» это пригодится на дне 35, когда репозиторий станет слоем поверх сессии.</p>
+      <p>Третий вариант — свойства прямо на ORM-классе, которые отдают схему. Так лучше не делать: класс таблицы начнёт зависеть от контракта API, и миграция потянет за собой Pydantic.</p>
+
+      <p>Есть и четвёртый, самый частый в чужих проектах: репозиторий начинает возвращать уже готовые схемы. Поначалу удобно — обработчик получает то, что отдаст клиенту. Потом выясняется, что для фильтрации, пагинации и служебных задач нужны данные, которых в схеме ответа нет, и репозиторий обрастает «специальными» методами под каждый случай. Граница «ORM внутри, схема снаружи» держится дольше.</p>
+
+      <div class="tip">
+        <div class="callout__title">✅ Правило</div>
+        <p>Схема отвечает за форму, репозиторий — за данные, ORM — за хранение. Если для ответа нужно поле, которого нет в таблице, это повод подумать о слое между ними, а не о новом столбце «на всякий случай».</p>
+      </div>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Лаборатория</div>
+      <h2 class="h2"><span class="badge">🧪</span>Увидеть оба пути своими руками</h2>
+      <p>Поднимаем отдельную базу для опытов и создаём таблицу из метаданных — без Alembic, он будет на дне 33.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">createdb -h 127.0.0.1 -p 5544 -U postgres polka30</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">scripts_setup.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+
+from app.db import engine
+from app.orm import Base
+
+
+async def main():
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
+        await conn.run_sync(Base.metadata.create_all)
+    print("таблицы созданы:", ", ".join(Base.metadata.tables))
+
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <p>Запускаем сервер и три эндпоинта для эксперимента: <code class="inl">/raw</code> без схемы, <code class="inl">/read</code> с <code class="inl">LinkRead</code> и <code class="inl">/no-tags</code> со схемой, где теги обязательны.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/experiments.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from fastapi import FastAPI
+from pydantic import BaseModel
+
+from app.deps import RepoDep
+from app.models import LinkRead
+
+app = FastAPI()
+
+
+class LinkReadNoTags(BaseModel):
+    id: int
+    url: str
+    title: str
+    tags: list[str]
+
+
+@app.get("/raw")
+async def raw(repo: RepoDep):
+    return await repo.get(1)
+
+
+@app.get("/read", response_model=LinkRead)
+async def read(repo: RepoDep):
+    return await repo.get(1)
+
+
+@app.get("/no-tags", response_model=LinkReadNoTags)
+async def no_tags(repo: RepoDep):
+    return await repo.get(1)</code></pre>
+      </div>
+
+      <p><b>Что попробовать:</b> сравни JSON у <code class="inl">/raw</code> и <code class="inl">/read</code>; убери <code class="inl">from_attributes=True</code> и вызови <code class="inl">LinkRead.model_validate(row)</code> в скрипте — увидишь ошибку из раздела выше; открой <code class="inl">/docs</code> и найди, у какого эндпоинта нет схемы ответа. Версии на стенде: SQLAlchemy 2.1.9, asyncpg 0.32.0, FastAPI 0.165.0, Pydantic 2.14.4, PostgreSQL 14.20, Python 3.15.2.</p>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 30 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Перевести чтение «Полки» на базу.</b> В памяти ссылки больше не хранятся: появились <code class="inl">LinkRow</code>, engine и сессия. Нужно подключить их к приложению так, чтобы HTTP-контракт не изменился: те же пути, те же коды, те же поля — но за ними теперь Postgres.</p>
+        <ul class="criteria">
+          <li><code class="inl">app/orm.py</code>: <code class="inl">LinkRow</code> с колонками канона, <code class="inl">url</code> уникальный, <code class="inl">created_at</code> с <code class="inl">server_default</code>.</li>
+          <li><code class="inl">app/db.py</code>: <code class="inl">create_async_engine</code>, <code class="inl">async_sessionmaker</code>, <code class="inl">get_session</code> как зависимость с <code class="inl">yield</code>.</li>
+          <li><code class="inl">app/deps.py</code>: <code class="inl">get_repo(session) -&gt; LinkRepo</code>, алиас <code class="inl">RepoDep</code>.</li>
+          <li><code class="inl">app/repo.py</code>: <code class="inl">all</code>, <code class="inl">get</code>, <code class="inl">add</code> через <code class="inl">AsyncSession</code>; репозиторий возвращает <code class="inl">LinkRow</code>, а не схемы.</li>
+          <li>Обработчики <code class="inl">GET /links</code>, <code class="inl">GET /links/{id}</code>, <code class="inl">POST /links</code> объявляют <code class="inl">response_model=LinkRead</code>; из ответа нельзя получить лишние поля.</li>
+          <li>Теги пока не хранятся: <code class="inl">tags</code> в ответе — пустой список, в отчёте отметь это как известное ограничение до дня 31.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Запрос</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td><code>GET /links</code> на пустой базе</td><td><code>200</code>, <code>[]</code></td></tr>
+              <tr><td><code>POST /links</code> с валидным телом</td><td><code>201</code>, поля контракта, <code>id=1</code>, <code>tags=[]</code></td></tr>
+              <tr><td><code>GET /links/1</code> после создания</td><td><code>200</code>, та же ссылка, <code>created_at</code> из базы</td></tr>
+              <tr><td><code>GET /links/999</code></td><td><code>404</code>, <code>{"detail":"ссылка не найдена"}</code></td></tr>
+              <tr><td><code>POST /links</code> с полем <code>id</code></td><td><code>422</code>, <code>extra_forbidden</code></td></tr>
+              <tr><td><code>GET /openapi.json</code></td><td>схема ответа — <code>LinkRead</code>, а не <code>LinkRow</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <p>Новые файлы: <code class="inl">app/orm.py</code> и <code class="inl">app/db.py</code>. Зависимость — в <code class="inl">app/deps.py</code>:</p>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/db.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">from collections.abc import AsyncIterator
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+from app.settings import settings
+
+engine = create_async_engine(settings.database_url, echo=False)
+SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
+
+
+async def get_session() -&gt; AsyncIterator[AsyncSession]:
+    async with SessionLocal() as session:
+        yield session</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/deps.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">from typing import Annotated
+
+from fastapi import Depends
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db import get_session
+from app.repo import LinkRepo
+
+
+async def get_repo(session: Annotated[AsyncSession, Depends(get_session)]) -&gt; LinkRepo:
+    return LinkRepo(session)
+
+
+RepoDep = Annotated[LinkRepo, Depends(get_repo)]</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/repo.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">class LinkRepo:
+    def __init__(self, session: AsyncSession) -&gt; None:
+        self.session = session
+
+    async def get(self, link_id: int) -&gt; LinkRow | None:
+        return await self.session.get(LinkRow, link_id)
+
+    async def all(self, limit: int = 10, offset: int = 0) -&gt; list[LinkRow]:
+        result = await self.session.scalars(
+            select(LinkRow).order_by(LinkRow.id).limit(limit).offset(offset)
+        )
+        return list(result)
+
+    async def add(self, payload: LinkCreate) -&gt; LinkRow:
+        row = LinkRow(
+            url=str(payload.url),
+            title=payload.title,
+            description=payload.description,
+            is_public=payload.is_public,
+        )
+        self.session.add(row)
+        await self.session.commit()
+        await self.session.refresh(row)
+        return row</code></pre>
+          </div>
+          <p>Роутеры не меняются по смыслу — только получают репозиторий из зависимости. Ответы после прогона совпадают с выводами из раздела «Вход»: <code class="inl">POST</code> даёт <code class="inl">201</code> с <code class="inl">id=1</code>, <code class="inl">GET /links</code> возвращает список, <code class="inl">GET /links/999</code> — <code>404</code>. В <code class="inl">notes/schema-vs-model.md</code> запиши две строки: «храним в links» и «отдаём в LinkRead» — это пригодится при добавлении тегов.</p>
+        </details>
+      </div>
+    </div>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что идёт не так</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ Забыл from_attributes</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">LinkRead.model_validate(row)</code> без <code class="inl">from_attributes=True</code> даёт <code class="inl">ValidationError: Input should be a valid dictionary or instance of LinkReadStrict</code> — Pydantic ждёт словарь.</div>
+          <div class="error-card__row"><b>Лечение:</b> <code class="inl">model_config = ConfigDict(from_attributes=True)</code> в схеме ответа. Это разрешает читать атрибуты ORM-объекта.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Вернул LinkRow без response_model</div>
+          <div class="error-card__row"><b>Причина:</b> ошибки нет, но ответ теряет контракт: порядок и состав полей зависят от маппинга, <code class="inl">tags</code> пропадает, а новый столбец таблицы автоматически утечёт клиенту.</div>
+          <div class="error-card__row"><b>Лечение:</b> объявлять <code class="inl">response_model=LinkRead</code> на каждом эндпоинте, который отдаёт данные. Схема — единственный источник формы ответа.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Обязательное поле, которого нет в строке</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">LinkRead</code> требует <code class="inl">tags</code>, а у <code class="inl">LinkRow</code> пока нет связи. Ответ не проходит валидацию, сервер отдаёт <code class="inl">500</code> с <code class="inl">ResponseValidationError: Field required</code>.</div>
+          <div class="error-card__row"><b>Лечение:</b> либо сделать поле необязательным на время (как здесь — <code class="inl">default_factory=list</code>), либо сначала добавить хранение и загрузку, а потом требовать поле в контракте.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Служебные поля во входной схеме</div>
+          <div class="error-card__row"><b>Причина:</b> если <code class="inl">LinkCreate</code> повторит <code class="inl">LinkRead</code>, клиент сможет присылать <code class="inl">id</code> и <code class="inl">created_at</code>. Сейчас <code class="inl">extra="forbid"</code> отвечает <code class="inl">422</code>: <code class="inl">Extra inputs are not permitted</code>.</div>
+          <div class="error-card__row"><b>Лечение:</b> вход беднее выхода. Идентификатор и время — дело базы, а не клиента.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 4 минуты · где чья зона</div>
+      <p>Для каждого пункта скажи: это <code class="inl">LinkRow</code>, <code class="inl">LinkCreate</code>, <code class="inl">LinkRead</code> или вообще не схема. Потом проверь себя.</p>
+      <ol>
+        <li>Уникальный индекс на <code class="inl">url</code>.</li>
+        <li>Поле <code class="inl">tags: list[str]</code> в ответе.</li>
+        <li><code class="inl">HttpUrl</code> вместо строки при приёме.</li>
+        <li>Колонка <code class="inl">created_at timestamptz</code>.</li>
+        <li><code>extra="forbid"</code>.</li>
+        <li><code>server_default=func.now()</code>.</li>
+        <li>Поле <code class="inl">id</code>, которого нельзя присылать.</li>
+        <li><code class="inl">model_validate(row)</code>.</li>
+      </ol>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>1 — <code class="inl">LinkRow</code> (DDL таблицы). 2 — <code class="inl">LinkRead</code>. 3 — <code class="inl">LinkCreate</code>. 4 — <code class="inl">LinkRow</code>. 5 — <code class="inl">LinkCreate</code>. 6 — <code class="inl">LinkRow</code>. 7 — <code class="inl">LinkRead</code> (есть в выходе, нет во входе). 8 — превращение <code class="inl">LinkRow</code> в <code class="inl">LinkRead</code>.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>Одна сущность — две схемы: <code class="inl">LinkRow</code> для таблицы, <code class="inl">LinkCreate</code>/<code class="inl">LinkRead</code> для контракта.</li>
+        <li><code class="inl">id</code> и <code class="inl">created_at</code> живут только в <code class="inl">LinkRead</code>; входная схема их не принимает.</li>
+        <li><code class="inl">from_attributes=True</code> нужен, чтобы <code class="inl">model_validate</code> читал ORM-объект, а не только словарь.</li>
+        <li><code class="inl">response_model</code> на границе ответа — каноническое место преобразования.</li>
+        <li>ORm наружу без схемы = потерянный контракт, лишние поля и врущая документация.</li>
+        <li>Отсутствие обязательного поля в строке даёт <code class="inl">500</code> с <code class="inl">ResponseValidationError</code>, а не тихий пропуск.</li>
+        <li>Связи и теги — завтра; сегодня <code class="inl">tags</code> в ответе пустой, и это честно записано в ограничениях.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 31</div>
+        <p>Склад разобрали: коробки лежат в таблицах, бланки выдают по контракту. Но у ссылки есть теги, а тег — отдельная сущность, и связь между ними непростая: одна ссылка — много тегов, один тег — много ссылок.</p>
+        <p>Завтра добавим <code class="inl">TagRow</code> и таблицу <code class="inl">link_tags</code>, посчитаем запросы и поймаем N+1 на живой базе.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 30 · «Модель против схемы»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+</body>
+</html>

@@ -1,0 +1,521 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 12. Очереди — Не жди</title>
+<meta name="description" content="asyncio.Queue: put и get, QueueEmpty, maxsize и backpressure, producer/consumer, join() и task_done(). Лаборатория: 20 элементов, 3 потребителя — замер времени и пика очереди.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+</head>
+<body data-page="day-12" data-part="2">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 12 · очереди</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>12</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 12 · Часть II. Асинхронность</div>
+      <h1>Очереди</h1>
+      <p class="dayhead__lead"><code class="inl">gather</code> запускает всё сразу и ждёт всех. Это удобно, пока задач десять и они известны заранее. Когда задач тысяча или они приходят потоком, нужен другой инструмент — очередь. Разберём <code class="inl">asyncio.Queue</code>: как производитель кладёт работу, потребители её разбирают, а полная очередь заставляет производителя подождать.</p>
+      <div class="meta">
+        <span class="chip">⏱ 30–35 минут · урок</span>
+        <span class="chip">📬 asyncio.Queue</span>
+        <span class="chip">🧪 20 элементов и 3 потребителя</span>
+        <span class="chip">🎯 конвейер ссылок</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>На кухне у меня есть полка с заказами. Официант кладёт заказ и уходит — ему не нужно ждать, пока его приготовят. Повара берут заказы с полки, когда освободятся.</p>
+        <p>Полка не резиновая. Если она забита, официант стоит и ждёт, пока освободится место. Это не поломка, а защита: иначе заказы лежали бы на полу.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Три вопроса из прошлых дней части. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Что делает <code class="inl">asyncio.Semaphore(5)</code> и где его ставят? <details><summary>Показать ответ</summary><p>Не больше пяти одновременных входов в защищённый участок. Внутри задачи: <code class="inl">async with sem:</code> перед запросом. Остальные задачи ждут в очереди на семафор.</p></details></li>
+        <li>Почему <code class="inl">requests.get</code> внутри <code class="inl">async def</code> останавливает весь цикл? <details><summary>Показать ответ</summary><p>Это блокирующий вызов: пока он ждёт ответа, поток занят и event loop не может переключиться на другие корутины. Для сетевых запросов в async нужен <code class="inl">httpx.AsyncClient</code>.</p></details></li>
+        <li>Что будет, если фоновая задача упала, а ссылку на неё никто не сохранил? <details><summary>Показать ответ</summary><p>Исключение всплывёт как «Task exception was never retrieved», когда сборщик мусора доберётся до задачи. Результата никто не увидит. Сохраняй ссылку и дожидайся задачу.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="why">
+      <div class="kicker">Зачем</div>
+      <h2 class="h2"><span class="badge">❓</span>Зачем очередь, если есть gather</h2>
+      <p>В день 8 ты запускал корутины через <code class="inl">gather</code>. Схема простая: список задач известен заранее, все стартуют почти одновременно, все результаты возвращаются одним списком. Для десяти ссылок этого достаточно.</p>
+      <p>Проблема начинается, когда задач становится много. <code class="inl">gather</code> на тысяче запросов создаёт тысячу задач и тысячу соединений. Сеть и сервер могут не выдержать, а память — заполниться. Очередь решает это иначе.</p>
+
+      <div class="term">
+        <div class="term__word">Очередь</div>
+        <p>Структура данных «первым пришёл — первым вышел»: элемент, положенный раньше, будет взят раньше. В асинхронном коде очередь умеет ждать: <code class="inl">get</code> на пустой очереди приостанавливает корутину, <code class="inl">put</code> в полную — тоже.</p>
+        <p class="term__example">Полка с заказами на кухне: положил — ушёл, взял — приготовил. Никто никого не держит руками.</p>
+      </div>
+
+      <div class="term">
+        <div class="term__word">Producer / consumer</div>
+        <p>Две роли. Producer (производитель) создаёт работу и кладёт её в очередь. Consumer (потребитель) забирает работу и выполняет. Они не знают друг о друге: производитель не ждёт конкретного потребителя, потребитель не знает, откуда пришёл элемент.</p>
+        <p class="term__example">Официант и повар. Официант не выбирает повара, повар не спрашивает, кто принёс заказ. Их связывает полка.</p>
+      </div>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Инструмент</th><th>Что делает</th><th>Когда брать</th></tr></thead>
+          <tbody>
+            <tr><td><code>gather</code></td><td>запускает известный список корутин и ждёт все</td><td>задач немного, все есть сразу, результат нужен целиком</td></tr>
+            <tr><td><code>Semaphore</code></td><td>ограничивает число одновременных задач</td><td>задачи известны заранее, нужен только лимит</td></tr>
+            <tr><td><code>Queue</code></td><td>хранит работу и раздаёт её потребителям</td><td>работа приходит потоком, число задач неизвестно, нужен буфер</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Три причины взять очередь вместо голого <code class="inl">gather</code>. Первая — поток данных: ссылки читаются из файла, сообщения приходят из сети, пользователь нажимает кнопки. Заранее полного списка нет. Вторая — ограничение параллельности: потребителей ровно столько, сколько ты запустил, даже если очередь длинная. Третья — развязка скоростей: быстрый производитель не обязан ждать медленного потребителя, он кладёт в буфер и идёт дальше.</p>
+    </section>
+
+    <section class="section" id="api">
+      <div class="kicker">API</div>
+      <h2 class="h2"><span class="badge">📬</span>put, get и маленькая очередь</h2>
+      <p>Всё начинается с создания. <code class="inl">asyncio.Queue()</code> без аргументов — бесконечная очередь. <code class="inl">asyncio.Queue(maxsize=3)</code> — очередь на три места: четвёртый <code class="inl">put</code> подождёт.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">queue_basics.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+
+async def main():
+    q = asyncio.Queue(maxsize=3)
+    print("пустая:", q.qsize(), "пусто:", q.empty())
+    await q.put("a")
+    await q.put("b")
+    await q.put("c")
+    print("после трёх put:", q.qsize(), "полная:", q.full())
+    print("get:", await q.get(), "осталось:", q.qsize())
+    q.task_done()
+    print("взято ещё:", q.get_nowait(), "и", q.get_nowait())
+    try:
+        q.get_nowait()
+    except asyncio.QueueEmpty as exc:
+        print("QueueEmpty:", repr(exc))
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">пустая: 0 пусто: True
+после трёх put: 3 полная: True
+get: a осталось: 2
+взято ещё: b и c
+QueueEmpty: QueueEmpty()</code></pre>
+      </div>
+
+      <p>Пять методов закрывают почти всё: <code class="inl">put</code> кладёт, <code class="inl">get</code> забирает, <code class="inl">qsize</code> показывает длину, <code class="inl">empty</code> и <code class="inl">full</code> отвечают на вопросы о состоянии. Ни один из них не блокирует поток: на пустой очереди <code class="inl">get</code> лишь приостанавливает текущую корутину, а цикл продолжает работать с другими.</p>
+
+      <div class="term">
+        <div class="term__word">QueueEmpty</div>
+        <p>Исключение, которое поднимает <code class="inl">get_nowait()</code>, если очередь пуста. Это не ошибка программы, а сигнал «сейчас нечего брать». В асинхронном коде чаще используют <code class="inl">await get()</code> и ждут, а <code class="inl">get_nowait</code> — когда нужно проверить очередь, не задерживаясь.</p>
+        <p class="term__example">Заглянуть на полку одним глазом: если пусто — идти дальше, а не стоять и ждать.</p>
+      </div>
+
+      <div class="note">
+        <div class="callout__title">💡 Почему get_nowait, а не get</div>
+        <p><code class="inl">get_nowait()</code> возвращает элемент немедленно или поднимает <code class="inl">QueueEmpty</code>. <code class="inl">await get()</code> ждёт, пока элемент появится. В потребителе почти всегда нужен второй вариант: ждать работу — нормальное состояние.</p>
+      </div>
+    </section>
+
+    <section class="section" id="backpressure">
+      <div class="kicker">Предел</div>
+      <h2 class="h2"><span class="badge">🧱</span>maxsize: когда очередь говорит «стоп»</h2>
+      <p>Бесконечная очередь удобна ровно до того момента, когда производитель быстрее потребителя. Тогда очередь растёт, память занимается, а работа всё сильнее отстаёт от реальности. Лечится это <code class="inl">maxsize</code>: у очереди появляется предел, и полная очередь заставляет <code class="inl">put</code> подождать.</p>
+
+      <p>Проверим на опыте. Один потребитель обрабатывает элемент за <code class="inl">0.2</code> с, производитель кладёт десять элементов так быстро, как может. Сравним очередь без предела и очередь на два места.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">backpressure.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+import time
+
+async def run(maxsize: int, items: int = 10, work: float = 0.2):
+    q = asyncio.Queue(maxsize=maxsize)
+    peak = 0
+    waits = 0
+
+    async def producer():
+        nonlocal waits
+        for i in range(items):
+            t = time.perf_counter()
+            await q.put(i)
+            if time.perf_counter() - t > 0.01:
+                waits += 1
+                print(f"  producer: put({i}) ждал {time.perf_counter() - t:.2f} с")
+
+    async def consumer():
+        nonlocal peak
+        while True:
+            await q.get()
+            peak = max(peak, q.qsize())
+            await asyncio.sleep(work)
+            q.task_done()
+
+    start = time.perf_counter()
+    c = asyncio.create_task(consumer())
+    await producer()
+    await q.join()
+    c.cancel()
+    await asyncio.gather(c, return_exceptions=True)
+    print(f"maxsize={maxsize}: {time.perf_counter() - start:.2f} с, пик {peak}, put ждал {waits} раз")
+
+asyncio.run(run(0))
+asyncio.run(run(2))</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">maxsize=0: 2.01 с, пик 9, put ждал 0 раз
+  producer: put(3) ждал 0.20 с
+  producer: put(4) ждал 0.20 с
+  producer: put(5) ждал 0.20 с
+  producer: put(6) ждал 0.20 с
+  producer: put(7) ждал 0.20 с
+  producer: put(8) ждал 0.20 с
+  producer: put(9) ждал 0.20 с
+maxsize=2: 2.01 с, пик 1, put ждал 7 раз</code></pre>
+      </div>
+
+      <p>Смотри на три числа. Общее время одинаковое — <b>2.01 с</b> в обоих случаях: быстрее потребителя производитель не станет, сколько бы места ни было на полке. Пик очереди разный: <b>9</b> без предела и <b>1</b> с <code class="inl">maxsize=2</code>. И producer семь раз стоял по <b>0.20 с</b> — ровно столько, сколько потребитель обрабатывал элемент.</p>
+
+      <div class="term">
+        <div class="term__word">Backpressure</div>
+        <p>Механизм, при котором переполнение очереди тормозит производителя. Вместо того чтобы копить работу в памяти, система возвращает давление назад: положить больше, чем помещается, нельзя, придётся подождать.</p>
+        <p class="term__example">Вода в трубе: узкое место не даёт потоку уйти вперёд, и давление поднимается до источника.</p>
+      </div>
+
+      <p>Это главная идея <code class="inl">maxsize</code>. Ты не ускоряешь обработку — ты ограничиваешь запас. Очередь на тысячу элементов означает, что при аварии потребителя в памяти будет тысяча незакрытых задач. Очередь на десять означает, что производитель упрётся в предел и замедлится сам.</p>
+
+      <div class="quiz" data-answer="c">
+        <p class="quiz__q">Producer кладёт элементы за 0.01 с, consumer обрабатывает за 1 с, <code class="inl">maxsize=0</code>. Что произойдёт через минуту?</p>
+        <div class="quiz__opts">
+          <button class="quiz__opt" type="button" data-opt="a" data-letter="A">Очередь замедлит producer автоматически</button>
+          <button class="quiz__opt" type="button" data-opt="b" data-letter="B">Consumer начнёт обрабатывать элементы параллельно</button>
+          <button class="quiz__opt" type="button" data-opt="c" data-letter="C">Очередь вырастет примерно до 6000 элементов, память будет занята, работа отстанет</button>
+          <button class="quiz__opt" type="button" data-opt="d" data-letter="D">asyncio поднимет QueueFull на сотом элементе</button>
+        </div>
+        <p class="quiz__why" hidden>Без <code class="inl">maxsize</code> очередь не тормозит никого. <code>QueueFull</code> бывает только у очереди с пределом, и только при <code>put_nowait</code>. Producer успеет накопить тысячи элементов, а результат всё равно будет ждать consumer.</p>
+      </div>
+    </section>
+
+    <section class="section" id="workers">
+      <div class="kicker">Конвейер</div>
+      <h2 class="h2"><span class="badge">👷</span>Producer/consumer: три повара на полке</h2>
+      <p>Теперь соберём полноценный конвейер. Один производитель кладёт <b>20</b> элементов. Три потребителя забирают их и обрабатывают каждый за <b>0.2 с</b>. Замерим общее время и пик очереди.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">pipeline.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+import time
+
+ITEMS = 20
+WORKERS = 3
+WORK = 0.2
+peak = 0
+
+async def producer(q: asyncio.Queue) -> None:
+    for i in range(ITEMS):
+        await q.put(f"item-{i}")
+        print(f"producer: положил item-{i}, в очереди {q.qsize()}")
+
+async def consumer(name: str, q: asyncio.Queue) -> None:
+    global peak
+    while True:
+        item = await q.get()
+        peak = max(peak, q.qsize())
+        await asyncio.sleep(WORK)
+        q.task_done()
+        print(f"{name}: взял {item}")
+
+async def main() -> None:
+    q = asyncio.Queue()
+    start = time.perf_counter()
+    consumers = [
+        asyncio.create_task(consumer(f"consumer-{i}", q))
+        for i in range(WORKERS)
+    ]
+    await producer(q)
+    await q.join()
+    for c in consumers:
+        c.cancel()
+    await asyncio.gather(*consumers, return_exceptions=True)
+    total = time.perf_counter() - start
+    print(f"\nвсего: {total:.2f} с на {ITEMS} элементов, {WORKERS} consumer, пик очереди {peak}")
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · хвост</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">consumer-1: взял item-17
+consumer-2: взял item-18
+consumer-0: взял item-19
+
+всего: 1.41 с на 20 элементов, 3 consumer, пик очереди 19</code></pre>
+      </div>
+
+      <p>Двадцать элементов по 0.2 с в одном потоке — это 4 секунды. Три потребителя делят работу и укладываются в <b>1.41 с</b>. Ровно то, зачем нужна очередь: производитель не выбирает, кто возьмёт элемент, а потребители не мешают друг другу.</p>
+
+      <p>Сравни три способа на одних и тех же двадцати «задачах по 0.2 с»:</p>
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Способ</th><th>Время</th><th>Пик одновременной работы</th></tr></thead>
+          <tbody>
+            <tr><td>Последовательно, один за другим</td><td>4.02 с</td><td>1</td></tr>
+            <tr><td><code>gather</code> на все 20 сразу</td><td>0.20 с</td><td>20</td></tr>
+            <tr><td>Очередь, 3 потребителя</td><td>1.41 с</td><td>3</td></tr>
+            <tr><td>Очередь, 1 потребитель</td><td>4.03 с</td><td>1</td></tr>
+            <tr><td>Очередь, 5 потребителей</td><td>0.81 с</td><td>5</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Таблица объясняет компромисс. <code class="inl">gather</code> даёт максимальную скорость и максимальную нагрузку: все двадцать задач одновременно. Очередь позволяет выбрать число потребителей: три — 1.41 с, пять — 0.81 с, один — 4.03 с. Это и есть управление параллельностью без переписывания логики.</p>
+
+      <div class="term">
+        <div class="term__word">Worker</div>
+        <p>Одна корутина-потребитель, которая в цикле берёт элементы и обрабатывает их. Пул воркеров — несколько таких корутин на одной очереди. Число воркеров задаёт, сколько работы выполняется одновременно.</p>
+        <p class="term__example">Три повара на одной полке. Один повар не ускоряет кухню, сколько заказов ни положи.</p>
+      </div>
+
+      <p>Почему пик очереди <b>19</b>, а не 3? Производитель успел положить почти все элементы раньше, чем потребители начали забирать: <code class="inl">put</code> не ждёт, пока элемент обработают, — только пока освободится место. Если producer тоже будет делать паузу, пик упадёт: с паузой 0.02 с на этой машине вышло <b>12</b>, а время осталось тем же — 1.43 с.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Очередь — это не только скорость</div>
+        <p>Очередь нужна не ради «быстрее». Она нужна, когда важно отделить приём работы от её выполнения: принять заказ и сразу ответить «принято», а готовить в фоне. Именно так устроены фоновые задачи и брокеры задач — об этом в части V.</p>
+      </div>
+    </section>
+
+    <section class="section" id="join">
+      <div class="kicker">Финал</div>
+      <h2 class="h2"><span class="badge">🏁</span>join() и task_done(): как узнать, что всё готово</h2>
+      <p>У очереди есть счётчик незавершённой работы. <code class="inl">put</code> увеличивает его, <code class="inl">task_done()</code> уменьшает. <code class="inl">await q.join()</code> ждёт, пока счётчик станет нулём, — это способ дождаться, что все элементы не только взяты, но и обработаны.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">правильный цикл потребителя</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">async def consumer(queue: asyncio.Queue) -> None:
+    while True:
+        item = await queue.get()
+        try:
+            await handle(item)
+        finally:
+            queue.task_done()</code></pre>
+      </div>
+
+      <p>Два правила. Первое: <code class="inl">task_done()</code> вызывается ровно один раз на каждый успешный <code class="inl">get()</code>. Второе: вызывай его в <code class="inl">finally</code> — иначе исключение в обработке оставит счётчик висеть, и <code class="inl">join()</code> никогда не вернётся.</p>
+
+      <p>Второй вопрос — как остановить потребителей. Цикл <code class="inl">while True</code> сам не закончится: очередь опустеет, а корутины продолжат ждать новых элементов. В лаборатории мы отменяем задачи через <code class="inl">cancel()</code>. В задаче ниже используем «таблетку»: производитель кладёт <code class="inl">None</code>, и потребитель, увидев его, выходит из цикла.</p>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Порядок важен</div>
+        <p>Сначала <code class="inl">await q.join()</code>, потом отмена потребителей. Если отменить раньше, часть элементов останется необработанной, а <code class="inl">join()</code> будет ждать вечно. И <code class="inl">task_done()</code> для отменённой задачи уже не вызовется.</p>
+      </div>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Руками</div>
+      <h2 class="h2"><span class="badge">🧪</span>Лаборатория: 20 элементов, 3 потребителя</h2>
+      <p>Создай <code class="inl">polka/pipeline.py</code> с кодом из раздела про конвейер и запусти. Запиши три числа: общее время, пик очереди, время одного элемента.</p>
+      <p>Потом поменяй по одному параметру и сравни:</p>
+      <ul>
+        <li><code class="inl">WORKERS = 1</code> — время должно стать около четырёх секунд;</li>
+        <li><code class="inl">WORKERS = 5</code> — около 0.8 с;</li>
+        <li><code class="inl">ITEMS = 40</code> — время вырастет пропорционально, а пик очереди упрётся в число элементов;</li>
+        <li>добавь <code class="inl">await asyncio.sleep(0.02)</code> в producer — пик очереди упадёт, общее время почти не изменится.</li>
+      </ul>
+      <p>Главный вывод лаборатории: число потребителей — это ручка, которой ты управляешь нагрузкой. Очередь не делает работу быстрее сама по себе, она позволяет выполнять её в выбранном темпе.</p>
+
+      <div class="tip">
+        <div class="callout__title">🔍 Что записать в «Полку»</div>
+        <p>В <code class="inl">notes/async-notes.md</code> заведи таблицу: способ, время, пик. Через месяц, когда будешь выбирать между <code class="inl">gather</code> и очередью, эти числа помогут принять решение, а не гадать.</p>
+      </div>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что ломает очередь</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ asyncio.QueueEmpty</div>
+          <div class="error-card__row"><b>Причина:</b> вызвали <code class="inl">get_nowait()</code> на пустой очереди. Это не сбой, а сигнал «элементов нет».</div>
+          <div class="error-card__row"><b>Лечение:</b> в потребителе использовать <code class="inl">await queue.get()</code>. <code class="inl">get_nowait</code> — только для мгновенной проверки, и тогда ловить <code class="inl">QueueEmpty</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ await q.join() висит вечно</div>
+          <div class="error-card__row"><b>Причина:</b> забыли <code class="inl">task_done()</code> или она не вызвалась из-за исключения. Счётчик не дошёл до нуля.</div>
+          <div class="error-card__row"><b>Лечение:</b> вызывать <code class="inl">task_done()</code> в <code class="inl">finally</code> после каждого <code class="inl">get()</code>. Проверить, что каждая ветка обработки завершает элемент.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Программа не завершается после join()</div>
+          <div class="error-card__row"><b>Причина:</b> потребители крутятся в <code class="inl">while True</code> и ждут новых элементов. Счётчик нулевой, а задачи живы.</div>
+          <div class="error-card__row"><b>Лечение:</b> отменить задачи (<code class="inl">cancel()</code> + <code class="inl">gather</code>) или прислать «таблетку» <code class="inl">None</code> по числу потребителей.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ time.sleep в потребителе</div>
+          <div class="error-card__row"><b>Причина:</b> синхронный сон останавливает весь event loop, и очередь перестаёт работать — в том числе <code class="inl">put</code> и <code class="inl">get</code>.</div>
+          <div class="error-card__row"><b>Лечение:</b> <code class="inl">await asyncio.sleep(...)</code> для паузы и <code class="inl">to_thread</code> для блокирующей работы.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 25 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Конвейер ссылок.</b> Напиши <code class="inl">polka/queue_scan.py</code>: producer читает <code class="inl">urls.txt</code> и кладёт URL в очередь с <code class="inl">maxsize=4</code>, три потребителя проверяют ссылки через <code class="inl">httpx.AsyncClient</code> и складывают пары «статус, URL» в общий список.</p>
+        <ul class="criteria">
+          <li>Очередь создана с <code class="inl">maxsize=4</code>; producer использует <code class="inl">await queue.put(...)</code>.</li>
+          <li>Три потребителя-воркера запущены через <code class="inl">create_task</code> и обрабатывают элементы из одной очереди.</li>
+          <li>Ссылка, которая не отвечает, не роняет скан: в результат пишется имя исключения.</li>
+          <li>После работы вызывается <code class="inl">join()</code>: он ждёт, пока <code class="inl">task_done()</code> доведёт счётчик до нуля, затем потребители корректно завершаются.</li>
+          <li>В конце печатается число проверенных ссылок и число воркеров.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>10 живых ссылок</td><td>10 строк результата, скрипт завершился сам</td></tr>
+              <tr><td>Мёртвый адрес <code>http://127.0.0.1:9/</code></td><td>Строка <code>ConnectError</code>, остальные ссылки обработаны</td></tr>
+              <tr><td>Пустой <code>urls.txt</code></td><td>Ноль строк, скрипт не падает и не висит</td></tr>
+              <tr><td>Больше ссылок, чем <code>maxsize</code></td><td>Producer ждёт освобождения места, потерь нет</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">queue_scan.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">import asyncio
+from pathlib import Path
+
+import httpx
+
+HERE = Path(__file__).parent
+urls = [line.strip() for line in (HERE / "urls.txt").read_text().splitlines() if line.strip()]
+WORKERS = 3
+
+async def producer(queue: asyncio.Queue) -> None:
+    for url in urls:
+        await queue.put(url)
+    for _ in range(WORKERS):
+        await queue.put(None)
+
+async def consumer(queue: asyncio.Queue, client: httpx.AsyncClient, results: list) -> None:
+    while True:
+        url = await queue.get()
+        if url is None:
+            queue.task_done()
+            return
+        try:
+            response = await client.get(url)
+            results.append((response.status_code, url))
+        except httpx.HTTPError as exc:
+            results.append((type(exc).__name__, url))
+        queue.task_done()
+
+async def main() -> None:
+    queue: asyncio.Queue = asyncio.Queue(maxsize=4)
+    results: list = []
+    async with httpx.AsyncClient(timeout=5) as client:
+        workers = [asyncio.create_task(consumer(queue, client, results)) for _ in range(WORKERS)]
+        await producer(queue)
+        await queue.join()
+        await asyncio.gather(*workers)
+    for status, url in results:
+        print(f"{status:<22} {url}")
+    print(f"\nпроверено {len(results)} ссылок, воркеров {WORKERS}")
+
+asyncio.run(main())</code></pre>
+          </div>
+          <p>Обрати внимание: порядок строк в результате — это порядок завершения, а не порядок <code class="inl">urls.txt</code>. Очередь не обещает порядка обработки, она обещает, что каждый элемент будет взят ровно один раз.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 4 минуты · API очереди</div>
+      <p>Закрой текст и по памяти назови: как создать очередь на пять мест; как положить элемент; как забрать элемент, если он точно есть; как забрать с ожиданием; как сообщить, что элемент обработан; как дождаться, что обработаны все; что поднимется при <code class="inl">get_nowait</code> на пустой очереди.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p><code class="inl">asyncio.Queue(maxsize=5)</code>; <code class="inl">await q.put(x)</code>; <code class="inl">q.get_nowait()</code>; <code class="inl">await q.get()</code>; <code class="inl">q.task_done()</code>; <code class="inl">await q.join()</code>; <code class="inl">asyncio.QueueEmpty</code>. Плюс <code class="inl">q.qsize()</code>, <code class="inl">q.empty()</code>, <code class="inl">q.full()</code> для состояния.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>Очередь — буфер между producer и consumer: положил и ушёл, взял и обработал.</li>
+        <li><code class="inl">put</code> и <code class="inl">get</code> асинхронные: на полной и пустой очереди корутина ждёт, а не блокирует поток.</li>
+        <li><code class="inl">maxsize</code> включает backpressure: producer замедляется до скорости consumer.</li>
+        <li>Число воркеров — ручка параллельности. 20×0.2 с: один воркер — 4.03 с, три — 1.41 с, пять — 0.81 с.</li>
+        <li><code class="inl">task_done()</code> на каждый <code class="inl">get()</code>, <code class="inl">join()</code> — после всей работы; иначе ожидание не закончится.</li>
+        <li>Очередь не ускоряет сама: она отделяет приём работы от выполнения и ограничивает запас.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 13</div>
+        <p>Очередь — инструмент на будущее: фоновые задачи, брокеры, конвейеры. Но у нашего сканера задача проще: все ссылки известны заранее, и ему хватит <code class="inl">gather</code> плюс лимита.</p>
+        <p>Завтра — сборка №2. Перепишем <code class="inl">scan.py</code> на <code class="inl">httpx</code>, добавим <code class="inl">Semaphore</code> и таймауты, а потом сравним числа с днём 5. Спойлер: 4.47 с превратятся в меньшее время, и это будет видно в отчёте.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 12 · «Очереди»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+</body>
+</html>

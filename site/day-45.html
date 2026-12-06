@@ -1,0 +1,738 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 45. Сборка №5 и Петля №4 — Не жди</title>
+<meta name="description" content="Сборка №5 и Петля №4: «Полка v3» — фоновые метаданные, очередь arq, кэш с TTL, SSE-статусы, rate limit и файлы; миграция, старые и новые тесты, живые curl и SSE, отчёт; затем петля — вопросы по всей части V, карточки, ретро и шаблон notes/retro-04.md.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+</head>
+<body data-page="day-45" data-part="5">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 45 · сборка №5 и петля №4</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>45</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 45 · Часть V. Настоящая асинхронность</div>
+      <h1>Сборка №5 и Петля №4</h1>
+      <p class="dayhead__lead">Часть V заканчивается. Мы научились ходить в интернет, ставить работу в фон, держать очередь, кэшировать список, отдавать поток статусов и принимать файлы. Пора собрать из этого «Полку v3» — без новых тем и без переписывания с нуля.</p>
+      <p class="dayhead__lead"><b>Сегодня страница длиннее обычного:</b> сначала сборка, потом петля №4 на всю часть V. Это два вечера — можно собрать и закоммитить, а петлю перенести на следующий.</p>
+      <div class="meta">
+        <span class="chip">⏱ 45–60 минут</span>
+        <span class="chip">🔧 сборка</span>
+        <span class="chip">🧱 миграция</span>
+        <span class="chip">🧵 фон и очередь</span>
+        <span class="chip">⚡ кэш и SSE</span>
+        <span class="chip">🔄 петля №4</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>У «Полки v2» был один маршрут: запрос пришёл, база ответила, клиент ушёл. Этой части мы добавили второй, третий и четвёртый: запрос ушёл, а работа продолжилась без него. Кэш, воркер, поток событий и файлы — это то, что живёт отдельно от ответа.</p>
+        <p>Сборка проверяет главное: старый гость не должен заметить, что кухня стала больше. Все прежние блюда на месте, а новые появляются в журнале и в событиях.</p>
+      </div>
+    </div>
+
+    <section class="section" id="plan">
+      <div class="kicker">Чертёж</div>
+      <h2 class="h2"><span class="badge">🗂️</span>Что появляется в проекте</h2>
+      <p>Правило сборки знакомое: старые пути и схемы не меняем, только добавляем. Зато внутри вырос целый этаж: клиент для внешнего мира, фон, очередь, кэш, стриминг, файлы и ограничения.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Структура после сборки</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">app/
+  http.py       один httpx.AsyncClient на приложение
+  meta.py       fetch_meta(client, url): title, description, favicon, og:image
+  tasks.py      enrich_link: метаданные после ответа
+  worker.py     arq: startup(ctx), process_link
+  cache.py      Redis-кэш списка: TTL и инвалидация
+  limits.py     rate limit на Redis, атомарный Lua
+  events.py     SSE: статусы обработки ссылки
+  media.py      загрузка и отдача файлов, лимит и ETag
+alembic/versions/0001_initial.py
+alembic/versions/0002_meta_fields.py
+alembic/versions/0003_link_idempotency.py
+tests/test_links.py   старые 8 + новые 6</code></pre>
+      </div>
+
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>шаг</th><th>что делаем</th><th>чем проверяем</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><td>поля метаданных и таблица идемпотентности миграцией</td><td><code class="inl">alembic upgrade head</code>, <code class="inl">\d links</code></td></tr>
+            <tr><td>2</td><td>фоновые метаданные после ответа</td><td>POST → <code class="inl">pending</code> → GET <code class="inl">ready</code></td></tr>
+            <tr><td>3</td><td>очередь arq и отдельный воркер</td><td>202, лог воркера, ключи Redis</td></tr>
+            <tr><td>4</td><td>кэш списка с TTL и инвалидацией</td><td><code class="inl">X-Cache: MISS/HIT</code>, миллисекунды</td></tr>
+            <tr><td>5</td><td>rate limit и идемпотентность POST</td><td>429 + <code class="inl">Retry-After</code>, одинаковый id</td></tr>
+            <tr><td>6</td><td>SSE-статус ссылки</td><td><code class="inl">curl -N</code>: pending → ready</td></tr>
+            <tr><td>7</td><td>файлы: лимит, ETag, 304</td><td>201, 304, 413</td></tr>
+            <tr><td>8</td><td>тесты, коммит, отчёт</td><td>14 проверок, <code class="inl">git show --stat</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="migration">
+      <div class="kicker">Шаг 1</div>
+      <h2 class="h2"><span class="badge">🧱</span>Новые поля и миграция</h2>
+      <p>Новые поля уже описаны в <code class="inl">LinkRow</code>, а схема — в миграциях, написанных по ходу части: <code class="inl">0002_meta_fields</code> из дня 37 добавила <code class="inl">favicon_url</code>, <code class="inl">og_image_url</code>, <code class="inl">meta_status</code> и <code class="inl">updated_at</code>, а <code class="inl">0003_link_idempotency</code> из дня 41 — таблицу <code class="inl">link_idempotency</code>. Сборка не генерирует новую миграцию: на чистой базе она применяет все три по порядку.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Терминал: миграция</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ alembic upgrade head
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -&gt; ceb97d74d495, initial schema
+INFO  [alembic.runtime.migration] Running upgrade ceb97d74d495 -&gt; 3194cde6b722, meta fields
+INFO  [alembic.runtime.migration] Running upgrade 3194cde6b722 -&gt; 717e69f716ae, link idempotency
+$ alembic current
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+717e69f716ae (head)</code></pre>
+      </div>
+      <p>Проверяем, что таблица получила всё сразу — и колонки из дня 37, и внешний ключ на <code class="inl">links.id</code> из дня 41:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод psql: \d links</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">                                        Table "public.links"
+    Column    |           Type           | Collation | Nullable |              Default              
+--------------+--------------------------+-----------+----------+-----------------------------------
+ id           | integer                  |           | not null | nextval('links_id_seq'::regclass)
+ url          | text                     |           | not null | 
+ title        | text                     |           | not null | 
+ description  | text                     |           |          | 
+ is_public    | boolean                  |           | not null | false
+ created_at   | timestamp with time zone |           | not null | now()
+ favicon_url  | text                     |           |          | 
+ og_image_url | text                     |           |          | 
+ meta_status  | text                     |           | not null | 'pending'::text
+ updated_at   | timestamp with time zone |           | not null | now()
+Indexes:
+    "links_pkey" PRIMARY KEY, btree (id)
+    "idx_links_created" btree (created_at DESC, id DESC)
+    "idx_links_title_trgm" gin (title gin_trgm_ops)
+    "idx_links_url_trgm" gin (url gin_trgm_ops)
+    "links_url_key" UNIQUE CONSTRAINT, btree (url)
+Referenced by:
+    TABLE "link_idempotency" CONSTRAINT "link_idempotency_link_id_fkey" FOREIGN KEY (link_id) REFERENCES links(id) ON DELETE CASCADE
+    TABLE "link_tags" CONSTRAINT "link_tags_link_id_fkey" FOREIGN KEY (link_id) REFERENCES links(id) ON DELETE CASCADE</code></pre>
+      </div>
+      <p>У <code class="inl">meta_status</code> есть значение по умолчанию — строки, созданные до части V, при обновлении схемы получат <code class="inl">pending</code> и не упадут. Это важно: миграция должна переживать данные, которые уже лежат в базе.</p>
+    </section>
+
+    <section class="section" id="background">
+      <div class="kicker">Шаг 2</div>
+      <h2 class="h2"><span class="badge">🧵</span>Метаданные после ответа</h2>
+      <p>Ссылка создаётся мгновенно, а заголовок и обложку надо сходить и забрать у чужого сайта. Держать клиента на время этого похода нельзя: ответ у него уже есть, а сервер ждёт. Поэтому POST отдаёт <code class="inl">201</code> с <code class="inl">meta_status: pending</code>, а дозагрузка идёт фоном.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/meta.py (фрагмент)</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">async def fetch_meta(client: httpx.AsyncClient, url: str) -> Meta:
+    response = await client.get(url)
+    response.raise_for_status()
+    html = response.text
+    title = TITLE_RE.search(html)
+    ...
+    return Meta(title=..., description=..., favicon_url=..., og_image_url=...)</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/tasks.py (фрагмент)</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">async def enrich_link(link_id: int, url: str, client: httpx.AsyncClient) -&gt; None:
+    async with SessionLocal() as session:
+        row = await session.get(LinkRow, link_id)
+        if row is None:
+            return
+        try:
+            meta = await fetch_meta(client, url)
+        except Exception:
+            row.meta_status = "failed"
+        else:
+            row.title = meta.title or row.title
+            row.favicon_url = meta.favicon_url
+            row.og_image_url = meta.og_image_url
+            row.meta_status = "ready"
+        try:
+            await session.commit()
+        except StaleDataError:      # ссылку удалили, пока ходили наружу
+            await session.rollback()
+    await invalidate_links()</code></pre>
+      </div>
+
+      <p>У этой задачи своя сессия: сессия запроса к этому моменту уже закрыта. И вот главное, что нужно не перепутать при сборке.</p>
+      <div class="note">
+        <div class="callout__title">💡 Почему фон видит строку</div>
+        <p>BackgroundTasks запускается после отправки ответа. Строка к этому моменту уже закоммичена: по канону дня 34 <code class="inl">get_session</code> не коммитит, коммит делает обработчик — и делает его до <code class="inl">add_task</code> (порядок строк из дня 38).</p>
+        <p>Поэтому задача открывает <b>свою</b> сессию, а не пользуется сессией запроса: та закрывается вместе с ответом. Внутри — отдельная транзакция и коммит, иначе изменения фона никто не увидит.</p>
+      </div>
+
+      <p>Проверяем глазами: создаём ссылку на локальный демо-сайт и сразу смотрим ответ.</p>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод: POST и GET через 0.4 с</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">POST /links → 201 за 0.0386 с
+{"id":1,"url":"http://127.0.0.1:8099/medium",...,"meta_status":"pending",
+ "favicon_url":null,"og_image_url":null}
+
+GET /links/1 через 0.4 с — ещё pending
+{"id":1,...,"title":"","meta_status":"pending","favicon_url":null,"og_image_url":null}
+
+GET /links/1 через 1.6 с — уже ready
+{"id":1,...,"title":"FastAPI — документация","meta_status":"ready",
+ "favicon_url":"/static/favicon.png","og_image_url":"/static/og.png"}</code></pre>
+      </div>
+    </section>
+
+    <section class="section" id="queue">
+      <div class="kicker">Шаг 3</div>
+      <h2 class="h2"><span class="badge">🧰</span>Очередь: arq и воркер</h2>
+      <p>Фон после ответа хорош для короткой работы. Но если процесс перезапустится, задача исчезнет: у BackgroundTasks нет ни журнала, ни повторов. Для перезагрузки метаданных по требованию ставим задачу в Redis и отдаём её отдельному процессу-воркеру arq.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/worker.py (фрагмент)</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">async def startup(ctx: dict) -> None:
+    ctx["session_factory"] = SessionLocal
+    ctx["client"] = make_client()
+
+async def process_link(ctx: dict, link_id: int) -> str:
+    return await refresh_meta(link_id, ctx["session_factory"], ctx["client"])
+
+class WorkerSettings:
+    functions = [process_link]
+    on_startup = startup
+    on_shutdown = shutdown
+    redis_settings = RedisSettings.from_dsn(settings.redis_url)
+    max_tries = 3</code></pre>
+      </div>
+
+      <p>Эндпоинт <code class="inl">POST /links/{id}/refresh</code> ставит задачу с <code class="inl">job_id</code>, чтобы одинаковые обновления не множились. Ответ <code class="inl">202</code> значит «принято в работу», а не «готово».</p>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод: очередь и воркер</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">$ curl -X POST /links/7/refresh
+{"queued":true,"job_id":"refresh:7"}   202
+
+$ redis-cli -p 6390 --scan --pattern 'arq:*'
+arq:job:refresh:7
+arq:queue
+
+# лог воркера
+01:41:14:   0.27s → refresh:7:process_link(7)
+01:41:14:   0.02s ← refresh:7:process_link ● 'ready'</code></pre>
+      </div>
+      <p>Воркер забрал задачу, выполнил за 0.27 с и записал результат. В базе ссылка перешла в <code class="inl">ready</code> — и это сделал не запрос, а другой процесс. Повторная постановка с тем же <code class="inl">job_id</code>, пока задача жива, вернёт <code class="inl">queued: false</code>: дедупликация вместо второй очереди.</p>
+    </section>
+
+    <section class="section" id="cache">
+      <div class="kicker">Шаг 4</div>
+      <h2 class="h2"><span class="badge">⚡</span>Кэш списка с TTL</h2>
+      <p>Список ссылок читают чаще, чем меняют. Кэшируем результат в Redis на 30 секунд. С дня 40 <code class="inl">GET /links</code> отвечает конвертом <code class="inl">LinkPage</code>, а ключ собирается из всех параметров страницы — тега, поиска, лимита и смещения. Единый префикс <code class="inl">links:</code> позволит сбросить все варианты разом. Любая запись инвалидирует списки: лучше лишний раз сходить в базу, чем показать старый.</p>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/cache.py (фрагмент)</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">TTL = 30
+
+def links_cache_key(tag, q, limit, offset) -> str:
+    return f"links:list:{tag or '-'}:{q or '-'}:{limit}:{offset}"
+
+async def get_cached(key: str) -> str | None:
+    return await redis.get(key)
+
+async def set_cached(key: str, value: str, ttl: int = TTL) -> None:
+    await redis.set(key, value, ex=ttl)
+
+async def invalidate_links() -> int:
+    keys = [key async for key in redis.scan_iter(match="links:*")]
+    return await redis.delete(*keys) if keys else 0</code></pre>
+      </div>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод: два GET подряд</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">$ curl -s -D - -o /dev/null http://127.0.0.1:8155/links
+HTTP/1.1 200 OK
+x-cache: MISS
+etag: "2360ff6cbb4e627d6345fdfaee7b58d6"
+cache-control: public, max-age=30
+content-length: 306
+
+$ curl -s -D - -o /dev/null http://127.0.0.1:8155/links
+HTTP/1.1 200 OK
+x-cache: HIT
+etag: "2360ff6cbb4e627d6345fdfaee7b58d6"
+cache-control: public, max-age=30
+content-length: 306</code></pre>
+      </div>
+      <p>На маленьком списке разница около двух раз (точный замер — в дне 40: 1.78 мс промах против 0.79 мс попадание); на большом она станет заметнее, потому что промах — это запрос с джойнами и <code class="inl">selectinload</code>, а попадание — чтение строки из Redis. Заголовок <code class="inl">X-Cache</code> — не для клиента, а для тебя: по нему видно, работает ли кэш.</p>
+      <p>Инвалидация — самое опасное место кэша. Мы делаем её в POST, PATCH и DELETE, а фоновая дозагрузка метаданных инвалидирует ещё раз: список изменился — значит, старый кэш больше не правда.</p>
+    </section>
+
+    <section class="section" id="limits">
+      <div class="kicker">Шаг 5</div>
+      <h2 class="h2"><span class="badge">🚦</span>Лимит запросов и идемпотентность</h2>
+      <p>Два ограничения, которые отличают игрушечный сервис от сервиса. Первое — rate limit: на POST считаем запросы по IP в окне минуты прямо в Redis. Второе — идемпотентность: клиент может повторить POST после таймаута, и мы не должны создать вторую ссылку.</p>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/limits.py (фрагмент)</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">FIXED_WINDOW_LUA = """
+local current = redis.call('INCR', KEYS[1])
+if current == 1 then
+    redis.call('PEXPIRE', KEYS[1], ARGV[1])
+end
+return current
+"""
+
+async def fixed_window(redis, key: str, limit: int, window: int):
+    count = int(await redis.eval(FIXED_WINDOW_LUA, 1, key, window * 1000))
+    ttl_ms = await redis.pttl(key)
+    retry_after = max(1, math.ceil(ttl_ms / 1000)) if ttl_ms &gt; 0 else window
+    if count &gt; limit:
+        raise HTTPException(
+            status_code=429,
+            detail="слишком много запросов",
+            headers={"Retry-After": str(retry_after),
+                     "X-RateLimit-Remaining": "0"},
+        )</code></pre>
+      </div>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод: 429 и Idempotency-Key</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">POST (6-й за минуту) → 429   retry-after: 60
+{"error":{"code":"rate_limited","message":"слишком много запросов","request_id":"9ff6b4b3"}}
+
+POST с Idempotency-Key: demo-77 → 201 (id=7)
+POST с Idempotency-Key: demo-77 → 200 (id=7), idempotency-replayed: true
+id: 7 и 7 — совпали</code></pre>
+      </div>
+      <p>Идемпотентность — это таблица <code class="inl">link_idempotency</code>: ключ из заголовка, id ссылки, время. Повтор с тем же ключом находит запись и возвращает ту же ссылку — с кодом <code class="inl">200</code> вместо <code class="inl">201</code> и заголовком <code class="inl">Idempotency-Replayed: true</code>. Проверка «а есть ли уже такой url?» так не работает: между проверкой и вставкой помещается второй клиент, а уникальность в базе — единственная настоящая защита.</p>
+    </section>
+
+    <section class="section" id="sse">
+      <div class="kicker">Шаг 6</div>
+      <h2 class="h2"><span class="badge">📡</span>SSE: статус без опроса</h2>
+      <p>Пока метаданные грузятся, клиенту хочется видеть прогресс. Обычный способ — опрос раз в секунду. SSE дешевле: одно соединение, сервер сам присылает событие, когда статус меняется.</p>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/events.py (фрагмент)</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">async def preview_events(link_id: int, poll: float = 0.2,
+                         timeout: float = 30.0):
+    yield "retry: 2000\n\n"
+    event_id = 0
+    last_status = None
+    while True:
+        async with SessionLocal() as session:
+            status = await session.scalar(
+                select(LinkRow.meta_status).where(LinkRow.id == link_id)
+            )
+        if status != last_status:
+            event_id += 1
+            payload = json.dumps({"link_id": link_id, "status": status})
+            yield f"id: {event_id}\nevent: status\ndata: {payload}\n\n"
+            last_status = status
+            if status in ("ready", "failed"):
+                return
+        await asyncio.sleep(poll)</code></pre>
+      </div>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод: curl -N /links/11/preview</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ curl -sN --max-time 5 http://127.0.0.1:8155/links/11/preview
+retry: 2000
+
+id: 1
+event: status
+data: {"link_id": 11, "status": "pending"}
+
+id: 2
+event: status
+data: {"link_id": 11, "status": "ready"}</code></pre>
+      </div>
+      <p>Ответ приходит как <code class="inl">text/event-stream</code>, генератор отдаёт строки по мере появления. Когда клиент отключается, генератор завершается: сервер не копит события в никуда.</p>
+    </section>
+
+    <section class="section" id="media">
+      <div class="kicker">Шаг 7</div>
+      <h2 class="h2"><span class="badge">🖼️</span>Файлы: лимит и ETag</h2>
+      <p>Обложка приходит не только ссылкой из метаданных — иногда её загружают. Загрузка без лимита — способ положить сервер: читаем поток частями и обрываемся, как только превысили 2 МБ. Отдача — с ETag, чтобы браузер не качал ту же картинку дважды.</p>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/media.py (фрагмент)</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">MAX_BYTES = 2 * 1024 * 1024
+data = bytearray()
+while chunk := await file.read(64 * 1024):
+    data += chunk
+    if len(data) > MAX_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"file too large: limit {MAX_BYTES} bytes",
+        )
+
+name = f"{uuid4().hex}.{ALLOWED[kind]}"
+(MEDIA_DIR / name).write_bytes(bytes(data))</code></pre>
+      </div>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод: загрузка, ETag и лимит</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">POST /media (264 КБ) → 201
+{"name":"93cc9703a18941368609d6ac4fc7fc2f.png","size":270456,
+ "content_type":"image/png","url":"/media/93cc9703a18941368609d6ac4fc7fc2f.png"}
+
+GET /media/93cc9703....png → 200, 270456 байт
+content-type: image/png
+cache-control: public, max-age=86400
+etag: "6097cd6cd24c73b4a817a2ea6821d4a4"
+повтор с If-None-Match: 304, тело 0 байт
+
+POST /media (3 МБ) → 413
+{"error":{"code":"payload_too_large","message":"file too large: limit 2097152 bytes","request_id":"c68c2bb5"}}</code></pre>
+      </div>
+      <p>Имя файла генерируем сами, а не берём от клиента: <code class="inl">../</code> в имени — классический путь выйти из папки. Пользовательское имя остаётся только в ответе, на диск оно не попадает.</p>
+    </section>
+
+    <section class="section" id="tests">
+      <div class="kicker">Шаг 8</div>
+      <h2 class="h2"><span class="badge">🧪</span>Тесты: старые плюс новые</h2>
+      <p>Главное доказательство, что контракт не сломан, — прежние восемь сценариев. Они не изменились: те же запросы, те же коды, те же поля. К ним добавились шесть новых — на то, что появилось в части V.</p>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">tests/test_links.py: новые проверки</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">test_background_meta_ready      meta_status pending → ready, favicon и og:image
+test_cache_hit_and_invalidation MISS → HIT → после POST снова MISS
+test_rate_limit                 6-й POST за минуту → 429 + Retry-After
+test_idempotency_key            два POST с одним ключом → один id
+test_media_upload_and_etag      300 КБ → 201, ETag 32 hex/304, 3 МБ → 413
+test_sse_preview                text/event-stream, event: status</code></pre>
+      </div>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод: прогон тестов</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ python tests/test_links.py
+ok   test_list_links
+ok   test_get_link_404
+ok   test_create_link
+ok   test_validation_errors
+ok   test_patch_link
+ok   test_delete_link
+ok   test_duplicate_url_409
+ok   test_openapi_links
+ok   test_background_meta_ready
+ok   test_cache_hit_and_invalidation
+ok   test_rate_limit
+ok   test_idempotency_key
+ok   test_media_upload_and_etag
+ok   test_sse_preview
+всего проверок: 14, все прошли</code></pre>
+      </div>
+      <div class="note">
+        <div class="callout__title">💡 Две ловушки тестов с базой</div>
+        <p>Первая: у тестового движка <code class="inl">NullPool</code> — TestClient открывает новый цикл на запрос, и соединение из пула не годится. Вторая: чтобы Redis-клиент и <code class="inl">arq</code> не привязывались к разным циклам, на весь прогон держим один <code class="inl">TestClient</code> в контекстном менеджере, а не новый в каждом тесте.</p>
+        <p>Третья ловушка — из сборки: <code class="inl">updated_at</code> с <code class="inl">server_default</code> после <code class="inl">flush</code> помечается устаревшим, и чтение падает в <code class="inl">MissingGreenlet</code>. Нужен явный <code class="inl">session.refresh(row, attribute_names=["updated_at"])</code>.</p>
+      </div>
+    </section>
+
+    <section class="section" id="report">
+      <div class="kicker">Отчёт</div>
+      <h2 class="h2"><span class="badge">📝</span>Что изменилось</h2>
+      <p>Отчёт сборки — таблица «было / стало» и реальные числа, а не список файлов. Это его главная польза: через месяц по нему видно, зачем появились очередь, кэш и SSE.</p>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>что</th><th>было (v2)</th><th>стало (v3)</th></tr></thead>
+          <tbody>
+            <tr><td>Метаданные</td><td>нет</td><td><code class="inl">favicon_url</code>, <code class="inl">og_image_url</code>, <code class="inl">meta_status</code></td></tr>
+            <tr><td>Фон</td><td>нет</td><td><code class="inl">tasks.py</code>: BackgroundTasks после ответа, своя сессия</td></tr>
+            <tr><td>Очередь</td><td>нет</td><td>arq + Redis, <code class="inl">POST /links/{id}/refresh</code></td></tr>
+            <tr><td>Кэш</td><td>нет</td><td>Redis, TTL 30 с, инвалидация при записи</td></tr>
+            <tr><td>Ограничения</td><td>нет</td><td>429 + <code class="inl">Retry-After</code>, <code class="inl">Idempotency-Key</code></td></tr>
+            <tr><td>Стриминг</td><td>нет</td><td>SSE <code class="inl">/links/{id}/preview</code></td></tr>
+            <tr><td>Файлы</td><td>нет</td><td><code class="inl">/media</code>, лимит 2 МБ, ETag</td></tr>
+            <tr><td>Тесты</td><td>8</td><td>14: 8 старых без изменений + 6 новых</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод: git show --stat</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">$ git show --stat HEAD
+commit f3d1754dc591ea7547cac7d336ee3461ceb0a0ca
+Author: Полка &lt;dev@example.com&gt;
+Date:   Sun Dec 6 03:37:14 2026 +0300
+
+    Сборка №5: Полка v3 — фон, очередь, кэш, SSE и файлы
+
+ .env.example                              |   4 +
+ alembic/versions/0002_meta_fields.py      |  38 +++++++
+ alembic/versions/0003_link_idempotency.py |  38 +++++++
+ app/cache.py                              |  27 +++++
+ app/deps.py                               |   3 +
+ app/events.py                             |  57 +++++++++++
+ app/http.py                               |  39 +++++++
+ app/limits.py                             |  75 ++++++++++++++
+ app/main.py                               |  75 ++++++++++++++
+ app/media.py                              | 102 +++++++++++++++++++
+ app/meta.py                               |  48 +++++++++
+ app/models.py                             |   6 ++
+ app/orm.py                                |  66 ++++++++++++
+ app/repo.py                               |  65 ++++++++++++
+ app/schemas.py                            |  31 ++++++
+ app/settings.py                           |  12 +++
+ app/tasks.py                              |  29 ++++++
+ app/worker.py                             |  57 +++++++++++
+ notes/build-05.md                         |  15 +++
+ seed.py                                   |  29 ++++++
+ tests/test_links.py                       | 164 ++++++++++++++++++++++++++++++
+ tools/fake_site.py                        |  39 +++++++
+ tools/make_png.py                         |  11 ++
+ 23 files changed, 1030 insertions(+)</code></pre>
+      </div>
+      <p>Коммит сборки — <code class="inl">f3d1754</code> «Сборка №5: Полка v3 — фон, очередь, кэш, SSE и файлы»: <b>23 файла, 1030 строк добавлено</b>. В истории он второй: первый — сборка №4 из дня 36, поэтому в статистике нет файлов, которые появились тогда. <code class="inl">alembic current</code> показывает <code class="inl">717e69f716ae (head)</code>, рабочее дерево чистое.</p>
+    </section>
+
+    <section class="section" id="checklist">
+      <div class="kicker">Приёмка</div>
+      <h2 class="h2"><span class="badge">✅</span>Чек-лист сдачи</h2>
+      <p>Сборка считается сданной, когда выполнены все пункты. Это не формальность: каждый — реальная ошибка, которая однажды случилась в чужом проекте.</p>
+      <div class="checklist">
+        <label class="check"><input type="checkbox" data-check="s1"><span>Метаданные приходят фоном: POST отдаёт <code class="inl">pending</code>, через секунду <code class="inl">ready</code>.</span></label>
+        <label class="check"><input type="checkbox" data-check="s2"><span>Очередь работает: задача ушла в Redis и выполнена отдельным процессом-воркером.</span></label>
+        <label class="check"><input type="checkbox" data-check="s3"><span>Кэш списка: попадание дешевле промаха, запись инвалидирует список.</span></label>
+        <label class="check"><input type="checkbox" data-check="s4"><span>Лимит запросов возвращает <code class="inl">429</code> с <code class="inl">Retry-After</code>.</span></label>
+        <label class="check"><input type="checkbox" data-check="s5"><span>Повтор POST с <code class="inl">Idempotency-Key</code> не создаёт вторую ссылку.</span></label>
+        <label class="check"><input type="checkbox" data-check="s6"><span>SSE отдаёт <code class="inl">text/event-stream</code> и поток статусов.</span></label>
+        <label class="check"><input type="checkbox" data-check="s7"><span>Загрузка файлов: лимит, <code class="inl">413</code>, ETag и <code class="inl">304</code>.</span></label>
+        <label class="check"><input type="checkbox" data-check="s8"><span>Восемь старых тестов не изменены; всего 14 проверок, все зелёные.</span></label>
+        <label class="check"><input type="checkbox" data-check="s9"><span>На чистой базе <code class="inl">alembic upgrade head</code> проходит все три ревизии, <code class="inl">current</code> — <code class="inl">717e69f716ae (head)</code> (у тебя id будет свой); <code class="inl">downgrade -1</code> и повторный <code class="inl">upgrade</code> тоже проходят.</span></label>
+        <label class="check"><input type="checkbox" data-check="s10"><span>Коммит и <code class="inl">notes/build-05.md</code> с таблицей «было / стало» на месте.</span></label>
+      </div>
+    </section>
+
+    <section class="section" id="quiz">
+      <div class="kicker">Проверка</div>
+      <h2 class="h2"><span class="badge">❓</span>Что доказывает, что сборка не сломала контракт?</h2>
+      <div class="quiz" data-answer="b">
+        <div class="quiz__opts">
+          <button data-letter="A" class="quiz__opt" type="button" data-opt="a">Новые тесты зелёные</button>
+          <button data-letter="B" class="quiz__opt" type="button" data-opt="b">Восемь старых сценариев проходят без изменений</button>
+          <button data-letter="C" class="quiz__opt" type="button" data-opt="c">Миграция применена</button>
+          <button data-letter="D" class="quiz__opt" type="button" data-opt="d">Кэш показывает HIT</button>
+        </div><p class="quiz__why" hidden>Новые тесты доказывают, что новое работает. Контракт не изменился только тогда, когда старые проверки не пришлось править.</p>
+      </div>
+    </section>
+
+    <section class="section" id="task">
+      <div class="kicker">Задача дня</div>
+      <h2 class="h2"><span class="badge">🛠️</span>Собери «Полку v3» и оформи отчёт</h2>
+      <p>Повтори сборку по шагам, не переписывая проект заново. После каждого шага — живая проверка: curl, лог воркера, заголовок кэша. В конце — коммит и отчёт.</p>
+      <ul>
+        <li>Поля метаданных и <code class="inl">link_idempotency</code> добавлены миграцией; <code class="inl">downgrade -1</code> и повторный <code class="inl">upgrade</code> проходят.</li>
+        <li>POST создаёт ссылку с <code class="inl">pending</code>; через секунду GET показывает <code class="inl">ready</code> с фавиконом.</li>
+        <li>Очередь: <code class="inl">POST /refresh</code> → 202, задача выполнена воркером, ключи <code class="inl">arq:*</code> видны в Redis.</li>
+        <li>Кэш: второй GET — <code class="inl">X-Cache: HIT</code>; после POST — снова <code class="inl">MISS</code>.</li>
+        <li>Лимит: 6-й POST за минуту — <code class="inl">429</code> с <code class="inl">Retry-After</code>; повтор с ключом — тот же id.</li>
+        <li>SSE: поток <code class="inl">pending → ready</code>; файл: 201, ETag/304, 413 на большом.</li>
+        <li>Все 14 проверок проходят; старые восемь — без правок.</li>
+        <li>Коммит «Сборка №5» и <code class="inl">notes/build-05.md</code> с таблицей и реальными выводами.</li>
+      </ul>
+      <details class="solution">
+        <summary>Показать шаблон отчёта</summary>
+        <div class="codecard">
+          <div class="codecard__bar"><span class="codecard__name">notes/build-05.md</span><span class="codecard__badge">markdown</span><button class="copy" type="button">Копировать</button></div>
+          <pre><code class="lang-text"># Сборка №5: Полка v3
+
+## Что изменилось (было / стало)
+- метаданные: ...
+- фон: ...
+- очередь: ...
+- кэш: ...
+- лимиты и идемпотентность: ...
+- SSE: ...
+- файлы: ...
+- тесты: 8 → 14
+
+## Проверки
+- тесты: ...
+- curl: ...
+- SSE: ...
+- воркер: ...
+
+## Ревизия и коммит
+- alembic current: ...
+- git show --stat: ...
+- ruff: ...</code></pre>
+        </div>
+      </details>
+    </section>
+
+    <section class="section" id="drill">
+      <div class="kicker">Дрилл</div>
+      <h2 class="h2"><span class="badge">🎯</span>Четыре команды сборки</h2>
+      <p>Назови, что покажет каждая команда и где пригодится: <code class="inl">alembic current</code>, <code class="inl">redis-cli --scan --pattern 'arq:*'</code>, <code class="inl">curl -sD - -o /dev/null /links</code>, <code class="inl">curl -sN /links/1/preview</code>.</p>
+      <details class="solution"><summary>Проверить себя</summary><p><code class="inl">alembic current</code> — на какой ревизии база. Ключи <code class="inl">arq:*</code> — очередь и результаты задач. <code class="inl">-D -</code> — заголовки кэша. <code class="inl">-N</code> — живой SSE-поток без буферизации.</p></details>
+    </section>
+
+    <section class="section" id="summary">
+      <div class="kicker">Итог</div>
+      <h2 class="h2"><span class="badge">📌</span>Запомни</h2>
+      <div class="summary">
+        <ul>
+          <li>Сборка — перенос проверенных решений, а не новые идеи.</li>
+          <li>Фон после ответа: короткая работа; очередь: надёжность и повторы.</li>
+          <li>Кэш живёт ровно до первой записи: инвалидация важнее TTL.</li>
+          <li>Ограничения и идемпотентность — часть контракта: <code class="inl">429</code> и один id на повтор.</li>
+          <li>SSE — одно соединение вместо опроса; файлы — лимит, ETag, безопасное имя.</li>
+          <li>Контракт не сломан, если старые восемь проверок не правили.</li>
+          <li>Сборка закрыта коммитом и отчётом «было / стало».</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="section" id="loop">
+      <div class="kicker">Петля №4</div>
+      <h2 class="h2"><span class="badge">🔄</span>Петля №4: часть V вслух</h2>
+      <p>Сборка закончена, но часть V закрывается не коммитом, а разговором. Вопросы простые, ответы — своими словами. Если формулировка рассыпается, вернись к дню, где это было впервые.</p>
+      <div class="note">
+        <div class="callout__title">💡 Как проходить</div>
+        <p>Отвечай вслух, не подглядывая. Спойлер открывай после своей версии. На всю петлю — 20–25 минут.</p>
+      </div>
+    </section>
+
+    <section class="section" id="questions">
+      <div class="kicker">Разговор</div>
+      <h2 class="h2"><span class="badge">🗣️</span>Десять вопросов по части V</h2>
+      <ol class="questions">
+        <li>Почему <code class="inl">requests</code> в async-сервисе — регресс, а не «просто другая библиотека»? <details><summary>Показать ответ</summary><p>Синхронный вызов блокирует цикл событий: пока идёт запрос, сервис не обрабатывает ничего другого. <code class="inl">httpx.AsyncClient</code> отдаёт управление циклу и позволяет ждать параллельно.</p></details></li>
+        <li>Зачем один <code class="inl">AsyncClient</code> на приложение и что задают таймауты? <details><summary>Показать ответ</summary><p>Один клиент — один пул соединений и настройки. <code class="inl">Timeout(2.0, connect=1.0)</code> ограничивает ожидание ответа и соединение, чтобы зависший сайт не держал запрос бесконечно.</p></details></li>
+        <li>Чем <code class="inl">RequestError</code> отличается от <code class="inl">HTTPStatusError</code> и что из них повторяют? <details><summary>Показать ответ</summary><p><code class="inl">RequestError</code> — сеть: таймаут, обрыв, DNS. <code class="inl">HTTPStatusError</code> — сервер ответил кодом ошибки. Повторяют сетевые сбои и 5xx; 4xx повторять бессмысленно.</p></details></li>
+        <li>BackgroundTasks или очередь: как выбрать? <details><summary>Показать ответ</summary><p>BackgroundTasks — короткая работа после ответа, без гарантий. Очередь — когда нужны повторы, журнал и переживание рестарта. У нас: метаданные после POST — фон, обновление по требованию — arq.</p></details></li>
+        <li>Что будет с задачей, если воркер упадёт посреди работы? <details><summary>Показать ответ</summary><p>Задача останется в Redis; arq вернёт её в очередь и повторит до <code class="inl">max_tries</code>. Именно поэтому воркер — отдельный процесс: его падение не роняет API.</p></details></li>
+        <li>Что и когда инвалидировать в кэше списка? <details><summary>Показать ответ</summary><p>Любую запись: POST, PATCH, DELETE и фоновую дозагрузку. TTL — страховка, а не замена инвалидации: без неё клиент увидит старый список до истечения срока.</p></details></li>
+        <li>Зачем ETag и как работает 304? <details><summary>Показать ответ</summary><p>ETag — отпечаток версии файла. Клиент присылает <code class="inl">If-None-Match</code>; если совпало, сервер отвечает <code class="inl">304</code> без тела. Экономится трафик, а не запрос.</p></details></li>
+        <li>Почему rate limit считают в Redis, а не в памяти процесса? <details><summary>Показать ответ</summary><p>Процессов может быть несколько, и у каждого свой счётчик. Redis — общий: лимит не обходится переключением между воркерами. Ответ <code class="inl">429</code> несёт <code class="inl">Retry-After</code>.</p></details></li>
+        <li>Чем <code class="inl">Idempotency-Key</code> лучше проверки «есть ли уже такой url»? <details><summary>Показать ответ</summary><p>Проверка — два запроса с гонкой между ними. Ключ пишется в таблицу в той же транзакции, что и ссылка, а уникальность в базе решает спор. Повтор возвращает тот же id.</p></details></li>
+        <li>SSE или WebSocket — что выбрать для статуса и почему? <details><summary>Показать ответ</summary><p>SSE — одно направление, обычный HTTP, проще и переживает прокси. WebSocket нужен, когда клиент тоже шлёт сообщения. Для прогресса обработки хватает SSE.</p></details></li>
+      </ol>
+    </section>
+
+    <section class="section" id="loop-cards">
+      <div class="kicker">Повторение</div>
+      <h2 class="h2"><span class="badge">🃏</span>Шесть карточек</h2>
+      <p>Короткие вопросы, которые всплывают в ревью и на собеседовании.</p>
+      <div class="try">
+        <div class="try__label">Карточка 1</div>
+        <h3>Что нельзя кэшировать?</h3>
+        <details class="answer"><summary>Ответ</summary><p>Приватное и меняющееся от пользователя к пользователю: чужие данные, ответы с правами доступа, токены. Кэш без ключа пользователя легко отдаёт чужое.</p></details>
+      </div>
+      <div class="try">
+        <div class="try__label">Карточка 2</div>
+        <h3>Почему джобу в arq ставят с <code class="inl">job_id</code>?</h3>
+        <details class="answer"><summary>Ответ</summary><p>Чтобы одинаковые задачи не множились: пока задача с таким id жива, вторая не создаётся. Это дедупликация, а не повтор.</p></details>
+      </div>
+      <div class="try">
+        <div class="try__label">Карточка 3</div>
+        <h3>Почему инвалидация кэша — после коммита?</h3>
+        <details class="answer"><summary>Ответ</summary><p>Иначе между удалением кэша и коммитом другой запрос прочитает старые данные и положит их обратно. Сначала фиксируем изменение, потом сбрасываем кэш.</p></details>
+      </div>
+      <div class="try">
+        <div class="try__label">Карточка 4</div>
+        <h3>Чем опасен фон без своей сессии?</h3>
+        <details class="answer"><summary>Ответ</summary><p>Сессия запроса закрывается вместе с ответом. Фон должен открыть свою сессию и работать в отдельной транзакции — иначе <code class="inl">MissingGreenlet</code> или закрытое соединение.</p></details>
+      </div>
+      <div class="try">
+        <div class="try__label">Карточка 5</div>
+        <h3>Что проверять при загрузке файла?</h3>
+        <details class="answer"><summary>Ответ</summary><p>Тип по <code class="inl">Content-Type</code>, размер потоком, имя файла без <code class="inl">../</code> и не перезаписывать чужие файлы. Имя генерируем сами.</p></details>
+      </div>
+      <div class="try">
+        <div class="try__label">Карточка 6</div>
+        <h3>Когда пора от фона к очереди?</h3>
+        <details class="answer"><summary>Ответ</summary><p>Когда потеря задачи недопустима, работа длинная или нужны повторы и видимый журнал. Для «догрузить заголовок» хватает фона; для обновления по требованию — очередь.</p></details>
+      </div>
+    </section>
+
+    <section class="section" id="loop-retro">
+      <div class="kicker">Ретро</div>
+      <h2 class="h2"><span class="badge">🪞</span>Ретро части V</h2>
+      <p>Отмечай только то, что можешь показать в проекте. Незакрытый пункт — это конкретный день на перечитывание.</p>
+      <div class="checklist">
+        <label class="check"><input type="checkbox" data-check="r1"><span>Один <code class="inl">httpx</code>-клиент на приложение, таймауты и ретраи, предохранитель.</span></label>
+        <label class="check"><input type="checkbox" data-check="r2"><span>Метаданные грузятся фоном, <code class="inl">meta_status pending → ready/failed</code>.</span></label>
+        <label class="check"><input type="checkbox" data-check="r3"><span>Очередь arq: задача выполнена воркером, <code class="inl">max_tries</code>, дедупликация.</span></label>
+        <label class="check"><input type="checkbox" data-check="r4"><span>Кэш с TTL и инвалидацией; знаю миллисекунды попадания и промаха.</span></label>
+        <label class="check"><input type="checkbox" data-check="r5"><span>Rate limit 429 + <code class="inl">Retry-After</code>; повтор POST идемпотентен.</span></label>
+        <label class="check"><input type="checkbox" data-check="r6"><span>SSE отдаёт статусы; отключение клиента не копит события.</span></label>
+        <label class="check"><input type="checkbox" data-check="r7"><span>Файлы: лимит, <code class="inl">413</code>, ETag/304, безопасное имя.</span></label>
+        <label class="check"><input type="checkbox" data-check="r8"><span>14 проверок зелёные, старые 8 — без правок; коммит и отчёт на месте.</span></label>
+      </div>
+      <p>Если что-то не закрыто: <b>37–38</b> — httpx и фон, <b>39–40</b> — очередь и кэш, <b>41</b> — лимиты, <b>42–43</b> — SSE и WebSocket, <b>44</b> — файлы. Запиши в <code class="inl">notes/retro-04.md</code>.</p>
+      <details class="solution">
+        <summary>Показать шаблон ретро</summary>
+        <div class="codecard">
+          <div class="codecard__bar"><span class="codecard__name">notes/retro-04.md</span><span class="codecard__badge">markdown</span><button class="copy" type="button">Копировать</button></div>
+          <pre><code class="lang-text"># Ретро части V. Асинхронность
+
+## Закрыто
+- [ ] один httpx-клиент, таймауты, ретраи
+- [ ] фон метаданных, meta_status
+- [ ] очередь arq и воркер
+- [ ] кэш: TTL, инвалидация, замеры
+- [ ] rate limit и идемпотентность
+- [ ] SSE и файлы
+
+## Не закрыто
+- ...
+
+## Числа
+- проверок: 14
+- кэш: MISS/HIT в миллисекундах: ...
+- коммит сборки: ...
+
+## Что перечитать
+- дни:
+- вопросы без ответа:</code></pre>
+        </div>
+      </details>
+    </section>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в часть VI</div>
+        <p>«Полка v3» умеет ходить наружу, ставить работу в очередь и держать кэш. Но пользователей в ней пока нет: одна общая полка для всех.</p>
+        <p>Дальше часть VI — люди. День 46 «Пароли»: <code class="inl">argon2</code>, соль, константное сравнение и почему <code class="inl">sha256</code> для пароля — плохая идея. Потом JWT и сессии, и у каждой ссылки появится владелец.</p>
+      </div>
+    </div>
+
+<div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 45 · «Сборка №5 и Петля №4»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+</body>
+</html>

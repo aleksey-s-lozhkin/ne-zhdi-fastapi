@@ -1,0 +1,613 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 16. Маршруты и параметры — Не жди</title>
+<meta name="description" content="Path-, query-параметры и тело запроса в FastAPI: типы и дефолты, GET /links с фильтрами, 404 для одной ссылки, POST с dict-телом и 201, порядок маршрутов, 405. Реальные ответы curl и разбор 422.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+</head>
+<body data-page="day-16" data-part="3">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 16 · маршруты и параметры</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>16</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 16 · Часть III. FastAPI с нуля</div>
+      <h1>Маршруты и параметры</h1>
+      <p class="dayhead__lead">Вчера приложение отвечало на два адреса и ничего не принимало. Сегодня научим его слушать данные из трёх мест: из адреса, из строки запроса и из тела. Правило одно: где параметр объявлен, оттуда FastAPI его и возьмёт.</p>
+      <div class="meta">
+        <span class="chip">⏱ 35–40 минут · урок</span>
+        <span class="chip">🛣️ path, query, body</span>
+        <span class="chip">🧪 POST и 201</span>
+        <span class="chip">🎯 задача: /links</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Гость называет номер столика, потом говорит фильтр: «только без лука», потом отдаёт записку с заказом. Три разных способа передать данные — и диспетчер не путает, потому что у каждого места своё назначение.</p>
+        <p>Сегодня разложим по полкам: номер — в адрес, фильтр — в строку запроса, заказ — в тело.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Три вопроса из дня 15. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Что такое ASGI? <details><summary>Показать ответ</summary><p>Интерфейс между ASGI-сервером и Python-приложением: сервер передаёт запрос приложению и забирает ответ.</p></details></li>
+        <li>Что открывается на <code class="inl">/docs</code>? <details><summary>Показать ответ</summary><p>Swagger UI — документация, сгенерированная из кода. Данные она берёт из <code class="inl">/openapi.json</code>.</p></details></li>
+        <li>Что означает <code class="inl">app.main:app</code> в команде uvicorn? <details><summary>Показать ответ</summary><p>Модуль <code class="inl">app.main</code> и объект <code class="inl">app</code> внутри него. Uvicorn импортирует модуль и вызывает этот объект.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="places">
+      <div class="kicker">Правило</div>
+      <h2 class="h2"><span class="badge">📍</span>Три места для данных</h2>
+      <p>HTTP позволяет передать данные тремя способами, и у каждого своё место. В адресе — то, что указывает на конкретный объект. В строке запроса — то, что уточняет выборку: фильтры, сортировку, размер страницы. В теле — то, что создаёт или меняет данные.</p>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Где</th><th>Как выглядит</th><th>Что там обычно</th><th>Пример «Полки»</th></tr></thead>
+          <tbody>
+            <tr><td><b>path</b></td><td><code>/links/42</code></td><td>конкретный объект</td><td>одна ссылка по id</td></tr>
+            <tr><td><b>query</b></td><td><code>/links?tag=docs&amp;limit=5</code></td><td>фильтры и настройки</td><td>список с фильтром</td></tr>
+            <tr><td><b>body</b></td><td>JSON в теле запроса</td><td>данные для создания</td><td>новая ссылка</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Как FastAPI понимает, что куда? Никакой магии: фреймворк смотрит на объявление. Имя параметра совпало с <code class="inl">{...}</code> в пути — это path. Параметр объявлен в функции, но в пути его нет — это query. Аннотация — словарь или Pydantic-модель — значит, данные приходят в теле.</p>
+
+      <div class="term">
+        <div class="term__word">Path-параметр</div>
+        <p>Часть адреса, которая подставляется в место <code class="inl">{name}</code>. Всегда обязателен и описывает конкретный объект.</p>
+        <p class="term__example">Номер квартиры в адресе: без него непонятно, куда нести.</p>
+      </div>
+
+      <div class="term">
+        <div class="term__word">Query-параметр</div>
+        <p>Значение после <code class="inl">?</code> в адресе: <code class="inl">?limit=10</code>. Обычно необязательный, у него есть дефолт.</p>
+        <p class="term__example">Пометка в блокноте: «только срочное, не больше пяти».</p>
+      </div>
+
+      <div class="term">
+        <div class="term__word">Тело запроса</div>
+        <p>Данные, которые клиент отправляет отдельно от адреса — чаще всего JSON. Для POST и PATCH это основное место.</p>
+        <p class="term__example">Записка, которую гость отдаёт вместе с номером столика.</p>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">LINKS: list[dict] = [
+    {
+        "id": 1,
+        "url": "https://fastapi.tiangolo.com/",
+        "title": "FastAPI",
+        "tags": ["docs"],
+        "is_public": True,
+        "created_at": "2026-12-01T09:00:00Z",
+    },
+    {
+        "id": 2,
+        "url": "https://www.python.org/",
+        "title": "Python",
+        "tags": ["docs"],
+        "is_public": True,
+        "created_at": "2026-12-01T09:05:00Z",
+    },
+]
+
+
+def next_id() -&gt; int:
+    return max((link["id"] for link in LINKS), default=0) + 1</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from datetime import datetime, timezone
+
+from fastapi import FastAPI, HTTPException
+
+from app.links import LINKS, next_id
+
+app = FastAPI(title="Полка")
+
+
+@app.get("/health")
+async def health() -&gt; dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.get("/")
+async def root() -&gt; dict[str, str]:
+    return {"service": "polka", "docs": "/docs"}</code></pre>
+      </div>
+
+      <p>Список <code class="inl">LINKS</code> живёт в отдельном модуле <code class="inl">app/links.py</code>, а <code class="inl">main.py</code> импортирует его так же, как позже будет импортировать репозиторий. Пока это список в памяти: перезапустишь сервер — вернутся начальные две ссылки. Временное решение до дня 21, зато позволяет проверять маршруты без базы.</p>
+    </section>
+
+    <section class="section" id="list">
+      <div class="kicker">Список</div>
+      <h2 class="h2"><span class="badge">📋</span>GET /links: фильтры и дефолты</h2>
+      <p>Добавим список ссылок с тремя необязательными параметрами.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@app.get("/links")
+async def list_links(
+    tag: str | None = None,
+    limit: int = 10,
+    offset: int = 0,
+) -&gt; list[dict]:
+    found = LINKS
+    if tag is not None:
+        found = [link for link in found if tag in link["tags"]]
+    return found[offset : offset + limit]</code></pre>
+      </div>
+
+      <p>Все три параметра объявлены в функции и отсутствуют в пути — значит, FastAPI считает их query-параметрами. Дефолты пишутся прямо в объявлении, типы проверяются сами.</p>
+
+      <div class="term">
+        <div class="term__word">Маршрут</div>
+        <p>Правило «метод + путь → обработчик». Регистрируется декоратором <code class="inl">@app.get("/links")</code> и попадает в таблицу маршрутов приложения.</p>
+        <p class="term__example">Строка в расписании: какой автобус, по какому маршруту, во сколько.</p>
+      </div>
+
+      <p>Проверяем три варианта: всё, ограничение и фильтр со сдвигом.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -s http://127.0.0.1:8001/links
+curl -s "http://127.0.0.1:8001/links?limit=1"
+curl -s "http://127.0.0.1:8001/links?tag=docs&amp;limit=1&amp;offset=1"</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">[{"id":1,"url":"https://fastapi.tiangolo.com/","title":"FastAPI","tags":["docs"],"is_public":true,"created_at":"2026-12-01T09:00:00Z"},{"id":2,"url":"https://www.python.org/","title":"Python","tags":["docs"],"is_public":true,"created_at":"2026-12-01T09:05:00Z"}]
+[{"id":1,"url":"https://fastapi.tiangolo.com/","title":"FastAPI","tags":["docs"],"is_public":true,"created_at":"2026-12-01T09:00:00Z"}]
+[{"id":2,"url":"https://www.python.org/","title":"Python","tags":["docs"],"is_public":true,"created_at":"2026-12-01T09:05:00Z"}]</code></pre>
+      </div>
+
+      <p>Дефолты видны из OpenAPI: если у параметра есть значение по умолчанию, он необязательный и помечен <code class="inl">required: false</code>. А запрос с <code class="inl">limit=abc</code> вернёт <code>422</code>: строка не превращается в целое число.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">json</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-json">{"detail":[{"type":"int_parsing","loc":["query","limit"],"msg":"Input should be a valid integer, unable to parse string as an integer","input":"abc"}]}</code></pre>
+      </div>
+
+      <div class="note">
+        <div class="callout__title">💡 422 — это ещё не ошибка твоего кода</div>
+        <p>Код <code class="inl">422 Unprocessable Content</code> ставит сам FastAPI, когда данные не прошли проверку. Твой обработчик в этом случае даже не вызывается. В дне 17 разберём формат <code class="inl">loc</code> и <code class="inl">msg</code> подробнее.</p>
+      </div>
+    </section>
+
+    <section class="section" id="one">
+      <div class="kicker">Одна</div>
+      <h2 class="h2"><span class="badge">🔎</span>GET /links/{link_id}: путь и 404</h2>
+      <p>Теперь путь с параметром. Фигурные скобки в декораторе — обещание, что на этом месте будет значение. Имя параметра функции должно совпадать с именем в скобках.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@app.get("/links/{link_id}")
+async def get_link(link_id: int) -&gt; dict:
+    for link in LINKS:
+        if link["id"] == link_id:
+            return link
+    raise HTTPException(status_code=404, detail="Ссылка не найдена")</code></pre>
+      </div>
+
+      <p>Аннотация <code class="inl">int</code> заставляет FastAPI превратить строку из адреса в число. Если превратить нельзя — <code>422</code> ещё до обработчика. Если число получилось, но ссылки нет — обработчик сам поднимает <code>HTTPException</code> с кодом <code>404</code>.</p>
+
+      <div class="term">
+        <div class="term__word">HTTPException</div>
+        <p>Исключение, которое FastAPI превращает в HTTP-ответ: код и тело <code class="inl">{"detail": ...}</code>. Обработчик останавливается, клиент получает ошибку.</p>
+        <p class="term__example">Швейцар говорит: «Такого гостя нет» — и закрывает дверь с табличкой 404.</p>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -s http://127.0.0.1:8001/links/2
+curl -s -w '\nкод %{http_code}\n' http://127.0.0.1:8001/links/999
+curl -s -w '\nкод %{http_code}\n' http://127.0.0.1:8001/links/abc</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">{"id":2,"url":"https://www.python.org/","title":"Python","tags":["docs"],"is_public":true,"created_at":"2026-12-01T09:05:00Z"}
+{"detail":"Ссылка не найдена"}
+код 404
+{"detail":[{"type":"int_parsing","loc":["path","link_id"],"msg":"Input should be a valid integer, unable to parse string as an integer","input":"abc"}]}
+код 422</code></pre>
+      </div>
+
+      <p>Разница важная: <code class="inl">404</code> — «значение корректное, объекта нет», <code class="inl">422</code> — «значение не того типа». Первое придумал твой код, второе — фреймворк.</p>
+    </section>
+
+    <section class="section" id="post">
+      <div class="kicker">Создание</div>
+      <h2 class="h2"><span class="badge">📝</span>POST /links: тело как dict</h2>
+      <p>Для создания нужен POST и тело. Пока без Pydantic: примем словарь и добавим id. Так ты своими глазами увидишь, что именно даёт схема в дне 17.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@app.post("/links", status_code=201)
+async def create_link(payload: dict) -&gt; dict:
+    link = {
+        "id": next_id(),
+        **payload,
+        "created_at": datetime.now(timezone.utc),
+    }
+    LINKS.append(link)
+    return link</code></pre>
+      </div>
+
+      <p><code class="inl">payload: dict</code> означает тело запроса. <code class="inl">status_code=201</code> — правильный код для «создано». По умолчанию был бы 200, и это было бы неточно.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -i -s -X POST http://127.0.0.1:8001/links \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://example.com/","title":"Example","tags":["demo"]}'</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">HTTP/1.1 201 Created
+date: Tue, 01 Dec 2026 18:24:24 GMT
+server: uvicorn
+content-length: 71
+content-type: application/json
+
+{"id":3,"url":"https://example.com/","title":"Example","tags":["demo"],"created_at":"2026-12-05T22:42:47.031471Z"}</code></pre>
+      </div>
+
+      <p>Ссылка создана, id выдан. Но что будет, если прислать не то? Тело-словарь принимает любые поля и любые типы:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -s -w '\nкод %{http_code}\n' -X POST http://127.0.0.1:8001/links \
+  -H 'Content-Type: application/json' \
+  -d '{"url":123,"title":null,"whatever":true}'</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">{"id":4,"url":123,"title":null,"whatever":true,"created_at":"2026-12-05T22:42:47.031471Z"}
+код 201</code></pre>
+      </div>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Так нельзя оставлять</div>
+        <p>В хранилище попала «ссылка» с числом вместо URL, <code>null</code> вместо названия и лишним полем <code>whatever</code>. Приложение довольно: словарь есть — значит, данные валидны. Именно эту дыру закроет Pydantic в дне 17: схема объявит, какие поля обязательны, каких типов и без чего запрос не пройдёт.</p>
+      </div>
+
+      <p>А если тело не прислать вовсе, FastAPI ответит <code>422</code> с указанием, что поля <code class="inl">body</code> не хватает:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">json</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-json">{"detail":[{"type":"missing","loc":["body"],"msg":"Field required","input":null}]}</code></pre>
+      </div>
+    </section>
+
+    <section class="section" id="order">
+      <div class="kicker">Порядок</div>
+      <h2 class="h2"><span class="badge">↕️</span>Порядок маршрутов и 405</h2>
+      <p>Маршруты проверяются по порядку объявления. Если первым стоит <code class="inl">/links/{link_id}</code>, он перехватит <code class="inl">/links/search</code> раньше, чем дойдёт очередь до поиска. Сделаем опыт в отдельном файле: сначала неверный порядок.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/route_order.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from fastapi import FastAPI
+
+app = FastAPI()
+
+
+@app.get("/links/{link_id}")
+async def get_link(link_id: int) -&gt; dict[str, int]:
+    return {"link_id": link_id}
+
+
+@app.get("/links/search")
+async def search_links() -&gt; dict[str, int]:
+    return {"found": 0}</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">{"detail":[{"type":"int_parsing","loc":["path","link_id"],"msg":"Input should be a valid integer, unable to parse string as an integer","input":"search"}]}
+код 422</code></pre>
+      </div>
+
+      <p>Слово <code class="inl">search</code> попало в <code class="inl">link_id</code> и не превратилось в число. Поменяем порядок — сначала конкретный путь, потом путь с параметром:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/route_order.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@app.get("/links/search")
+async def search_links() -&gt; dict[str, int]:
+    return {"found": 0}
+
+
+@app.get("/links/{link_id}")
+async def get_link(link_id: int) -&gt; dict[str, int]:
+    return {"link_id": link_id}</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">{"found":0}
+код 200
+{"link_id":7}
+код 200</code></pre>
+      </div>
+
+      <p>Правило простое: сначала точные пути, потом пути с параметрами. В каноне «Полки» поиска пока нет, так что в <code class="inl">app/main.py</code> этот файл не попадает — это опыт, чтобы увидеть механику.</p>
+
+      <p>Второй источник путаницы — метод. Если путь существует, но не для этого метода, FastAPI ответит <code>405</code>, а не <code>404</code>:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -i -s -X POST http://127.0.0.1:8001/health</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">HTTP/1.1 405 Method Not Allowed
+date: Tue, 01 Dec 2026 18:27:28 GMT
+server: uvicorn
+allow: GET
+content-length: 31
+content-type: application/json
+
+{"detail":"Method Not Allowed"}</code></pre>
+      </div>
+
+      <p>Так ответили <code class="inl">POST /health</code> и <code class="inl">DELETE /links/1</code>: маршруты с такими путями есть, а методов <code class="inl">POST</code> и <code class="inl">DELETE</code> у них нет. Заголовок <code class="inl">allow: GET</code> в ответе подсказывает, какие методы разрешены.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">python - &lt;&lt;'EOF'
+import json
+import urllib.request
+
+schema = json.load(urllib.request.urlopen("http://127.0.0.1:8001/openapi.json"))
+for path, ops in schema["paths"].items():
+    for method, op in ops.items():
+        params = [(p["name"], p["in"], p.get("required", False))
+                  for p in op.get("parameters", [])]
+        print(f"{method.upper()} {path}: {params}, тело: {'requestBody' in op}")
+EOF</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">GET /links: [('tag', 'query', False), ('limit', 'query', False), ('offset', 'query', False)], тело: False
+POST /links: [], тело: True
+GET /links/{link_id}: [('link_id', 'path', True)], тело: False</code></pre>
+      </div>
+
+      <p>Это выжимка из <code class="inl">/openapi.json</code>: FastAPI сам разложил параметры по местам. Тот же документ теперь показывает, какие поля обязательны и какие типы ожидаются.</p>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Лаборатория</div>
+      <h2 class="h2"><span class="badge">🧪</span>Четыре запроса и один 422</h2>
+      <p>Запусти сервер и пройди цепочку: список → одна ссылка → создание → проверка списка. В конце специально сломай тип и посмотри на <code class="inl">loc</code> в ответе.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -s http://127.0.0.1:8001/links
+curl -s http://127.0.0.1:8001/links/2
+curl -s -X POST http://127.0.0.1:8001/links \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://example.com/","title":"Example","tags":["demo"]}'
+curl -s http://127.0.0.1:8001/links
+curl -s "http://127.0.0.1:8001/links?limit=abc"</code></pre>
+      </div>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Что проверить</th><th>Ожидание</th></tr></thead>
+          <tbody>
+            <tr><td>Список после создания</td><td>Три ссылки, у новой id 3</td></tr>
+            <tr><td>Фильтр <code>tag=docs</code></td><td>Только ссылки с тегом docs</td></tr>
+            <tr><td><code>offset</code> больше длины</td><td>Пустой список и код 200</td></tr>
+            <tr><td><code>link_id=abc</code></td><td>422, <code>loc</code> начинается с <code>path</code></td></tr>
+            <tr><td><code>limit=abc</code></td><td>422, <code>loc</code> начинается с <code>query</code></td></tr>
+            <tr><td>Перезапуск сервера</td><td>Созданные ссылки исчезли: данные в памяти</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Пять ошибок на маршрутах</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ 422 на /links/abc</div>
+          <div class="error-card__row"><b>Причина:</b> путь объявлен как <code class="inl">link_id: int</code>, а в адресе строка. FastAPI проверяет тип до вызова обработчика.</div>
+          <div class="error-card__row"><b>Лечение:</b> передавать число или принимать строку, если идентификатор строковый. Смотреть в <code class="inl">detail[0].loc</code>: там <code class="inl">path</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ 422 на ?limit=abc</div>
+          <div class="error-card__row"><b>Причина:</b> query-параметр с аннотацией <code class="inl">int</code> получил нечисловую строку.</div>
+          <div class="error-card__row"><b>Лечение:</b> проверять клиента или менять тип параметра. В <code class="inl">loc</code> будет <code class="inl">query</code> — сразу видно, откуда пришло.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ 404 там, где ожидался 405</div>
+          <div class="error-card__row"><b>Причина:</b> метод не тот, а тестовый клиент смотрит только путь. Путь есть, но не для этого метода.</div>
+          <div class="error-card__row"><b>Лечение:</b> смотреть на код ответа: <code class="inl">404</code> — пути нет, <code class="inl">405</code> — путь есть, метод другой. Проверить <code class="inl">Allow</code> в заголовках.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ 422 на POST без тела</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">payload: dict</code> требует тело, а клиент отправил пустой запрос без <code class="inl">Content-Type: application/json</code>.</div>
+          <div class="error-card__row"><b>Лечение:</b> передавать JSON и заголовок. В ответе <code class="inl">loc: ["body"]</code> и <code class="inl">type: "missing"</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ POST принял мусор и сохранил</div>
+          <div class="error-card__row"><b>Причина:</b> тело объявлено как <code class="inl">dict</code> — FastAPI не знает, какие поля нужны, и пропускает что угодно.</div>
+          <div class="error-card__row"><b>Лечение:</b> Pydantic-схема вместо <code class="inl">dict</code>. Это день 17: поля, типы, ограничения и <code class="inl">422</code> на лишнее или неверное.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 25 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Научи «Полку» отдавать и принимать ссылки.</b> Добавь в <code class="inl">app/main.py</code> три маршрута по канону: список с <code class="inl">tag</code>/<code class="inl">limit</code>/<code class="inl">offset</code>, одна ссылка с <code class="inl">404</code>, создание с кодом <code class="inl">201</code>. Проверь curl и закоммить.</p>
+        <ul class="criteria">
+          <li><code class="inl">GET /links</code> принимает <code class="inl">tag: str | None = None</code>, <code class="inl">limit: int = 10</code>, <code class="inl">offset: int = 0</code>.</li>
+          <li><code class="inl">GET /links/{link_id}</code> объявляет <code class="inl">link_id: int</code> и отдаёт <code>404</code> с <code class="inl">detail</code> для отсутствующей ссылки.</li>
+          <li><code class="inl">POST /links</code> принимает JSON-тело как <code class="inl">dict</code>, выдаёт id и отвечает <code>201</code>.</li>
+          <li>Список живёт в памяти: <code class="inl">LINKS</code> в <code class="inl">app/links.py</code> с двумя начальными ссылками.</li>
+          <li>Проверено curl: список, фильтр, 404, 422 на неверном типе, 201 на создании.</li>
+          <li>Результат закоммичен.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td><code>GET /links</code></td><td>200, список из двух ссылок</td></tr>
+              <tr><td><code>GET /links?tag=docs</code></td><td>Только ссылки с тегом docs</td></tr>
+              <tr><td><code>GET /links/999</code></td><td>404, <code>{"detail":"Ссылка не найдена"}</code></td></tr>
+              <tr><td><code>POST /links</code> с корректным JSON</td><td>201, новая ссылка с id 3</td></tr>
+              <tr><td><code>POST /health</code></td><td>405, метод не разрешён</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/main.py · новые маршруты</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">from datetime import datetime, timezone
+
+
+@app.get("/links")
+async def list_links(
+    tag: str | None = None,
+    limit: int = 10,
+    offset: int = 0,
+) -&gt; list[dict]:
+    found = LINKS
+    if tag is not None:
+        found = [link for link in found if tag in link["tags"]]
+    return found[offset : offset + limit]
+
+
+@app.get("/links/{link_id}")
+async def get_link(link_id: int) -&gt; dict:
+    for link in LINKS:
+        if link["id"] == link_id:
+            return link
+    raise HTTPException(status_code=404, detail="Ссылка не найдена")
+
+
+@app.post("/links", status_code=201)
+async def create_link(payload: dict) -&gt; dict:
+    link = {
+        "id": next_id(),
+        **payload,
+        "created_at": datetime.now(timezone.utc),
+    }
+    LINKS.append(link)
+    return link</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-bash">git add app/links.py app/main.py
+git commit -m "День 16: маршруты /links и параметры"</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text">[main 51efd26] День 16: маршруты /links и параметры
+ 2 files changed, 50 insertions(+), 1 deletion(-)
+ create mode 100644 app/links.py</code></pre>
+          </div>
+          <p>Хеш коммита у тебя будет другим. <code class="inl">app/links.py</code> — новый файл, поэтому в статистике <code class="inl">create mode</code>; <code class="inl">app/main.py</code> изменён. Одна удалённая строка — старый импорт, который заменили на <code class="inl">from app.links import LINKS, next_id</code>.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 4 минуты · места и коды</div>
+      <p>По памяти: назови три места для данных и что в каждом передают; объясни, чем 404 отличается от 422 и от 405; назови два способа получить 422 на этом проекте.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>Path — конкретный объект (id), query — фильтры и настройки, body — данные для создания. <code class="inl">404</code> — объекта нет, <code class="inl">422</code> — данные не прошли проверку, <code class="inl">405</code> — путь есть, метода нет. Получить 422: <code>/links/abc</code> и <code>/links?limit=abc</code>.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>Где объявлен параметр — оттуда FastAPI его и возьмёт: path, query или body.</li>
+        <li>Типы проверяются до обработчика: неверный тип — <code class="inl">422</code> с <code class="inl">loc</code> и <code class="inl">msg</code>.</li>
+        <li>Отсутствующий объект — <code class="inl">404</code> через <code class="inl">HTTPException</code>, неверный метод — <code class="inl">405</code>.</li>
+        <li>Создание — <code class="inl">POST</code> и <code class="inl">status_code=201</code>.</li>
+        <li>Тело-<code class="inl">dict</code> принимает что угодно: схема Pydantic нужна, чтобы это исправить.</li>
+        <li>Точные маршруты объявляй раньше маршрутов с параметрами.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 17</div>
+        <p>Диспетчер уже различает номер, фильтр и записку. Но в записке может быть что угодно — вчерашний словарь принял число вместо адреса и не поморщился.</p>
+        <p>Завтра поставим на входе проверяющего: Pydantic-схему. Она скажет, какие поля обязательны, каких типов и что делать с лишними.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 16 · «Маршруты и параметры»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+</body>
+</html>

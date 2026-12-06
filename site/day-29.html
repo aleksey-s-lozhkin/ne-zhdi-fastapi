@@ -1,0 +1,469 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 29. Async SQLAlchemy — Не жди</title>
+<meta name="description" content="create_async_engine и asyncpg, async_sessionmaker, AsyncSession, await session.execute(select()), scalars(), пул соединений, get_session как FastAPI-зависимость и ошибки при работе с async-сессией.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<meta name="theme-color" content="#faf5ea">
+</head>
+<body data-page="day-29" data-part="4">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num">НЖ</span>
+      <span class="brand__title">Не жди<small>День 29 · async engine</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>29</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 29 · Часть IV. Данные</div>
+      <h1>Async SQLAlchemy</h1>
+      <p class="dayhead__lead">Синхронная сессия делает свою работу, но в асинхронном приложении она останавливает цикл событий на каждом походе в базу. Сегодня меняем движок: <code class="inl">create_async_engine</code>, <code class="inl">asyncpg</code>, <code class="inl">AsyncSession</code>. Заодно посмотрим на пул соединений и на ошибки, которые асинхронность приносит с собой.</p>
+      <div class="meta">
+        <span class="chip">⏱ 30–35 минут · урок</span>
+        <span class="chip">🌊 async engine</span>
+        <span class="chip">🛢 пул и asyncpg</span>
+        <span class="chip">🎯 задача: async db.py</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Синхронная сессия — это один курьер: взял заказ, пошёл в базу, вернулся. Пока ходит, остальные ждут: диспетчер освободился только после возвращения.</p>
+        <p>Асинхронная — курьер с рацией: отправил запрос, не стоит над душой, пока база думает. База — тот же Postgres, меняется только способ ждать.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Три вопроса из вчерашнего дня. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Чем <code class="inl">add</code> отличается от <code class="inl">flush</code>? <details><summary>Показать ответ</summary><p><code class="inl">add</code> только ставит объект в сессию, SQL нет. <code class="inl">flush</code> отправляет INSERT/UPDATE в открытой транзакции.</p></details></li>
+        <li>Почему после <code class="inl">commit</code> обращение к полю иногда даёт лишний SELECT? <details><summary>Показать ответ</summary><p>При <code class="inl">expire_on_commit=True</code> объект помечен устаревшим, и сессия перечитывает его из базы.</p></details></li>
+        <li>Что такое identity map? <details><summary>Показать ответ</summary><p>Память сессии: на каждую строку базы — один объект. Повторный <code class="inl">get</code> по тому же id вернёт его же, без запроса.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="engine">
+      <div class="kicker">Движок</div>
+      <h2 class="h2"><span class="badge">🌊</span>Асинхронный engine и AsyncSession</h2>
+      <p>База не меняется, SQL тот же. Меняется драйвер: вместо <code class="inl">psycopg</code> — <code class="inl">asyncpg</code>, умеющий ждать ответа без блокировки потока. Весь async-слой SQLAlchemy собран из трёх имён: <code class="inl">create_async_engine</code>, <code class="inl">async_sessionmaker</code>, <code class="inl">AsyncSession</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/db.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from collections.abc import AsyncIterator
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+from app.settings import get_settings
+
+engine = create_async_engine(get_settings().database_url, echo=True)
+SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
+
+
+async def get_session() -&gt; AsyncIterator[AsyncSession]:
+    async with SessionLocal() as session:
+        yield session</code></pre>
+      </div>
+
+      <p>Всё остальное — как вчера: <code class="inl">with</code> превращается в <code class="inl">async with</code>, а каждый вызов базы получает <code class="inl">await</code>. Сессия та же по смыслу: unit of work, identity map, <code class="inl">expire_on_commit</code>. Разница в том, что ожидание ответа базы не блокирует цикл событий.</p>
+
+      <div class="term">
+        <div class="term__word">AsyncSession</div>
+        <p>Асинхронная версия сессии. Интерфейс повторяет синхронный, но методы <code class="inl">execute</code>, <code class="inl">commit</code>, <code class="inl">rollback</code>, <code class="inl">flush</code>, <code class="inl">get</code> стали корутинами. Используется вместе с <code class="inl">async with</code> и всегда в одном цикле событий.</p>
+        <p class="term__example">Тот же рабочий стол, только к нему приставили рацию: подал заявку — и занимаешься другими делами, пока её выполняют.</p>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">.env</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">DATABASE_URL=postgresql+asyncpg://postgres@127.0.0.1:5544/polka</code></pre>
+      </div>
+
+      <p>Имя переменной — <code class="inl">DATABASE_URL</code>, как в дне 21. Строка подключения отличается одной частью: <code class="inl">postgresql+asyncpg</code> вместо <code class="inl">postgresql+psycopg</code>. Это не косметика: драйвер определяет, будет engine синхронным или асинхронным.</p>
+
+      <p>Драйвер в URL — не косметика: с ним меняется весь путь, движок, фабрика сессий и тип сессии в обработчике. Когда драйвер и движок из разных миров, ошибка вылезает не «неверный URL», а <code class="inl">MissingGreenlet</code> — об этом ниже.</p>
+    </section>
+
+    <section class="section" id="select">
+      <div class="kicker">Запросы</div>
+      <h2 class="h2"><span class="badge">🔍</span>execute, scalars и реальный SQL</h2>
+      <p>Запросы строятся теми же <code class="inl">select()</code>, что вчера, — меняется способ выполнения. <code class="inl">await session.execute(...)</code> возвращает результат; из него <code class="inl">.scalars()</code> достаёт объекты моделей, <code class="inl">.all()</code> — список.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">async with Session() as session:
+    result = await session.execute(
+        select(LinkRow).where(LinkRow.is_public.is_(False)).order_by(LinkRow.id)
+    )
+    rows = result.scalars().all()
+    print("строк:", len(rows))
+    print("первые три:", [(row.id, row.title) for row in rows[:3]])</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">строк: 4
+первые три: [(1, 'Первая ссылка (правка)'), (2, 'Вторая ссылка'), (5, 'Пятая ссылка')]</code></pre>
+      </div>
+
+      <p>В логе <code class="inl">echo=True</code> видно то же, что вчера, только драйвер другой:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Лог echo=True</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">BEGIN (implicit)
+SELECT links.id, links.url, links.title, links.description, links.is_public, links.created_at
+FROM links
+WHERE links.is_public IS false ORDER BY links.id
+[generated in 0.00025s] ()
+ROLLBACK</code></pre>
+      </div>
+
+      <p>Условие <code class="inl">WHERE links.is_public IS false</code> не появляется из ниоткуда: оно стоит в <code class="inl">select(...).where(LinkRow.is_public.is_(False))</code>, а SQLAlchemy переводит <code class="inl">.is_(False)</code> в <code class="inl">IS false</code>.</p>
+
+            <div class="term">
+        <div class="term__word">scalars()</div>
+        <p>Метод результата, который достаёт из строк первый столбец — при выборке модели это сами объекты. <code class="inl">.scalars().all()</code> даёт список <code class="inl">LinkRow</code>, а <code class="inl">.all()</code> без него — список кортежей-строк.</p>
+        <p class="term__example">Коробка с заказами: <code class="inl">.all()</code> — все коробки, <code class="inl">.scalars()</code> — только то, что внутри.</p>
+      </div>
+
+<p>Обрати внимание на последнюю строку: <code class="inl">ROLLBACK</code>. Мы ничего не меняли, коммитить нечего — при закрытии сессии незавершённая транзакция откатывается. Это нормально для чтения и опасно, если забыть <code class="inl">commit</code> после записи.</p>
+    </section>
+
+    <section class="section" id="dependency">
+      <div class="kicker">FastAPI</div>
+      <h2 class="h2"><span class="badge">🔌</span>get_session как зависимость</h2>
+      <p>Сессия живёт столько же, сколько запрос: открылась перед обработчиком, закрылась после. В FastAPI это <code class="inl">yield</code>-зависимость — та же, что была у репозитория в части III.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from fastapi import Depends, FastAPI
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db import get_session
+from app.orm import LinkRow
+
+app = FastAPI(title="polka")
+
+
+@app.get("/links")
+async def links(session: AsyncSession = Depends(get_session)) -&gt; list[dict]:
+    rows = (await session.execute(select(LinkRow).order_by(LinkRow.id))).scalars().all()
+    return [{"id": row.id, "url": row.url, "title": row.title} for row in rows]</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -s http://127.0.0.1:8000/links | python3 -m json.tool --no-ensure-ascii</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">json</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-json">[
+    {"id": 1, "url": "https://example.com/a", "title": "Первая ссылка (правка)"},
+    {"id": 2, "url": "https://example.com/b", "title": "Вторая ссылка"},
+    {"id": 5, "url": "https://example.com/e", "title": "Пятая ссылка"},
+    {"id": 6, "url": "https://example.com/f", "title": "Шестая ссылка"}
+]</code></pre>
+      </div>
+
+      <p class="small">JSON отформатирован для читаемости — <code class="inl">curl</code> без <code class="inl">json.tool</code> вернёт его одной строкой.</p>
+
+      <p>В логе после каждого запроса появляется <code class="inl">ROLLBACK</code> — это закрылась сессия. Зависимость с <code class="inl">yield</code> гарантирует, что сессия закроется и при исключении в обработчике: соединение вернётся в пул, а не останется висеть.</p>
+
+      <figure class="art">
+        <img src="assets/maps/db-layer.svg" alt="Схема: HTTP-запрос проходит через роутер и зависимость get_session к AsyncSession, затем к engine и пулу соединений, и только потом к PostgreSQL" width="1000" height="720" loading="lazy">
+        <figcaption>Путь одного запроса: HTTP → обработчик → <code class="inl">AsyncSession</code> → engine → пул соединений → Postgres. Соединение не создаётся на каждый запрос — его берут из пула и возвращают обратно.</figcaption>
+      </figure>
+
+      <p class="small">На схеме показан целевой слой: репозиторий из части III здесь ещё не подключён к базе — обработчик ходит в сессию напрямую, а слой <code class="inl">repo.py</code> вернётся в дни 30–31.</p>
+    </section>
+
+    <section class="section" id="pool">
+      <div class="kicker">Пул</div>
+      <h2 class="h2"><span class="badge">🛢</span>Пул соединений: сколько держать открытыми</h2>
+      <p>Соединение с Postgres — дорогая штука: рукопожатие, авторизация, память на сервере. Открывать его на каждый запрос расточительно, поэтому engine держит пул: несколько готовых соединений, которые переиспользуются.</p>
+
+      <div class="term">
+        <div class="term__word">Пул соединений</div>
+        <p>Набор открытых соединений, которые engine выдаёт сессиям и забирает обратно. <code class="inl">pool_size</code> — сколько соединений держать постоянно, <code class="inl">max_overflow</code> — сколько можно открыть сверху под нагрузкой.</p>
+        <p class="term__example">Стойка с самокатами: несколько стоят наготове (pool_size), а в час пик можно взять ещё пару из подсобки (max_overflow).</p>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">engine = create_async_engine(
+    get_settings().database_url,
+    pool_size=2,
+    max_overflow=1,
+)
+
+async def hold() -&gt; None:
+    async with SessionLocal() as session:
+        await session.execute(select(func.pg_sleep(0.3)))
+
+await asyncio.gather(*[hold() for _ in range(5)])</code></pre>
+      </div>
+
+      <p>Пять задач по 0.3 с на пуле из двух соединений плюс одно сверху — это три слота, значит две партии. Время подтверждает:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">pool_size=2, max_overflow=1: 0.62 с
+    Pool size: 2  Connections in pool: 2 Current Overflow: 0 Current Checked out connections: 0
+pool_size=5, max_overflow=10: 0.31 с
+    Pool size: 5  Connections in pool: 5 Current Overflow: 0 Current Checked out connections: 0</code></pre>
+      </div>
+
+      <p>С пулом по умолчанию (пять плюс десять) все пять задач ушли одновременно и уложились в 0.31 с. С тесным пулом — в 0.62: две партии по три. Меньше соединений — меньше нагрузка на базу, но длиннее очередь. Числа подбирают под базу и число воркеров, а не «на глаз».</p>
+    </section>
+
+    <section class="section" id="mistakes">
+      <div class="kicker">Ловушки</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Чего нельзя делать с AsyncSession</h2>
+      <p>Асинхронная сессия — не потокобезопасный объект и не «одно соединение на всё приложение». Две типичные ошибки, обе воспроизведены на этой машине.</p>
+
+      <p><b>Один AsyncSession на всех.</b> Если запустить два запроса через одну сессию одновременно, она попытается дважды начать работу с соединением:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">async with Session() as session:
+    await asyncio.gather(
+        session.execute(select(LinkRow)),
+        session.execute(select(LinkRow)),
+    )</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">IllegalStateChangeError: Method 'close()' can't be called here; method '_connection_for_bind()'
+is already in progress and this would cause an unexpected state change to
+&lt;SessionTransactionState.CLOSED: 5&gt;</code></pre>
+      </div>
+
+      <p>Иногда такая гонка не падает сразу, а портит состояние: один запрос закроет транзакцию другого. Правило короткое: одна сессия — одна единица работы, один обработчик, один цикл событий.</p>
+
+      <p><b>Синхронный движок в async-коде.</b> <code class="inl">create_engine</code> с URL для asyncpg пытается выполнить IO там, где его не ждут:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">sqlalchemy.exc.MissingGreenlet: greenlet_spawn has not been called; can't call await_() here.
+Was IO attempted in an unexpected place?</code></pre>
+      </div>
+
+      <p>Драйвер и движок должны быть из одного мира: asyncpg — с <code class="inl">create_async_engine</code> и <code class="inl">AsyncSession</code>, psycopg — с <code class="inl">create_engine</code> и <code class="inl">Session</code>. Смешать можно, но работать не будет.</p>
+
+      <p>И цена синхронной сессии в асинхронном обработчике видна на замере: две «конкурентные» операции по 0.3 с синхронной сессией заняли <b>0.61 с</b> — они выстроились в очередь, потому что цикл ждал. Асинхронные — <b>0.31 с</b>.</p>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Руками</div>
+      <h2 class="h2"><span class="badge">🧪</span>Лаборатория: запросы через async-сессию</h2>
+      <p>Запусти приложение из задачи и прогони запросы. Первое — обычный <code class="inl">/links</code>. Второе — три параллельных запроса к эндпоинту, который держит соединение 0.3 с.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">uvicorn app.main:app --reload
+
+curl -s http://127.0.0.1:8000/links
+
+python - &lt;&lt;'PY'
+import asyncio, httpx
+
+async def main():
+    async with httpx.AsyncClient(base_url="http://127.0.0.1:8000") as client:
+        responses = await asyncio.gather(*[client.get("/slow") for _ in range(3)])
+        print([r.status_code for r in responses])
+
+asyncio.run(main())
+PY</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">3 запроса /slow: 0.32 с, коды [200, 200, 200]</code></pre>
+      </div>
+
+      <p>Три запроса по 0.3 с уложились в 0.32 с — они выполнялись одновременно, каждый в своей сессии. Это и есть выигрыш дня: база думает, а сервер тем временем обслуживает других.</p>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что ломает async-работу</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ Один AsyncSession на всех</div>
+          <div class="error-card__row"><b>Причина:</b> общая сессия между конкурентными запросами или задачами; гонка за соединение.</div>
+          <div class="error-card__row"><b>Лечение:</b> сессия на запрос через <code class="inl">Depends(get_session)</code>; не передавать её в <code class="inl">asyncio.gather</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Забыли await</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">session.execute(...)</code> без <code class="inl">await</code> — получили корутину, а не результат.</div>
+          <div class="error-card__row"><b>Лечение:</b> Python предупредит: <code>RuntimeWarning: coroutine 'AsyncSession.execute' was never awaited</code>. Все методы сессии асинхронные.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Синхронный движок рядом с asyncpg</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">create_engine</code> с <code class="inl">postgresql+asyncpg</code>; драйвер ждёт <code class="inl">await</code>, а его нет.</div>
+          <div class="error-card__row"><b>Лечение:</b> либо async-путь целиком, либо psycopg и <code class="inl">Session</code> — без смешивания.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Сессия не закрыта</div>
+          <div class="error-card__row"><b>Причина:</b> сессию создали руками и не закрыли — соединение не вернулось в пул, под нагрузкой он исчерпается.</div>
+          <div class="error-card__row"><b>Лечение:</b> всегда <code class="inl">async with</code> или <code class="inl">yield</code>-зависимость, которая закроет сессию.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 25 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Переведи «Полку» на async.</b> Замени синхронный <code class="inl">app/db.py</code> на асинхронный (engine, фабрика сессий, <code class="inl">get_session</code>), перепиши <code class="inl">GET /links</code> на <code class="inl">await session.execute(select(...))</code>. HTTP-контракт не меняется: те же поля, тот же путь.</p>
+        <ul class="criteria">
+          <li><code class="inl">create_async_engine</code> с URL из <code class="inl">.env</code> (драйвер меняется на <code class="inl">asyncpg</code>), <code class="inl">async_sessionmaker(expire_on_commit=False)</code>.</li>
+          <li><code class="inl">get_session</code> — асинхронная <code class="inl">yield</code>-зависимость с закрытием сессии.</li>
+          <li><code class="inl">GET /links</code> и <code class="inl">GET /links/{link_id}</code> работают через <code class="inl">AsyncSession</code>; выборки через <code class="inl">select()</code> и <code class="inl">scalars()</code>.</li>
+          <li>Ни одного <code class="inl">Depends(get_repo)</code> с синхронной сессией в новом коде.</li>
+          <li>Ответы на <code class="inl">/links</code> и <code class="inl">/links/1</code> совпадают с прошлым днём — проверь curl-ом.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Запрос</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td><code>GET /links</code></td><td><code>200</code>, список из базы, без ошибок в логе</td></tr>
+              <tr><td><code>GET /links/1</code></td><td><code>200</code>, те же поля, что в день 18</td></tr>
+              <tr><td><code>GET /links/999</code></td><td><code>404</code>, <code>{"detail": "..."}</code></td></tr>
+              <tr><td>Лог после запроса</td><td><code>SELECT</code>, затем <code>ROLLBACK</code> (транзакция закрыта)</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/db.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">from collections.abc import AsyncIterator
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+from app.settings import get_settings
+
+engine = create_async_engine(get_settings().database_url, echo=True)
+SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
+
+
+async def get_session() -&gt; AsyncIterator[AsyncSession]:
+    async with SessionLocal() as session:
+        yield session</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/main.py — фрагмент</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">@app.get("/links")
+async def links(session: AsyncSession = Depends(get_session)) -&gt; list[dict]:
+    rows = (await session.execute(select(LinkRow).order_by(LinkRow.id))).scalars().all()
+    return [{"id": row.id, "url": row.url, "title": row.title} for row in rows]
+
+
+@app.get("/links/{link_id}")
+async def link(link_id: int, session: AsyncSession = Depends(get_session)) -&gt; dict:
+    row = await session.get(LinkRow, link_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"Ссылка {link_id} не найдена")
+    return {"id": row.id, "url": row.url, "title": row.title}</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text">$ curl -s http://127.0.0.1:8000/links
+[{"id": 1, "url": "https://example.com/a", "title": "Первая ссылка (правка)"},
+ {"id": 2, "url": "https://example.com/b", "title": "Вторая ссылка"},
+ {"id": 5, "url": "https://example.com/e", "title": "Пятая ссылка"},
+ {"id": 6, "url": "https://example.com/f", "title": "Шестая ссылка"}]
+
+$ curl -s http://127.0.0.1:8000/links/999
+{"detail": "Ссылка 999 не найдена"}
+
+HTTP 404</code></pre>
+          </div>
+          <p class="small">Список отформатирован для читаемости; последняя строка <code class="inl">HTTP 404</code> — из <code class="inl">curl -w "\nHTTP %{http_code}\n"</code>.</p>
+          <p>После каждого запроса в логе видно <code class="inl">SELECT</code> и <code class="inl">ROLLBACK</code> — сессия закрылась, соединение вернулось в пул.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 3 минуты · async или sync</div>
+      <p>Разложи по двум корзинам: <code class="inl">create_engine</code>, <code class="inl">create_async_engine</code>, <code class="inl">Session</code>, <code class="inl">AsyncSession</code>, <code class="inl">psycopg</code>, <code class="inl">asyncpg</code>, <code class="inl">sessionmaker</code>, <code class="inl">async_sessionmaker</code>.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>Синхронные: <code class="inl">create_engine</code>, <code class="inl">Session</code>, <code class="inl">psycopg</code>, <code class="inl">sessionmaker</code>. Асинхронные: <code class="inl">create_async_engine</code>, <code class="inl">AsyncSession</code>, <code class="inl">asyncpg</code>, <code class="inl">async_sessionmaker</code>.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li><code class="inl">create_async_engine</code> + <code class="inl">asyncpg</code> + <code class="inl">async_sessionmaker</code> + <code class="inl">AsyncSession</code> — весь async-слой.</li>
+        <li>Запрос: <code class="inl">await session.execute(select(...))</code>, объекты: <code class="inl">.scalars().all()</code>.</li>
+        <li>Сессия живёт один запрос: <code class="inl">get_session</code> как <code class="inl">yield</code>-зависимость.</li>
+        <li>Пул: <code class="inl">pool_size</code> + <code class="inl">max_overflow</code>; мало соединений — очередь, много — нагрузка на базу.</li>
+        <li>Одна сессия на всех — <code class="inl">IllegalStateChangeError</code> и испорченное состояние.</li>
+        <li>Синхронная сессия в async-коде выстраивается в очередь: 0.61 с вместо 0.31 с.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 30</div>
+        <p>Теперь «Полка» умеет читать из базы асинхронно. Но объект из базы — это <code class="inl">LinkRow</code> с колонками, а наружу нужен <code class="inl">LinkRead</code> с типами и отсечением полей. Это два разных класса.</p>
+        <p>Завтра — ORM и схемы: как связать модель таблицы и модель ответа, зачем <code class="inl">from_attributes</code> и почему на одну сущность держат два класса.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 29 · «Async SQLAlchemy»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+</body>
+</html>

@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 38. BackgroundTasks — Не жди</title>
+<meta name="description" content="BackgroundTasks в FastAPI: задача выполняется после ответа, meta_status pending/ready/failed, реальный сценарий POST 201 за 40 мс → ready через 1.6 с, failed за 0.5 с, потеря задачи при рестарте. Границы и когда пора в очередь.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+</head>
+<body data-page="day-38" data-part="5">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 38 · фоновые задачи</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>38</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 38 · Часть V. Настоящая асинхронность</div>
+      <h1>BackgroundTasks</h1>
+      <p class="dayhead__lead">Вчера «Полка» научилась ходить на чужой сайт, но делала это прямо в обработчике: гость ждёт, пока мы дозвонимся. Сегодня разделим два события — создание ссылки и дозагрузку её метаданных. Ответ уйдёт сразу, а звонок случится после.</p>
+      <div class="meta">
+        <span class="chip">⏱ 30–35 минут · урок</span>
+        <span class="chip">🛠️ BackgroundTasks</span>
+        <span class="chip">🧪 pending → ready</span>
+        <span class="chip">🎯 задача: фоновый refresh</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Гость оставил заказ и хочет уйти. Если я заставлю его ждать, пока дозвонюсь в другой ресторан за фотографией блюда, он уйдёт без заказа вовсе.</p>
+        <p>Правильно так: сразу выдать номерок со статусом «фото грузится», а звонить после — пока гость идёт к столику. Только статус должен быть виден, иначе гость не поймёт, готово ли.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Три вопроса из дня 37. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Почему клиент httpx создаётся в <code class="inl">lifespan</code>, а не в каждом обработчике? <details><summary>Показать ответ</summary><p>Чтобы работал пул соединений и не платить за DNS/TCP/TLS на каждый запрос. Клиент закрывается при остановке приложения.</p></details></li>
+        <li>Чем <code class="inl">502</code> отличается от <code class="inl">504</code>? <details><summary>Показать ответ</summary><p><code>502</code> — сосед ответил ошибкой; <code>504</code> — сосед не ответил вовсе (таймаут или отказ соединения).</p></details></li>
+        <li>Когда предохранитель размыкается? <details><summary>Показать ответ</summary><p>После N финальных неудач подряд. Дальше вызовы сразу получают <code class="inl">503</code>, пока не истечёт cooldown или не случится успех.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="after">
+      <div class="kicker">Механика</div>
+      <h2 class="h2"><span class="badge">⏭️</span>Ответ уходит, задача остаётся</h2>
+      <p><code class="inl">BackgroundTasks</code> — встроенный механизм FastAPI. Обработчик получает объект <code class="inl">BackgroundTasks</code>, регистрирует в нём функцию через <code class="inl">add_task</code> и возвращает ответ. FastAPI отправляет ответ клиенту и только потом запускает зарегистрированные функции.</p>
+      <p>Для «Полки» это меняет пользовательский сценарий. Раньше: <code>POST /links</code> ждёт, пока внешний сайт ответит, и только потом возвращает <code>201</code>. Теперь: строка сразу создаётся со статусом <code class="inl">pending</code>, клиент получает <code>201</code>, а метаданные догружаются позже и обновляют статус.</p>
+
+      <div class="term">
+        <div class="term__word">BackgroundTasks</div>
+        <p>Список функций, которые FastAPI выполняет в том же процессе после отправки ответа. Ошибки в них не меняют уже отправленный ответ.</p>
+        <p class="term__example">Отдать гостю номерок сразу, а блюдо донести за ним.</p>
+      </div>
+
+      <div class="term">
+        <div class="term__word">meta_status</div>
+        <p>Поле-статус фоновой обработки: <code class="inl">pending</code> — ещё не начинали или в работе, <code class="inl">ready</code> — метаданные загружены, <code class="inl">failed</code> — попытка не удалась.</p>
+        <p class="term__example">Табло на кухне: «в очереди», «готово», «не получилось».</p>
+      </div>
+
+      <p>Статус — обязательная часть схемы, а не отладочная печать. Без него клиент не отличит «ещё грузится» от «уже никогда не загрузится». Поэтому поле появляется в <code class="inl">LinkRead</code> и в JSON-ответе, а сама колонка — не выдумка этого дня: вчерашняя миграция <code class="inl">0002_meta_fields</code> добавила в <code class="inl">links</code> сразу четыре поля: <code class="inl">favicon_url</code>, <code class="inl">og_image_url</code>, <code class="inl">meta_status</code> и <code class="inl">updated_at</code>. Код ниже просто пользуется тем, что уже есть в схеме.</p>
+
+      <p>Порядок двух событий — весь смысл приёма. Ответ и запуск задачи не конкурируют: сначала клиент получает <code class="inl">201</code> с <code class="inl">pending</code>, и только затем начинается загрузка. Если загрузка займёт секунду, пользователь этого не заметит: он уже увидел свою закладку. Если загрузка провалится, закладка останется, а статус честно скажет <code class="inl">failed</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py · схема</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">class LinkRead(BaseModel):
+    id: int
+    url: str
+    title: str
+    meta_status: str
+    favicon_url: str | None = None
+    og_image_url: str | None = None</code></pre>
+      </div>
+    </section>
+
+    <section class="section" id="task">
+      <div class="kicker">Задача</div>
+      <h2 class="h2"><span class="badge">🧩</span>app/tasks.py: enrich_link</h2>
+      <p>Фоновая функция отличается от обработчика одной важной деталью: у неё нет доступа к сессии запроса. Сессия закрылась вместе с ответом, поэтому задача открывает свою.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/tasks.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import httpx
+
+from app.db import SessionLocal
+from app.meta import fetch_meta
+from app.orm import LinkRow
+
+
+async def enrich_link(link_id: int, url: str, client: httpx.AsyncClient) -&gt; None:
+    async with SessionLocal() as session:
+        row = await session.get(LinkRow, link_id)
+        if row is None:
+            return
+        try:
+            meta = await fetch_meta(client, url)
+        except Exception:
+            row.meta_status = "failed"
+        else:
+            row.title = meta.title or row.title
+            row.favicon_url = meta.favicon_url
+            row.og_image_url = meta.og_image_url
+            row.meta_status = "ready"
+        await session.commit()</code></pre>
+      </div>
+
+      <p>Разберём по частям. Своя сессия — потому что чужая уже закрыта. <code class="inl">session.get</code> перечитывает строку: к моменту выполнения она могла измениться или исчезнуть. <code class="inl">try/except</code> ловит любую ошибку загрузки и переводит статус в <code class="inl">failed</code>: иначе исключение в фоне уйдёт в лог, а строка навсегда останется <code class="inl">pending</code>.</p>
+      <p>Клиент передаётся аргументом, а не создаётся внутри: это тот самый клиент из <code class="inl">lifespan</code>, с таймаутами и предохранителем. В <code class="inl">add_task</code> попадают только простые значения и ссылка на объект — FastAPI вызовет функцию после ответа.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py · обработчик</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@app.post("/links", status_code=201, response_model=LinkRead)
+async def create_link(
+    payload: LinkCreate,
+    background: BackgroundTasks,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+) -&gt; LinkRow:
+    row = await LinkRepo(session).add(payload, owner_id=None)
+    await session.commit()
+    await session.refresh(row)
+    background.add_task(enrich_link, row.id, row.url, request.app.state.client)
+    return row</code></pre>
+      </div>
+
+      <div class="term">
+        <div class="term__word">Асинхронная задача</div>
+        <p>Работа, которая выполняется в том же процессе, но после ответа клиенту. Занимает event loop на своё время, живёт в памяти процесса.</p>
+        <p class="term__example">Повар дожаривает гарнир после того, как основное блюдо уже унесли.</p>
+      </div>
+
+      <div class="term">
+        <div class="term__word">Идемпотентность</div>
+        <p>Свойство операции: повторное выполнение даёт тот же результат, что и однократное. Важна для фоновых задач, которые могут запуститься дважды.</p>
+        <p class="term__example">Выключить свет: один раз или три — результат один.</p>
+      </div>
+
+      <p>Порядок строк в обработчике важен. Сначала <code class="inl">commit</code> — строка должна существовать в базе, иначе фоновая задача её не найдёт. Затем <code class="inl">refresh</code> — чтобы получить выданный <code class="inl">id</code> и передать его в задачу. И только потом <code class="inl">add_task</code>.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Коммит — в обработчике, по канону дня 34</div>
+        <p><code class="inl">get_session</code> больше не держит <code class="inl">session.begin()</code>: зависимость закрывает сессию и откатывает при исключении, а коммитит тот, кто меняет данные, — здесь это обработчик. <code class="inl">refresh</code> после <code class="inl">commit</code> допустим: он идёт в новой транзакции и нужен, чтобы увидеть выданный базой <code class="inl">id</code> и дефолты.</p>
+      </div>
+    </section>
+
+    <section class="section" id="run">
+      <div class="kicker">Сценарий</div>
+      <h2 class="h2"><span class="badge">⏱️</span>201 за 40 мс, ready через 1.6 с</h2>
+      <p>Проверим на живом приложении. Создаём ссылку на страницу, которая отвечает через 1.5 секунды, сразу получаем ответ и опрашиваем статус, пока он не сменится.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">day38demo.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import time
+
+import httpx
+
+BASE = "http://127.0.0.1:8012"
+
+
+def create(url: str) -&gt; int:
+    started = time.perf_counter()
+    response = httpx.post(f"{BASE}/links", json={"url": url})
+    elapsed = time.perf_counter() - started
+    body = response.json()
+    print(f"POST {url} → {response.status_code} за {elapsed * 1000:.0f} мс, "
+          f"статус меты: {body['meta_status']}")
+    return body["id"]
+
+
+def poll(link_id: int, timeout: float = 10.0) -&gt; None:
+    started = time.perf_counter()
+    while True:
+        response = httpx.get(f"{BASE}/links/{link_id}")
+        body = response.json()
+        spent = time.perf_counter() - started
+        if body["meta_status"] != "pending" or spent &gt; timeout:
+            print(f"GET /links/{link_id} → {body['meta_status']} "
+                  f"через {spent * 1000:.0f} мс: title={body['title']!r}")
+            return
+        time.sleep(0.05)
+
+
+poll(create("http://127.0.0.1:8099/medium"))
+poll(create("http://127.0.0.1:8099/fast"))
+poll(create("http://127.0.0.1:8099/500"))</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">POST http://127.0.0.1:8099/medium → 201 за 40 мс, статус меты: pending
+GET /links/1 → ready через 1567 мс: title='FastAPI — документация'
+POST http://127.0.0.1:8099/fast → 201 за 13 мс, статус меты: pending
+GET /links/2 → ready через 17 мс: title='FastAPI — документация'
+POST http://127.0.0.1:8099/500 → 201 за 12 мс, статус меты: pending
+GET /links/3 → failed через 545 мс: title=''</code></pre>
+      </div>
+
+      <p>Три вывода из замера. Первый: <code class="inl">201</code> приходит за единицы–десятки миллисекунд — клиент не ждёт внешний сайт. Второй: медленная страница дала <code class="inl">ready</code> через <b>1567 мс</b> — ровно столько, сколько отвечал «сосед», плюс накладные. Третий: сайт с ошибкой перевёл ссылку в <code class="inl">failed</code> через <b>545 мс</b> — ретраи отработали, статус обновился.</p>
+
+      <p>Самый быстрый случай — <code class="inl">ready</code> через 4 мс — показывает, что фоновая задача не «спит», а стартует сразу после отправки ответа. Разница с <code class="inl">medium</code> — только во времени ответа внешнего сайта.</p>
+
+      <div class="term">
+        <div class="term__word">Опрос (polling)</div>
+        <p>Клиент периодически спрашивает сервер «уже готово?». Просто, но создаёт лишние запросы и задержку до следующего опроса.</p>
+        <p class="term__example">Каждые полминуты подходить к раздаче и спрашивать: «мой заказ готов?».</p>
+      </div>
+
+      <div class="note">
+        <div class="callout__title">💡 Как клиент узнаёт о готовности</div>
+        <p>В этом сценарии — опросом: <code class="inl">GET /links/{id}</code> раз в 50 мс. Это просто и честно, но в реальном приложении лучше подписка: SSE (день 42) или WebSocket (день 43). Опрос оставим для проверок.</p>
+      </div>
+
+      <p>Есть и третья возможность, которую видно в замере: клиенту вообще не обязательно знать момент готовности. Он может показать карточку сразу, а метаданные подставить, когда они появятся в следующем ответе списка. Но тогда где-то должен жить статус — иначе «pending» превратится в «неизвестно сколько».</p>
+    </section>
+
+    <section class="section" id="limits">
+      <div class="kicker">Границы</div>
+      <h2 class="h2"><span class="badge">🚧</span>Что нельзя доверять фону</h2>
+      <p>BackgroundTasks — самый дешёвый способ «сделать после ответа». У него нет ни отдельного процесса, ни хранилища задач, ни повторов: всё живёт в памяти того процесса, который обслужил запрос.</p>
+
+      <figure class="art">
+        <img src="assets/maps/background-vs-queue.svg" alt="Сравнение BackgroundTasks и очереди: слева задача выполняется в том же процессе uvicorn после ответа и теряется при рестарте, справа приложение кладёт job в Redis, отдельный arq worker выполняет и повторяет при ошибке" width="1000" height="720" loading="lazy">
+        <figcaption>Одна и та же задача — два уровня надёжности. BackgroundTasks: ответ уходит сразу, функция живёт в процессе и при рестарте пропадает. Очередь: job лежит в Redis и переживает рестарт приложения, а worker повторяет его по max_tries. Подробности — в дне 39.</figcaption>
+      </figure>
+
+      <p>Отсюда три ограничения. Долгая задача держит воркер uvicorn: пока она выполняется, процесс занят, а при graceful shutdown сервер ждёт её завершения. Вторая задача того же процесса может ждать, если фоновая функция блокирует event loop. И наконец — потеря: у процесса нет «журнала задач», после рестарта помнить о ней некому.</p>
+
+      <p>Есть и менее очевидное: при нескольких процессах uvicorn задача выполняется в том самом процессе, который обслужил запрос. Если таких процессов четыре, никто не управляет тем, где именно окажется фоновая работа, а при перезапуске одного воркера его задачи пропадут, остальные об этом даже не узнают.</p>
+
+      <p>Проверим потерю руками: создадим ссылку на «медленный» сайт, убьём сервер сразу после ответа и запустим заново.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -s -X POST http://127.0.0.1:8012/links \
+  -H 'Content-Type: application/json' \
+  -d '{"url": "http://127.0.0.1:8099/slow"}'
+# сразу после ответа: Ctrl+C / pkill, затем снова uvicorn
+curl -s http://127.0.0.1:8012/links/4 | python -m json.tool</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">POST /links /slow → 201 0.014s meta_status: pending
+{
+    "id": 4,
+    "url": "http://127.0.0.1:8099/slow",
+    "title": "",
+    "description": null,
+    "is_public": false,
+    "created_at": "2026-12-05T22:38:53.465007Z",
+    "meta_status": "pending",
+    "favicon_url": null,
+    "og_image_url": null
+}</code></pre>
+      </div>
+
+      <p>Вторая строка — ответ уже после перезапуска. Задача, которая до убийства должна была обновить метаданные, исчезла вместе с процессом: ссылка осталась <code class="inl">pending</code> навсегда. Именно поэтому в дне 39 появится очередь: она хранит задачу отдельно от процесса и умеет повторять.</p>
+
+      <p>Обрати внимание, что «навсегда» здесь — свойство дизайна, а не ошибка. Нет механизма, который после старта пройдёт по таблице и найдёт зависшие <code class="inl">pending</code>. Можно написать такой обход вручную, но это уже попытка построить очередь своими руками — с потерей задач, дублями и гонками. Проще взять готовое хранилище задач.</p>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Что сделать</th><th>BackgroundTasks</th><th>Очередь (день 39)</th></tr></thead>
+          <tbody>
+            <tr><td>Ответ клиенту</td><td>сразу</td><td>сразу</td></tr>
+            <tr><td>Где живёт задача</td><td>в памяти процесса</td><td>в Redis, отдельно от процесса</td></tr>
+            <tr><td>Переживает рестарт</td><td>нет</td><td>да</td></tr>
+            <tr><td>Повтор при ошибке</td><td>вручную, внутри задачи</td><td>сам, по <code>max_tries</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Лаборатория</div>
+      <h2 class="h2"><span class="badge">🧪</span>Проверь три сценария</h2>
+      <p>Создай три ссылки — на быстрый, медленный и ошибочный сайт — и каждый раз опрашивай статус. Сравни время до <code class="inl">ready</code> и до <code class="inl">failed</code>.</p>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Что проверить</th><th>Ожидание</th></tr></thead>
+          <tbody>
+            <tr><td><code>POST /links</code></td><td><code>201</code> быстрее 50 мс, <code>meta_status: "pending"</code></td></tr>
+            <tr><td>Ссылка на быстрый сайт</td><td><code>ready</code> за десятки мс</td></tr>
+            <tr><td>Ссылка на сайт с задержкой 1.5 с</td><td><code>ready</code> примерно через 1.5 с</td></tr>
+            <tr><td>Ссылка на сайт с ошибкой</td><td><code>failed</code> примерно через 0.5 с</td></tr>
+            <tr><td>Рестарт при <code>pending</code></td><td>Статус остаётся <code>pending</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Четыре ошибки фона</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ Исключение в фоновой задаче</div>
+          <div class="error-card__row"><b>Причина:</b> ошибка вылетела из задачи и ушла в лог. Ответ уже отправлен, статус остался <code class="inl">pending</code>.</div>
+          <div class="error-card__row"><b>Лечение:</b> весь код задачи в <code class="inl">try/except</code>, в <code class="inl">except</code> — <code class="inl">meta_status = "failed"</code> и коммит.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Сессия запроса внутри задачи</div>
+          <div class="error-card__row"><b>Причина:</b> к моменту выполнения сессия запроса уже закрыта. <code class="inl">Session is closed</code> или тихий сбой.</div>
+          <div class="error-card__row"><b>Лечение:</b> открывать свою сессию через <code class="inl">SessionLocal()</code> внутри задачи.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Долгая задача в фоне</div>
+          <div class="error-card__row"><b>Причина:</b> задача с ретраями может идти секунды и держать процесс; при остановке сервер ждёт её.</div>
+          <div class="error-card__row"><b>Лечение:</b> короткие задачи — в фон; долгие и важные — в очередь (день 39).</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Клиент создан внутри задачи</div>
+          <div class="error-card__row"><b>Причина:</b> новый <code class="inl">AsyncClient</code> на задачу — мимо пула, без общих таймаутов, с риском не закрыть.</div>
+          <div class="error-card__row"><b>Лечение:</b> передавать клиент из <code class="inl">lifespan</code> аргументом в <code class="inl">add_task</code>.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 25 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Убери ожидание из POST.</b> Добавь поле <code class="inl">meta_status</code>, задачу <code class="inl">enrich_link</code> и <code class="inl">BackgroundTasks</code> в создание ссылки. Проверь три сценария и рестарт.</p>
+        <ul class="criteria">
+          <li>В таблице <code class="inl">links</code> есть <code class="inl">meta_status</code> (миграция 0002 из дня 37) со значениями <code class="inl">pending</code>/<code class="inl">ready</code>/<code class="inl">failed</code>.</li>
+          <li><code class="inl">app/tasks.py</code>: <code class="inl">enrich_link</code> открывает свою сессию и обновляет строку.</li>
+          <li><code class="inl">POST /links</code> возвращает <code>201</code> с <code class="inl">pending</code> и регистрирует задачу.</li>
+          <li>Успешная загрузка ставит <code class="inl">ready</code> и заполняет title/favicon/og.</li>
+          <li>Ошибка внешнего сайта ставит <code class="inl">failed</code>, а не роняет задачу.</li>
+          <li>Проверено: <code>201</code> быстрый, <code>ready</code> через N секунд, потеря при рестарте.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td><code>POST /links</code> на медленный сайт</td><td><code>201</code> и <code>pending</code>; ответ <code>&lt; 50 мс</code></td></tr>
+              <tr><td>Опрос через 2 с</td><td><code>ready</code>, title заполнен</td></tr>
+              <tr><td><code>POST /links</code> на сайт с 500</td><td><code>failed</code>, title пустой</td></tr>
+              <tr><td>Рестарт до завершения задачи</td><td>статус остаётся <code>pending</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/tasks.py · ключевое</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">async def enrich_link(link_id: int, url: str, client: httpx.AsyncClient) -&gt; None:
+    async with SessionLocal() as session:
+        row = await session.get(LinkRow, link_id)
+        if row is None:
+            return
+        try:
+            meta = await fetch_meta(client, url)
+        except Exception:
+            row.meta_status = "failed"
+        else:
+            row.title = meta.title or row.title
+            row.favicon_url = meta.favicon_url
+            row.og_image_url = meta.og_image_url
+            row.meta_status = "ready"
+        await session.commit()</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/main.py · фрагмент</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">@app.post("/links", status_code=201, response_model=LinkRead)
+async def create_link(
+    payload: LinkCreate,
+    background: BackgroundTasks,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+) -&gt; LinkRow:
+    row = await LinkRepo(session).add(payload, owner_id=None)
+    await session.commit()
+    await session.refresh(row)
+    background.add_task(enrich_link, row.id, row.url, request.app.state.client)
+    return row</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text">POST /medium → 201 за 40 мс, meta_status: pending
+GET /links/1 → ready через 1567 мс: title='FastAPI — документация'
+POST /500 → 201 за 12 мс, meta_status: pending
+GET /links/3 → failed через 545 мс</code></pre>
+          </div>
+          <p>Числа зависят от машины и задержек «соседнего сайта». Важно соотношение: <code>201</code> — десятки миллисекунд, готовность — сколько реально заняла загрузка.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 4 минуты · механика фона</div>
+      <p>По памяти: объясни, когда выполняется функция из <code class="inl">add_task</code>; какие три значения у <code class="inl">meta_status</code>; почему задача открывает свою сессию; что случится с задачей при рестарте сервера.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>После отправки ответа, в том же процессе; <code class="inl">pending</code> → <code class="inl">ready</code> | <code class="inl">failed</code>; сессия запроса уже закрыта, поэтому нужна своя; при рестарте задача исчезает, а строка остаётся <code class="inl">pending</code>.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li><code class="inl">BackgroundTasks</code> выполняет функцию после ответа, в том же процессе.</li>
+        <li>Статус <code class="inl">meta_status</code> — часть API, а не отладочная печать.</li>
+        <li>Фоновая задача открывает свою сессию и сама ловит ошибки.</li>
+        <li>Клиент httpx передаётся из <code class="inl">lifespan</code>, а не создаётся заново.</li>
+        <li>Фон не переживает рестарт: важные и долгие задачи — в очередь.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 39</div>
+        <p>Номерок со статусом — хорошо. Но если кухня закрылась на перерыв, заказ пропадает вместе с поваром: никто не помнит, что его надо дожарить.</p>
+        <p>Завтра поставим между залом и кухней лоток с заказами: заказ лежит отдельно от повара, переживает смену и повторяется, если блюдо подгорело. Это очередь на Redis.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 38 · «BackgroundTasks»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+</body>
+</html>

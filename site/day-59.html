@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 59. Проектирование — Не жди</title>
+<meta name="description" content="Капстоун «Кладовая»: контракт сначала — ресурсы, атрибуты, коды ответов, единый формат ошибок, пагинация total/pages, идемпотентность и ADR; лаборатория — шаблон спеки и проверка контракта; задача — зафиксировать контракт и тест-кейсы.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+</head>
+<body data-page="day-59" data-part="8">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">📐</span>
+      <span class="brand__title">Не жди<small>День 59 · проектирование</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>59</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 59 · Часть VIII. Капстоун</div>
+      <h1>Проектирование</h1>
+      <p class="dayhead__lead">«Полка» остаётся в прошлом: часть VIII — новый сервис «Кладовая», учёт домашних запасов. Сначала — не код, а контракт: какие ресурсы есть, какие у них атрибуты, что отвечает сервер на каждый запрос и как выглядит ошибка. Сегодня ты проектируешь API, которое через два дня будешь тестировать, а через три — защищать на ревью.</p>
+      <p class="dayhead__lead"><b>Это проектный день.</b> Готового решения не будет: будет шаблон спеки, чек-лист и способ проверить свой контракт до первой строки кода.</p>
+      <div class="meta">
+        <span class="chip">⏱ 30–35 минут · урок</span>
+        <span class="chip">📐 контракт</span>
+        <span class="chip">🚦 коды и ошибки</span>
+        <span class="chip">📄 ADR</span>
+        <span class="chip">🎯 задача: спека и тест-кейсы</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Представь, что заказываешь кухню. Можно сразу пилить доски, а потом выяснять, что холодильник не влезает в проём. Можно сначала нарисовать план: где мойка, где розетки, сколько сантиметров от стены. План — это ещё не кухня, но именно по нему потом сверяют, что получилось.</p>
+        <p>Сегодня мы рисуем план API. Не «как красиво напишем обработчик», а «что именно обещает сервер любому клиенту». Контракт дешевле поменять на бумаге, чем после миграции и двух недель клиентского кода.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 4 минуты</div>
+      <p class="small">Три вопроса из дней 57–58. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Зачем миграции запускать отдельным шагом деплоя, а не в <code class="inl">lifespan</code> приложения? <details><summary>Показать ответ</summary><p>Воркеров несколько, и каждый попытался бы применить миграцию; кроме того, приложение должно стартовать быстро и не зависеть от долгой операции с БД. Миграция — отдельная команда, которую видно в логах деплоя.</p></details></li>
+        <li>Что показывает <code class="inl">ruff check</code> и чем он отличается от <code class="inl">ruff format</code>? <details><summary>Показать ответ</summary><p><code class="inl">check</code> ищет потенциальные ошибки и нарушения правил и возвращает код 1 при находках; <code class="inl">format</code> приводит внешний вид кода к единому стилю и ничего не «лечит» логически.</p></details></li>
+        <li>Что проверяет финальный чек-лист запуска из дня 58 — назови три пункта. <details><summary>Показать ответ</summary><p>Например: секреты не в образе и не в репозитории, миграции применены, healthcheck отвечает, логи и метрики пишутся, бэкап снят, лимиты включены. Любые три по памяти — уже хороший результат.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="contract">
+      <div class="kicker">Позиция</div>
+      <h2 class="h2"><span class="badge">📜</span>Контракт сначала, код потом</h2>
+      <p>API — это не «сервер» и не «роуты». Это обещание: с таким запросом придёт такой ответ. Обещание даётся не тебе, а всем, кто будет этим API пользоваться: фронтенду, мобильному приложению, чужому скрипту, тебе самому через полгода.</p>
+      <p>Пока API не написан, поменять контракт стоит минуту. Когда написан, но не задеплоен — полчаса. Когда им пользуются клиенты — недели и согласования. Поэтому проектирование выгоднее делать до кода, а не после.</p>
+
+      <div class="term">
+        <div class="term__word">Контракт API</div>
+        <p>Соглашение между сервером и клиентом: пути, методы, форматы тел, коды ответов, правила ошибок. Всё, на что клиент имеет право рассчитывать, и всё, что сервер обязуется не ломать без предупреждения.</p>
+        <p class="term__example">Договор аренды: пока он действует, обе стороны знают, что можно и что нельзя. Изменения — только новым договором.</p>
+      </div>
+
+      <p>У «Кладовой» две роли: пользователь (хочет записать, что купил, и увидеть, что скоро испортится) и клиент (браузер, скрипт, тесты). Сегодня ты смотришь на систему глазами клиента и записываешь, что он должен получать. Код появится завтра — и он будет обслуживать этот контракт, а не наоборот.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Правило одного вопроса</div>
+        <p>Для каждой ручки спроси: «Какой вопрос клиент задаёт этим запросом?» Если ответ — не «дай мне ресурс» и не «создай/измени/удали ресурс», а «запусти что-нибудь», скорее всего, ты проектируешь RPC, а не API.</p>
+      </div>
+    </section>
+
+    <section class="section" id="resources">
+      <div class="kicker">Ресурсы</div>
+      <h2 class="h2"><span class="badge">🧺</span>Ресурсы и атрибуты: сначала существительные</h2>
+      <p>В предметной области «Кладовой» есть пользователь и запас: крупа, молоко, батарейки. Это существительные — будущие ресурсы. У запаса есть атрибуты: название, категория, количество, единица измерения, срок годности. У пользователя — email, пароль, активность.</p>
+      <p>Ресурс живёт по адресу. Коллекция — во множественном числе: <code class="inl">/items</code>. Один элемент — <code class="inl">/items/{id}</code>. Атрибуты не выносятся в путь: не <code class="inl">/items/1/name</code>, а <code class="inl">PATCH /items/1</code> с телом.</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Существительное</th><th>Ресурс</th><th>Атрибуты</th><th>Кто владеет</th></tr></thead>
+          <tbody>
+            <tr><td>пользователь</td><td><code class="inl">/auth/*</code>, <code class="inl">users</code></td><td>email, password_hash, is_active, created_at</td><td>сам пользователь</td></tr>
+            <tr><td>запас</td><td><code class="inl">/items</code></td><td>name, category, quantity, unit, expires_on</td><td>пользователь-владелец</td></tr>
+            <tr><td>статистика</td><td><code class="inl">/stats</code></td><td>вычисляемая сводка, не хранится</td><td>текущий пользователь</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Статистика — не совсем ресурс: её нельзя создать, у неё нет id. Это вычисляемое представление, и это нормально: путь <code class="inl">/stats</code> отвечает на вопрос «покажи сводку», а не «создай сводку».</p>
+
+      <div class="term">
+        <div class="term__word">Идентификатор ресурса</div>
+        <p>Устойчивое имя конкретного объекта. В «Кладовой» это целое число из базы: <code class="inl">/items/17</code>. Клиент не должен угадывать формат — он получает id в ответе на создание и потом ходит по нему.</p>
+        <p class="term__example">Номер ячейки в камере хранения: один раз выдали, дальше ищешь по номеру, а не по описанию «та, где пальто».</p>
+      </div>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Глаголы в пути — красный флаг</div>
+        <p><code class="inl">POST /items/create</code>, <code class="inl">GET /items/getAll</code>, <code class="inl">POST /items/delete</code> — так делают, когда HTTP воспринимают как транспорт для вызовов функций. Метод уже несёт действие: <code class="inl">POST</code> создаёт, <code class="inl">DELETE</code> удаляет. Путь называет ресурс.</p>
+      </div>
+    </section>
+
+    <section class="section" id="codes">
+      <div class="kicker">Ответы</div>
+      <h2 class="h2"><span class="badge">🚦</span>Коды ответов: обещание, которое проверяют</h2>
+      <p>Код ответа — самая грубая и самая важная часть контракта. По нему клиент решает, что делать: показать данные, повести на вход, предложить исправить поле или упасть с ошибкой. Поэтому код выбирается один раз и записывается в спеку, а не «как получилось».</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Код</th><th>Когда в «Кладовой»</th><th>Чего не бывает</th></tr></thead>
+          <tbody>
+            <tr><td><code class="inl">200</code></td><td>чтение списка или одной вещи, <code class="inl">PATCH</code>, вход по паролю</td><td>тела у <code class="inl">204</code></td></tr>
+            <tr><td><code class="inl">201</code></td><td>создание: регистрация, новая вещь</td><td>«на всякий случай 200»</td></tr>
+            <tr><td><code class="inl">204</code></td><td>удаление: тело пустое</td><td>JSON в теле</td></tr>
+            <tr><td><code class="inl">401</code></td><td>нет токена, токен битый или истёк</td><td><code class="inl">403</code> вместо 401</td></tr>
+            <tr><td><code class="inl">404</code></td><td>вещи нет <b>или она чужая</b></td><td>подсказки «существует, но не твоя»</td></tr>
+            <tr><td><code class="inl">409</code></td><td>email уже занят при регистрации</td><td>422 на конфликт данных</td></tr>
+            <tr><td><code class="inl">422</code></td><td>тело не прошло валидацию: пустое имя, количество 0</td><td><code class="inl">400</code> «на всё подряд»</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Две пары легко перепутать. <code class="inl">401</code> — «я не знаю, кто ты»; <code class="inl">403</code> — «знаю, но нельзя». В «Кладовой» <code class="inl">403</code> нет вообще: чужой ресурс неотличим от несуществующего, и это осознанное решение. <code class="inl">400</code> — «запрос сломан на уровне протокола», <code class="inl">422</code> — «синтаксис ок, данные не подходят». FastAPI с Pydantic отдаёт <code class="inl">422</code> сам, и это удобно: контракт совпадает с поведением фреймворка.</p>
+
+      <p>Ещё одна мелочь с последствиями: <code class="inl">POST</code> на создание отвечает <code class="inl">201</code>, а не <code class="inl">200</code>. Клиент по коду понимает, что объект создан, и может не перезапрашивать список. Если ты обещал <code class="inl">201</code>, а обработчик вернул <code class="inl">200</code>, — контракт нарушен, даже если данные правильные.</p>
+    </section>
+
+    <section class="section" id="errors">
+      <div class="kicker">Ошибки</div>
+      <h2 class="h2"><span class="badge">🧯</span>Один формат ошибок на весь сервис</h2>
+      <p>Клиенту нужен предсказуемый способ понять, что пошло не так. Если на один эндпоинт приходит <code class="inl">{"detail": "..."}</code>, на другой — текст, на третий — HTML от прокси, клиент пишет три разных парсера. Поэтому формат ошибки фиксируется в контракте один раз.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Контракт ошибки</span><span class="codecard__badge">json</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-json">{
+  "error": {
+    "code": "validation_error",
+    "message": "Поле quantity должно быть больше 0",
+    "request_id": "8c41d9a2"
+  }
+}</code></pre>
+      </div>
+
+      <p>Три поля, каждый со своей работой. <code class="inl">code</code> — машинный ярлык для ветвления в клиенте, стабильный и на английском. <code class="inl">message</code> — человекочитаемое объяснение, его можно показывать. <code class="inl">request_id</code> — метка запроса, по ней ищут строку в логах, когда клиент присылает «у меня ошибка».</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Код ответа</th><th><code class="inl">error.code</code></th><th>Когда</th></tr></thead>
+          <tbody>
+            <tr><td><code class="inl">401</code></td><td><code class="inl">unauthorized</code></td><td>нет токена или он не прошёл проверку</td></tr>
+            <tr><td><code class="inl">404</code></td><td><code class="inl">item_not_found</code></td><td>вещи нет или она принадлежит другому</td></tr>
+            <tr><td><code class="inl">409</code></td><td><code class="inl">email_taken</code></td><td>регистрация на занятый email</td></tr>
+            <tr><td><code class="inl">422</code></td><td><code class="inl">validation_error</code></td><td>тело не прошло Pydantic-валидацию</td></tr>
+            <tr><td><code class="inl">500</code></td><td><code class="inl">internal_error</code></td><td>сервер упал; клиенту не показываем traceback</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="term">
+        <div class="term__word">request_id</div>
+        <p>Идентификатор конкретного запроса. Middleware выдаёт его на входе, кладёт в лог и в заголовок ответа. По нему разработчик находит ровно ту строку лога, о которой говорит клиент.</p>
+        <p class="term__example">Номер заказа в доставке: по нему находят, где именно застряла посылка, не перебирая все заказы за день.</p>
+      </div>
+
+      <div class="note">
+        <div class="callout__title">💡 Решение для «Кладовой»</div>
+        <p>Формат один на весь сервис. Клиент всегда читает <code class="inl">body.error.code</code> и никогда — <code class="inl">detail</code>. Это зафиксировано в спеке и в день 61 проверяется тестами: каждое ошибочное тело соответствует одному шаблону.</p>
+      </div>
+    </section>
+
+    <section class="section" id="pagination">
+      <div class="kicker">Пагинация</div>
+      <h2 class="h2"><span class="badge">📄</span>Список, который не растёт бесконечно</h2>
+      <p>Запасов может быть три, а может три тысячи. Отдавать всё одним ответом — значит грузить память сервера, канал и браузер. Список всегда отдаётся страницей, и в контракте записано, как её просить и что придёт в ответ.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Ответ GET /items?limit=10&amp;offset=20</span><span class="codecard__badge">json</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-json">{
+  "items": [{"id": 21, "name": "Гречка", "category": "крупы", "quantity": "1.500", "unit": "кг"}],
+  "total": 37,
+  "limit": 10,
+  "offset": 20,
+  "pages": 4
+}</code></pre>
+      </div>
+
+      <p><code class="inl">items</code> — сама страница. <code class="inl">total</code> — сколько всего записей подходит под фильтр, без учёта страницы. <code class="inl">limit</code> и <code class="inl">offset</code> — эхо запроса: клиент видит, что сервер понял его так же. <code class="inl">pages</code> — сколько страниц получится при этом <code class="inl">limit</code>, удобно для «1 2 3 …».</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal: арифметика страниц</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ python -c "from math import ceil; total=37; limit=10; print('total', total, 'limit', limit, '-&gt; pages', ceil(total/limit))"
+total 37 limit 10 -&gt; pages 4</code></pre>
+      </div>
+
+      <p>Контракт задаёт границы: <code class="inl">limit</code> от 1 до 100 (по умолчанию 20), <code class="inl">offset</code> не меньше 0. Без верхней границы клиент однажды попросит <code class="inl">limit=1000000</code>, и сервер честно попробует. Без <code class="inl">total</code> интерфейс не покажет «страница 3 из 4», а без <code class="inl">pages</code> клиенту придётся делить самому — мелочь, но она множится на число клиентов.</p>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ offset растёт — запрос замедляется</div>
+        <p>Чем больше <code class="inl">offset</code>, тем больше строк база перебирает, чтобы их отбросить. Для «Кладовой» это не проблема: три тысячи записей — ничто. Но решение записывается в ADR: если данных станет на порядки больше, перейдём на курсорную пагинацию; сейчас <code class="inl">limit/offset</code> проще и достаточно.</p>
+      </div>
+    </section>
+
+    <section class="section" id="idempotency">
+      <div class="kicker">Повторы</div>
+      <h2 class="h2"><span class="badge">🔁</span>Идемпотентность и ретраи</h2>
+      <p>Сеть нестабильна: клиент отправил запрос, ответ не пришёл, клиент повторил. Это нормальная жизнь, а не сбой. Контракт должен заранее ответить, что будет при повторе.</p>
+
+      <div class="term">
+        <div class="term__word">Идемпотентность</div>
+        <p>Свойство операции: повтор с теми же данными оставляет систему в том же состоянии, что и один вызов. <code class="inl">GET</code>, <code class="inl">PUT</code>, <code class="inl">DELETE</code> идемпотентны по смыслу; <code class="inl">POST</code> — нет: два <code class="inl">POST /items</code> создадут две вещи.</p>
+        <p class="term__example">Выключить свет: сколько раз ни жми выключатель, свет не станет «выключеннее». А «добавь ложку сахара» повторить без последствий нельзя.</p>
+      </div>
+
+      <p>Из этого следуют правила контракта. Клиент может безопасно повторять <code class="inl">GET</code> и <code class="inl">DELETE</code> без риска удвоить данные. Повторять <code class="inl">POST</code> можно, только зная, что сервер не создаст дубль; поэтому клиент сначала проверяет, не пришёл ли ответ, а если повторяет — передаёт заголовок <code class="inl">Idempotency-Key</code> с уникальным значением.</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Сценарий</th><th>Поведение по контракту</th></tr></thead>
+          <tbody>
+            <tr><td>повторный <code class="inl">DELETE /items/17</code></td><td>первый — <code class="inl">204</code>, второй — <code class="inl">404</code>: состояние то же, ответ разный</td></tr>
+            <tr><td>повторный <code class="inl">POST /items</code> с тем же телом</td><td>две разные вещи: <code class="inl">POST</code> не идемпотентен, дубль — ожидаемо</td></tr>
+            <tr><td>ретрай после таймаута</td><td>клиент повторяет чтение сколько угодно; запись — только с ключом идемпотентности</td></tr>
+            <tr><td>ошибка <code class="inl">500</code></td><td>повторять можно, но не бесконечно: экспоненциальная пауза, максимум 3–5 попыток</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Заголовок <code class="inl">Idempotency-Key</code> — не обязательный для «Кладовой» в первой версии: это осознанное упрощение, записанное в ADR. Зато <code class="inl">request_id</code> есть на каждом запросе, и по нему видно, был ли повтор на самом деле.</p>
+    </section>
+
+    <section class="section" id="adr">
+      <div class="kicker">Решения</div>
+      <h2 class="h2"><span class="badge">🗂️</span>ADR: решение, альтернативы, почему</h2>
+      <p>Хорошее проектное решение — не то, которое «правильное», а то, у которого записано, почему выбрали именно его. Через месяц ты забудешь аргументы; через два — начнёшь «улучшать» и сломаешь то, что работало. Спасает короткий документ — ADR.</p>
+
+      <div class="term">
+        <div class="term__word">ADR (Architecture Decision Record)</div>
+        <p>Запись об одном значимом техническом решении: контекст, что решили, какие альтернативы рассматривали, чем это грозит. Одна страница, живёт рядом с проектом, не переписывается задним числом — решения меняют новыми ADR.</p>
+        <p class="term__example">Запись в лабораторном журнале: что смешивали, почему, что получилось. Не «истина», а след мысли.</p>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">docs/adr/0001-auth-jwt.md</span><span class="codecard__badge">markdown</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text"># ADR-0001: вход по JWT, а не по сессиям
+
+## Контекст
+«Кладовая» — API без серверного рендеринга. Клиентов несколько:
+браузер, curl, будущее мобильное приложение. Нужен способ
+аутентификации, который не требует хранить состояние на сервере.
+
+## Решение
+Access-JWT (HS256, 30 минут) через OAuth2 password flow.
+Секрет — из переменной окружения, не из кода.
+
+## Альтернативы
+- Серверные сессии + cookie: просто, но каждый воркер должен видеть
+  хранилище сессий, а мобильному клиенту cookie неудобны.
+- API-ключи: не годятся, у пользователя есть пароль и вход.
+
+## Последствия
++ сервер не хранит сессии, масштабируется воркерами;
++ токен можно проверить без запроса в БД (кроме загрузки user).
+- отзыв токена до истечения — отдельная задача;
+- секрет JWT теперь критичный секрет, его нельзя коммитить.</code></pre>
+      </div>
+
+      <p>Такой документ отвечает на вопрос ревьюера «почему так?» до того, как он задан. В «Кладовой» будет 4–6 ADR: аутентификация, пагинация, формат ошибок, выбор БД и миграции, CSV-выгрузка. Каждый — меньше страницы.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Шаблон ADR</div>
+        <p>Контекст → Решение → Альтернативы (минимум две) → Последствия (плюсы и минусы). Если альтернатив нет, значит, ты не выбирал, а просто сделал как привык.</p>
+      </div>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Руками</div>
+      <h2 class="h2"><span class="badge">🧪</span>Лаборатория: спека «Кладовой» как файл</h2>
+      <p>Спека, которая живёт в голове, не проверяется. Сделаем её файлами в проекте: <code class="inl">docs/spec.md</code> для людей и <code class="inl">docs/spec.json</code> для проверки. Начни с шаблона — таблица эндпоинтов, схема БД, критерии готовности.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">docs/spec.md · шаблон</span><span class="codecard__badge">markdown</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text"># Спека API «Кладовая» v1
+
+## Эндпоинты
+| Метод | Путь | Что делает | Успех | Ошибки | Auth |
+|-------|------|------------|-------|--------|------|
+| POST  | /auth/register | регистрация | 201 | 409, 422 | нет |
+| POST  | /auth/token | вход, выдать JWT | 200 | 401 | нет |
+| GET   | /auth/me | текущий пользователь | 200 | 401 | да |
+| ...   | ... | ... | ... | ... | ... |
+
+## Схема БД
+- users: id, email unique, password_hash, is_active, created_at
+- items: id, owner_id -&gt; users, name, category, quantity, unit,
+  expires_on, created_at, updated_at
+
+## Пагинация
+GET /items?limit=20&amp;offset=0 -&gt; {items, total, limit, offset, pages};
+limit 1..100, offset &gt;= 0.
+
+## Ошибки
+{"error": {"code", "message", "request_id"}} — на все 4xx и 5xx.
+
+## Критерии готовности
+- [ ] у каждого эндпоинта заполнены все шесть колонок;
+- [ ] успешные коды соответствуют методам (201/200/204);
+- [ ] у защищённых эндпоинтов объявлен 401;
+- [ ] у списков объявлены limit/offset/total/pages;
+- [ ] тест-кейсы покрывают успех и каждый отказ.</code></pre>
+      </div>
+
+      <p>Дальше — самое полезное: превратить контракт в данные и проверять его скриптом. Не для красоты: скрипт ловит забытые коды до того, как их поймает ревьюер или клиент.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">docs/spec.json · фрагмент: три ручки из десяти</span><span class="codecard__badge">json</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-json">{
+  "error_codes": {
+    "401": "unauthorized", "404": "item_not_found", "409": "email_taken",
+    "422": "validation_error", "500": "internal_error"
+  },
+  "endpoints": [
+    {"method": "GET", "path": "/items", "auth": true, "success": 200, "errors": [401],
+     "params": ["category", "q", "expiring_in", "limit", "offset"], "pagination": true},
+    {"method": "POST", "path": "/items", "auth": true, "success": 201, "errors": [401, 422]},
+    {"method": "DELETE", "path": "/items/{id}", "auth": true, "success": 204, "errors": [401, 404]}
+  ]
+}</code></pre>
+      </div>
+
+      <p>Скрипт проверки — около шестидесяти строк: успешный код по методу, наличие 401 у защищённых, <code class="inl">limit/offset</code> у пагинации, все коды из каталога. Прогон на недозаполненной спеке — промежуточное состояние, 8 ручек из 10 — выглядит так:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal: проверка спеки — промежуточное состояние (8 ручек из 10)</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ python tools/check_spec.py docs/spec.json
+спека: 8 эндпоинтов, 6 защищённых, 5 кодов ошибок
+  проблема: GET /auth/me: нет поля errors
+  проблема: GET /auth/me: эндпоинт защищён, но 401 не объявлен
+  проблема: GET /items: пагинация без limit/offset
+  проблема: DELETE /items/{id}: успешный код 201, по контракту 204
+итог: 4 проблем(ы)</code></pre>
+      </div>
+
+      <p>Четыре проблемы — четыре решения, каждое записывается в спеку. Заполнил остальные ручки, добавил <code class="inl">/stats</code> и <code class="inl">/items/export.csv</code> — и проверка проходит:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal: проверка после правок</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ python tools/check_spec.py docs/spec.json
+спека: 10 эндпоинтов, 8 защищённых, 5 кодов ошибок
+итог: контракт полон, проверки пройдены</code></pre>
+      </div>
+
+      <p>Скрипт не знает, <b>правильный</b> ли контракт: он проверяет полноту и согласованность. Правильность — твоя работа: существительные, коды, права, тест-кейсы. Но полнота ловится автоматически, а это половина ревью.</p>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>API, спроектированный по коду</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ Сначала обработчик, потом «как-нибудь назовём»</div>
+          <div class="error-card__row"><b>Причина:</b> маршруты рождаются из функций: <code class="inl">/get_items</code>, <code class="inl">/add_item</code>, <code class="inl">/item_delete</code>. Контракта нет, клиент подстраивается под реализацию.</div>
+          <div class="error-card__row"><b>Лечение:</b> сначала таблица эндпоинтов в <code class="inl">docs/spec.md</code>, потом код под неё. Путь — существительное, действие — метод.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Код ответа «как получилось»</div>
+          <div class="error-card__row"><b>Причина:</b> создание отдаёт <code class="inl">200</code>, удаление — <code class="inl">200</code> с телом, ошибки приходят в <code class="inl">detail</code>. Клиент не может написать один обработчик.</div>
+          <div class="error-card__row"><b>Лечение:</b> таблица кодов в спеке и тест-кейс на каждый: 201/200/204/401/404/409/422.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Чужой id отдаёт 403</div>
+          <div class="error-card__row"><b>Причина:</b> «вещь есть, но не твоя» — подсказка для перебора id, и клиент начинает различать существование чужих записей.</div>
+          <div class="error-card__row"><b>Лечение:</b> в спеке прямо написано: чужой и несуществующий id дают одинаковый <code class="inl">404</code> с одинаковым кодом ошибки.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Пагинация без total</div>
+          <div class="error-card__row"><b>Причина:</b> сервер отдаёт массив и <code class="inl">limit</code>, а «сколько всего» клиент не знает; интерфейс не нарисует страницы, а тест не проверит границу.</div>
+          <div class="error-card__row"><b>Лечение:</b> конверт <code class="inl">{items, total, limit, offset, pages}</code> зафиксирован в спеке до реализации.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">40–50 минут · «Кладовая»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Зафиксируй контракт «Кладовой».</b> Создай <code class="inl">docs/spec.md</code> и <code class="inl">docs/spec.json</code>, заполни контракт для всех ручек из канона, добавь ADR на два решения и тест-кейсы. Код сегодня не пишем — только обещания сервера.</p>
+        <ul class="criteria">
+          <li>Таблица эндпоинтов: 10 ручек, у каждой метод, путь, смысл, успешный код, коды ошибок и нужна ли авторизация.</li>
+          <li>Схема БД: <code class="inl">users</code> и <code class="inl">items</code> с типами, связью, уникальностью email и индексом по владельцу.</li>
+          <li>Формат ошибки зафиксирован один: <code class="inl">{"error": {"code", "message", "request_id"}}</code>; каталог кодов — минимум 5.</li>
+          <li>Пагинация списка: <code class="inl">limit</code> 1..100 (по умолчанию 20), <code class="inl">offset</code> ≥ 0, ответ с <code class="inl">total</code> и <code class="inl">pages</code>.</li>
+          <li>Правило прав записано явно: свои данные видны, чужой и несуществующий id — одинаковый <code class="inl">404</code>.</li>
+          <li>Два ADR по шаблону (контекст / решение / альтернативы / последствия): например, JWT и пагинация offset.</li>
+          <li>Тест-кейсы: по каждому эндпоинту минимум успех и один отказ, в таблице «сценарий → ожидание».</li>
+          <li>Спека проходит <code class="inl">check_spec.py</code> без проблем; критерии готовности отмечены.</li>
+        </ul>
+        <p><b>Тест-кейсы контракта:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>POST /auth/register с новым email</td><td><code>201</code>, тело без <code>password_hash</code></td></tr>
+              <tr><td>POST /auth/register с занятым email</td><td><code>409</code>, <code>error.code=email_taken</code></td></tr>
+              <tr><td>POST /auth/token с неверным паролем</td><td><code>401</code>, <code>error.code=unauthorized</code></td></tr>
+              <tr><td>GET /items без заголовка Authorization</td><td><code>401</code>, тело в формате ошибки</td></tr>
+              <tr><td>GET /items?limit=10&amp;offset=0 при 37 записях</td><td><code>200</code>, <code>total=37</code>, <code>pages=4</code></td></tr>
+              <tr><td>GET /items?limit=0</td><td><code>422</code>, <code>error.code=validation_error</code></td></tr>
+              <tr><td>GET /items/{id} с чужим id</td><td><code>404</code>, как для несуществующего</td></tr>
+              <tr><td>POST /items с quantity=0</td><td><code>422</code>, в сообщении поле quantity</td></tr>
+              <tr><td>PATCH /items/{id} чужой вещи</td><td><code>404</code>, данные не изменились</td></tr>
+              <tr><td>DELETE /items/{id} своей вещи</td><td><code>204</code>, тела нет; повтор — <code>404</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p><b>Подсказки, если встал:</b></p>
+        <ul>
+          <li>Не можешь решить, ресурс или действие — проверь: можно ли это существительное посчитать? <code class="inl">/stats</code> посчитать нельзя, это сводка; <code class="inl">/items</code> можно — коллекция.</li>
+          <li>Сомневаешься в коде — спроси: изменилось ли состояние сервера? Создалось → <code class="inl">201</code>, удалилось → <code class="inl">204</code>, прочиталось → <code class="inl">200</code>.</li>
+          <li>Не помнишь, какой код ошибки у конфликта, — заведи каталог в спеке: <code class="inl">409 email_taken</code>, <code class="inl">422 validation_error</code>, <code class="inl">404 item_not_found</code>.</li>
+        </ul>
+        <details class="solution">
+          <summary>Показать пример заполненной строки</summary>
+          <p>Так выглядит одна строка таблицы после заполнения — дальше заполняй сам, по образцу:</p>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">docs/spec.md · фрагмент</span><span class="codecard__badge">markdown</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text">| Метод | Путь | Что делает | Успех | Ошибки | Auth |
+|-------|------|------------|-------|--------|------|
+| GET | /items | список своих запасов; фильтры category, q, expiring_in | 200 | 401, 422 | да |
+| PATCH | /items/{id} | частичное изменение своей вещи | 200 | 401, 404, 422 | да |
+
+Критерий для GET /items: ответ — конверт
+{items, total, limit, offset, pages}; limit 1..100, offset &gt;= 0.</code></pre>
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 4 минуты · спроектируй на слух</div>
+      <p>Клиент говорит: «(1) хочу увидеть всё, что испортится за неделю; (2) хочу поправить количество у молока; (3) хочу скачать список в CSV; (4) при попытке открыть чужую вещь — что придёт?» Назови метод, путь, успешный код и код ошибки для каждого.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>(1) <code class="inl">GET /items?expiring_in=7</code> → <code class="inl">200</code>; без токена <code class="inl">401</code>. (2) <code class="inl">PATCH /items/{id}</code> → <code class="inl">200</code>; чужой id — <code class="inl">404</code>. (3) <code class="inl">GET /items/export.csv</code> → <code class="inl">200</code> с <code class="inl">text/csv</code>. (4) <code class="inl">404</code> с тем же телом, что и для несуществующей вещи — существование не раскрываем.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>Контракт — обещание клиенту; дешевле менять до кода, чем после релиза.</li>
+        <li>Ресурсы — существительные во множественном числе, действие несёт HTTP-метод.</li>
+        <li>Коды ответов фиксируются: 201 на создание, 204 на удаление, 422 на валидацию, 401 без токена, 404 на чужое.</li>
+        <li>Ошибка везде одна: <code class="inl">{"error": {"code", "message", "request_id"}}</code>.</li>
+        <li>Список отдаётся конвертом с <code class="inl">total</code> и <code class="inl">pages</code>; <code class="inl">limit/offset</code> имеют границы.</li>
+        <li><code class="inl">POST</code> не идемпотентен: повтор создаёт дубль. Ретраи — осознанное правило, а не «попробуем ещё раз».</li>
+        <li>Решение без альтернатив — не решение. Пиши ADR, пока помнишь аргументы.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 60</div>
+        <p>План нарисован: 10 ручек, две таблицы, формат ошибок и правило прав. Теперь это надо собрать в код так, чтобы каждая строка спеки стала строкой поведения.</p>
+        <p>Завтра — «Реализация»: структура проекта, настройки, Alembic и первая миграция, модели и схемы, зависимости <code class="inl">get_session</code> и <code class="inl">get_current_user</code>, первая ручка. К концу дня у тебя будет живой сервер и smoke-проверка curl по своему контракту.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 59 · «Проектирование»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+</body>
+</html>

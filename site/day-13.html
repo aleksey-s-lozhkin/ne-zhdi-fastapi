@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 13. Сборка №2: асинхронный сканер — Не жди</title>
+<meta name="description" content="Переписываем сканер ссылок на httpx.AsyncClient + gather + Semaphore + таймауты. Реальный замер: 10 ссылок за 4.47 с синхронно и 1.22 с асинхронно, отчёт «было/стало» и коммит.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+</head>
+<body data-page="day-13" data-part="2">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 13 · сборка №2</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>13</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 13 · Часть II. Асинхронность</div>
+      <h1>Сборка №2: асинхронный сканер</h1>
+      <p class="dayhead__lead">Новой теории сегодня нет. Берём сканер из дня 5 — тот самый, что проверял десять ссылок за 4.47 секунды, — и переписываем его на async. Четыре изменения: <code class="inl">httpx.AsyncClient</code>, <code class="inl">gather</code>, <code class="inl">Semaphore</code> и таймаут. В конце — отчёт «было/стало» с числами и коммит.</p>
+      <div class="meta">
+        <span class="chip">⏱ 45–60 минут</span>
+        <span class="chip">🔧 сборка №2</span>
+        <span class="chip">⚡ httpx + gather</span>
+        <span class="chip">📝 отчёт было/стало</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Один помощник обходил десять магазинов по очереди и вернулся через 4.47 секунды. Мы не наняли десять помощников — мы научили одного помощника отправлять все запросы сразу и ждать ответы вместе.</p>
+        <p>Заодно поставили ограничитель: не больше пяти дел одновременно. Иначе на сотне ссылок можно уронить и сеть, и собственный ноутбук.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Три вопроса из дней 9–11. Дальше они понадобятся в коде. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Зачем нужен <code class="inl">asyncio.Semaphore(5)</code> рядом с <code class="inl">gather</code>? <details><summary>Показать ответ</summary><p><code class="inl">gather</code> сам по себе запускает все задачи одновременно. Семафор на пять мест пропускает внутрь не больше пяти: остальные ждут освобождения слота.</p></details></li>
+        <li>Чем <code class="inl">httpx.ReadTimeout</code> отличается от ошибки соединения? <details><summary>Показать ответ</summary><p>Таймаут — соединение установлено, но ответ не пришёл за отведённое время. Ошибка соединения — до сервера не достучались вообще. Оба наследуются от <code class="inl">httpx.HTTPError</code>, но лечатся по-разному.</p></details></li>
+        <li>Что делает <code class="inl">gather(return_exceptions=True)</code>? <details><summary>Показать ответ</summary><p>Не роняет весь <code class="inl">gather</code> первой ошибкой: исключение попадает в результат как объект, остальные задачи доходят до конца.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="plan">
+      <div class="kicker">План</div>
+      <h2 class="h2"><span class="badge">🗺️</span>Что переделываем, а что оставляем</h2>
+      <p>Сканер из <a href="day-05.html">дня 5</a> уже работает: читает <code class="inl">urls.txt</code>, проверяет ссылки, пишет markdown-отчёт. Плохо у него одно место — цикл <code class="inl">for</code> с <code class="inl">requests.get</code>. Он ждёт каждый ответ и только потом начинает следующий.</p>
+      <p>Меняем ровно транспорт: <code class="inl">requests</code> на <code class="inl">httpx.AsyncClient</code>, последовательный цикл на <code class="inl">gather</code>, добавляем лимит и таймаут. Вход, выход, формат отчёта и замер остаются прежними — иначе сравнивать «было/стало» будет нечестно.</p>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Часть сканера</th><th>Было (день 5)</th><th>Стало (день 13)</th></tr></thead>
+          <tbody>
+            <tr><td>Чтение ссылок</td><td><code>Path</code> и <code>urls.txt</code></td><td>без изменений</td></tr>
+            <tr><td>Клиент</td><td><code>requests.get</code></td><td><code>httpx.AsyncClient</code></td></tr>
+            <tr><td>Запуск</td><td>цикл <code>for</code>, один за другим</td><td><code>asyncio.gather</code></td></tr>
+            <tr><td>Лимит</td><td>нет, всегда один запрос</td><td><code>Semaphore(5)</code></td></tr>
+            <tr><td>Таймаут</td><td><code>timeout=5</code></td><td><code>httpx.Timeout(5.0)</code></td></tr>
+            <tr><td>Ошибки</td><td><code>requests.RequestException</code></td><td><code>httpx.HTTPError</code></td></tr>
+            <tr><td>Замер и отчёт</td><td><code>perf_counter</code>, markdown</td><td>без изменений</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="note">
+        <div class="callout__title">💡 Почему не 10, а 5</div>
+        <p>Лимит — не про скорость, а про бережность. Пять одновременных соединений — разумный старт для чужого сервера: меньше шансов получить <code class="inl">429</code> или таймаут. Поставь <code class="inl">10</code> — станет быстрее на коротком списке, но на длинном можно упереться в лимиты сайта.</p>
+      </div>
+
+      <p>Сначала выключи старый цикл, но не удаляй старый файл. Скопируй <code class="inl">scan.py</code> в <code class="inl">scan_sync.py</code> — это твоя точка «было», к ней можно вернуться и перемерить.</p>
+    </section>
+
+    <section class="section" id="changes">
+      <div class="kicker">Каркас</div>
+      <h2 class="h2"><span class="badge">🧱</span>Четыре изменения</h2>
+      <p>Первый шаг — клиент и таймаут. <code class="inl">AsyncClient</code> создаётся один раз на весь скан: внутри него живёт пул соединений, который переиспользуется запросами. Открывать клиент на каждый URL — та же ошибка, что заново знакомиться с сервером перед каждым вопросом.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">scan.py · клиент</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">async with httpx.AsyncClient(
+    timeout=httpx.Timeout(5.0), follow_redirects=True
+) as client:
+    rows = await asyncio.gather(*(check(client, sem, url) for url in urls))</code></pre>
+      </div>
+
+      <p>Второй шаг — функция проверки одной ссылки. Она делает то же, что старый цикл, но не блокирует поток: <code class="inl">await client.get(url)</code> отдаёт управление циклу, пока ждёт ответ. Семафор стоит вокруг всего запроса, включая чтение тела.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">scan.py · проверка одной ссылки</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">async def check(client: httpx.AsyncClient, sem: asyncio.Semaphore, url: str) -&gt; dict:
+    async with sem:
+        start = time.perf_counter()
+        try:
+            response = await client.get(url)
+            status, size = str(response.status_code), len(response.content)
+        except httpx.HTTPError as exc:
+            status, size = type(exc).__name__, 0
+        elapsed = time.perf_counter() - start
+    return {"url": url, "status": status, "time": elapsed, "size": size}</code></pre>
+      </div>
+
+      <p>Третий шаг — <code class="inl">gather</code>. Он получает набор корутин и возвращает список результатов в том же порядке, в каком передали URL. Порядок в таблице сохранится, даже если ответы придут в другом порядке.</p>
+
+      <p>Четвёртый — отчёт. Здесь ничего не меняется: строки собираются из тех же словарей и сортируются по времени. Поэтому старый отчёт и новый можно положить рядом и сравнить.</p>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Семафор создаётся один раз</div>
+        <p><code class="inl">sem = asyncio.Semaphore(5)</code> — до запуска задач, в <code class="inl">main()</code>. Если создавать семафор внутри <code class="inl">check</code>, у каждой задачи появится свой собственный счётчик, и лимит перестанет работать: каждая корутина будет думать, что она одна.</p>
+      </div>
+    </section>
+
+    <section class="section" id="run">
+      <div class="kicker">Прогон</div>
+      <h2 class="h2"><span class="badge">⚡</span>Запуск и что в выводе</h2>
+      <p>Полный файл — в задаче ниже. Собери его, запусти из папки <code class="inl">polka</code> командой <code class="inl">python scan.py</code> и сравни с прошлым запуском. Вот что вышло на этой машине:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">200                      0.36 с   155765 Б  https://fastapi.tiangolo.com/
+200                      0.28 с    53435 Б  https://www.python.org/
+200                      0.26 с      577 Б  https://example.com/
+200                      0.31 с       43 Б  https://api.github.com/zen
+418                      0.55 с      135 Б  https://httpbin.org/status/418
+404                      0.56 с        0 Б  https://httpbin.org/status/404
+404                      0.31 с      106 Б  https://api.github.com/nope
+200                      0.67 с      429 Б  https://httpbin.org/json
+200                      0.26 с    19632 Б  https://docs.python.org/3/
+200                      0.63 с   537867 Б  https://github.com/
+
+всего: 1.22 с, ссылок 10, лимит 5
+отчёт: notes/scan-report-async.md</code></pre>
+      </div>
+
+      <p>Смотри на итог: <b>1.22 с</b>. Семафор пропускает не больше пяти запросов одновременно, но это не барьер из двух ровных волн: как только один из первых пяти завершился, следующий сразу занимает слот, и вторая «пятёрка» перекрывается с первой. Финиш определяют два самых долгих запроса — по одному из каждой группы: 0.55 с (<code class="inl">httpbin.org/status/418</code>) и 0.67 с (<code class="inl">httpbin.org/json</code>), 0.55 + 0.67 = 1.22. Это оценка, а не жёсткая формула: «волны» удобны как картинка, но <code class="inl">async with sem</code> работает очередью, а не барьером.</p>
+
+      <p>Проверим арифметикой. Сложи времена из колонки: 0.36 + 0.28 + 0.26 + 0.31 + 0.55 + 0.56 + 0.31 + 0.67 + 0.26 + 0.63 = <b>4.19 с</b> — столько заняла бы строгая очередь без наложений. Синхронный сканер в день 5 на этом же списке показал 4.47 с. Асинхронный — 1.22 с, потому что ожидания наложились друг на друга, как только позволил лимит.</p>
+
+      <div class="term">
+        <div class="term__word">Асинхронный сканер</div>
+        <p>Тот же сканер, но ожидание ответов идёт не по очереди: пока один запрос ждёт сервер, остальные уже отправлены. Число одновременных запросов ограничено семафором, а не скоростью кода.</p>
+        <p class="term__example">Один диспетчер отправляет пять курьеров сразу и принимает ответы по мере возвращения.</p>
+      </div>
+    </section>
+
+    <section class="section" id="compare">
+      <div class="kicker">Отчёт</div>
+      <h2 class="h2"><span class="badge">📊</span>Было / стало в числах</h2>
+      <p>Главное сравнение — с днём 5. Тогда тот же список из десяти ссылок занял <b>4.47 с</b>. Сегодня синхронный прогон на этой машине давал <b>4.08–4.87 с</b>, асинхронный — <b>1.22 с</b>. Числа дня 5 и сегодняшние немного расходятся: сеть шумит, серверы отвечают по-разному. Поэтому смотри не на десятые доли, а на порядок.</p>
+
+      <div class="table-wrap">
+        <table class="cases">
+          <thead><tr><th>Замер</th><th>Синхронно</th><th>Асинхронно</th><th>Во сколько раз быстрее</th></tr></thead>
+          <tbody>
+            <tr><td>10 ссылок из <code>urls.txt</code></td><td>4.47 с (день 5)</td><td>1.22 с</td><td>≈3.7×</td></tr>
+            <tr><td>10 медленных ссылок <code>delay/1</code></td><td>16.31 с (день 5)</td><td>2.89 с (лимит 10)</td><td>≈5.6×</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Вторая строка честнее показывает механику: десять ссылок спят по секунде на сервере. Синхронно каждая добавляет свою секунду — 16.31 с. Асинхронно все десять спят одновременно, и итог — чуть меньше трёх секунд: один сон плюс дорога и накладные расходы. Число <code class="inl">2.89</code> снято на <code class="inl">httpbin.org</code> с лимитом 10, когда сервер не отвечал <code class="inl">429</code>; при троттлинге время будет другим — это нормально, важна не десятая доля, а порядок.</p>
+
+      <p>Почему на обычном списке выигрыш только в 3.7 раза, а не в десять? Лимит в пять мест не даёт всем десяти стартовать сразу: первая пятёрка уходит, следующие подхватывают освободившиеся слоты, и итог складывается примерно из двух самых долгих запросов — по одному на группу. Убери лимит — все десять уйдут одной пачкой и выйдет около 0.7 с, но десять одновременных соединений к чужим серверам — плохая идея. Асинхронность не сжимает время ответа сервера: она перестаёт складывать времена в один длинный шнур.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Сколько мерять</div>
+        <p>Один прогон — это одна фотография, а не свойство программы. Повтори запуск три раза: у меня синхронный вариант давал 4.08–4.87 с (один раз 6.45 — сеть подвисла), асинхронный — 1.19–1.22 с. Для отчёта бери медианный прогон и рядом укажи диапазон. Так честнее, чем выбрать самый красивый результат.</p>
+      </div>
+    </section>
+
+    <section class="section" id="report">
+      <div class="kicker">Файл</div>
+      <h2 class="h2"><span class="badge">📝</span>Асинхронный отчёт</h2>
+      <p>Скрипт пишет отдельный файл <code class="inl">notes/scan-report-async.md</code>, чтобы старый отчёт не перезаписался и было с чем сравнивать. Формат тот же: markdown-таблица, отсортированная по убыванию времени.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">notes/scan-report-async.md</span><span class="codecard__badge">markdown</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text"># Сканер ссылок: асинхронный отчёт
+
+| URL | статус | время, с | размер, Б |
+| --- | --- | --- | --- |
+| https://httpbin.org/json | 200 | 0.67 | 429 |
+| https://github.com/ | 200 | 0.63 | 537867 |
+| https://httpbin.org/status/404 | 404 | 0.56 | 0 |
+| https://httpbin.org/status/418 | 418 | 0.55 | 135 |
+| https://fastapi.tiangolo.com/ | 200 | 0.36 | 155765 |
+| https://api.github.com/nope | 404 | 0.31 | 106 |
+| https://api.github.com/zen | 200 | 0.31 | 43 |
+| https://www.python.org/ | 200 | 0.28 | 53435 |
+| https://docs.python.org/3/ | 200 | 0.26 | 19632 |
+| https://example.com/ | 200 | 0.26 | 577 |
+
+Итого: 1.22 с, ссылок 10, лимит 5.</code></pre>
+      </div>
+
+      <p>Обрати внимание: в отчёте появилась строка «Итого». Это не украшение — с ней отчёт отвечает на главный вопрос дня без открытия терминала. Когда через месяц ты будешь сравнивать прогоны, тебе нужна именно эта цифра.</p>
+    </section>
+
+    <section class="section" id="commit">
+      <div class="kicker">История</div>
+      <h2 class="h2"><span class="badge">🐙</span>Коммит</h2>
+      <p>Сборка закончена, когда результат зафиксирован. Старый синхронный сканер уже в истории — теперь фиксируем новый и смотрим, что изменилось.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">git status --short
+git add scan.py scan_sync.py notes/scan-report-async.md
+git commit -m "Сборка №2: асинхронный сканер на httpx"</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text"> M scan.py
+?? notes/scan-report-async.md
+?? scan_sync.py
+[main 9a77508] Сборка №2: асинхронный сканер на httpx
+ 3 files changed, 113 insertions(+), 27 deletions(-)
+ create mode 100644 notes/scan-report-async.md
+ create mode 100644 scan_sync.py</code></pre>
+      </div>
+
+      <p>Хеш у тебя будет свой: он зависит от содержимого и времени. Важно другое — в истории теперь два состояния: медленное и быстрое. Вот как это выглядит:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">git log --oneline</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">9a77508 Сборка №2: асинхронный сканер на httpx
+206326c Сборка №1: сканер ссылок</code></pre>
+      </div>
+
+      <p>Две строки — это уже история проекта, по которой можно откатиться и перемерить. <code class="inl">git diff HEAD~1</code> покажет, что именно поменялось: клиент, запуск, лимит, таймаут. Полезно перечитать этот diff перед следующим днём — петля начнётся именно с таких вопросов.</p>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что ломает асинхронный сканер</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ Лимит не работает</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">asyncio.Semaphore(5)</code> создан внутри <code class="inl">check()</code> или в цикле. У каждой задачи свой семафор, ограничения нет.</div>
+          <div class="error-card__row"><b>Лечение:</b> создать семафор один раз в <code class="inl">main()</code> и передать в задачи аргументом, как клиент.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ RuntimeWarning: coroutine was never awaited</div>
+          <div class="error-card__row"><b>Причина:</b> забыли <code class="inl">await</code> перед <code class="inl">client.get(url)</code> или не передали корутину в <code class="inl">gather</code>.</div>
+          <div class="error-card__row"><b>Лечение:</b> проверить, что каждый вызов корутины либо ждут через <code class="inl">await</code>, либо отдают в <code class="inl">gather</code>, <code class="inl">create_task</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ httpx.ReadTimeout</div>
+          <div class="error-card__row"><b>Причина:</b> сервер не ответил за 5 секунд. Это не сбой программы, а медленный адрес.</div>
+          <div class="error-card__row"><b>Лечение:</b> ловить <code class="inl">httpx.HTTPError</code> и писать <code class="inl">ReadTimeout</code> строкой отчёта, как в дне 5. Размер — 0.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Клиент не закрыт</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">httpx.AsyncClient()</code> создан без <code class="inl">async with</code> и не закрыт. Соединения висят, в консоли предупреждения.</div>
+          <div class="error-card__row"><b>Лечение:</b> всегда <code class="inl">async with httpx.AsyncClient(...) as client:</code> — он закроет пул сам, даже если скан упал.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 30 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Перепиши сканер целиком.</b> Закрой решение, открой <code class="inl">polka/scan.py</code> и собери файл заново: async-клиент, <code class="inl">gather</code>, семафор, таймаут, обработка ошибок, отчёт и итоговая строка. Старый вариант сохрани как <code class="inl">scan_sync.py</code>.</p>
+        <ul class="criteria">
+          <li><code class="inl">httpx.AsyncClient</code> создаётся один раз на скан через <code class="inl">async with</code>; таймаут задан явно.</li>
+          <li>Запросы запускаются через <code class="inl">asyncio.gather</code>, а не циклом <code class="inl">for</code>.</li>
+          <li><code class="inl">Semaphore(5)</code> создан в <code class="inl">main()</code> и реально ограничивает одновременные запросы.</li>
+          <li>Ошибка одного URL (<code class="inl">httpx.HTTPError</code>) не роняет скан: в отчёте появляется строка с именем исключения.</li>
+          <li>Отчёт <code class="inl">notes/scan-report-async.md</code>: таблица, сортировка по времени, итоговая строка.</li>
+          <li>Результат закоммичен, <code class="inl">git log --oneline</code> показывает сборку №2.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>10 ссылок из <code>urls.txt</code></td><td>10 строк, итог заметно меньше 4.47 с</td></tr>
+              <tr><td>Мёртвая ссылка <code>http://127.0.0.1:9/</code></td><td>Строка <code>ConnectError</code>, остальные ссылки на месте</td></tr>
+              <tr><td>Пустой <code>urls.txt</code></td><td>Скан не падает, отчёт с «Итого: 0.00 с»</td></tr>
+              <tr><td>Медленный адрес с <code>timeout=0.1</code></td><td>Строка <code>ReadTimeout</code>, скан идёт дальше</td></tr>
+              <tr><td>Повторный запуск</td><td>Отчёт перезаписывается, а не дублируется</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">scan.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">import asyncio
+import time
+from pathlib import Path
+
+import httpx
+
+HERE = Path(__file__).parent
+urls = [line.strip() for line in (HERE / "urls.txt").read_text().splitlines() if line.strip()]
+
+LIMIT = 5
+TIMEOUT = httpx.Timeout(5.0)
+
+
+async def check(client: httpx.AsyncClient, sem: asyncio.Semaphore, url: str) -&gt; dict:
+    async with sem:
+        start = time.perf_counter()
+        try:
+            response = await client.get(url)
+            status, size = str(response.status_code), len(response.content)
+        except httpx.HTTPError as exc:
+            status, size = type(exc).__name__, 0
+        elapsed = time.perf_counter() - start
+    return {"url": url, "status": status, "time": elapsed, "size": size}
+
+
+async def main() -&gt; None:
+    sem = asyncio.Semaphore(LIMIT)
+    start_all = time.perf_counter()
+    async with httpx.AsyncClient(
+        timeout=TIMEOUT, follow_redirects=True
+    ) as client:
+        rows = await asyncio.gather(*(check(client, sem, url) for url in urls))
+    total = time.perf_counter() - start_all
+
+    for row in rows:
+        print(f"{row['status']:&lt;22} {row['time']:&gt;6.2f} с {row['size']:&gt;8} Б  {row['url']}")
+    print(f"\nвсего: {total:.2f} с, ссылок {len(rows)}, лимит {LIMIT}")
+
+    report = HERE / "notes" / "scan-report-async.md"
+    lines = ["# Сканер ссылок: асинхронный отчёт", "",
+             "| URL | статус | время, с | размер, Б |",
+             "| --- | --- | --- | --- |"]
+    for row in sorted(rows, key=lambda r: r["time"], reverse=True):
+        lines.append(f"| {row['url']} | {row['status']} | {row['time']:.2f} | {row['size']} |")
+    lines += ["", f"Итого: {total:.2f} с, ссылок {len(rows)}, лимит {LIMIT}."]
+    report.write_text("\n".join(lines) + "\n")
+    print(f"отчёт: {report.relative_to(HERE)}")
+
+
+asyncio.run(main())</code></pre>
+          </div>
+          <p>Если твой итог отличается на пару десятых — это нормально. Сравнивай не с моим числом, а со своим синхронным прогоном на том же списке. Разница в 3–4 раза на десяти ссылках и в 5–6 раз на медленных — ожидаемый результат.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 4 минуты · перевод синхронного в асинхронный</div>
+      <p>Закрой код и перечисли по памяти пары «было → стало»: <code class="inl">requests.get</code> → ?, цикл <code class="inl">for</code> → ?, <code class="inl">timeout=5</code> → ?, <code class="inl">requests.RequestException</code> → ?, отсутствие лимита → ?. И назови, что осталось без изменений.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p><code class="inl">client.get</code> с <code class="inl">await</code>; <code class="inl">asyncio.gather</code>; <code class="inl">httpx.Timeout(5.0)</code>; <code class="inl">httpx.HTTPError</code>; <code class="inl">asyncio.Semaphore(5)</code>. Без изменений: чтение <code class="inl">urls.txt</code>, <code class="inl">perf_counter</code>, формат markdown-отчёта, имя файла и коммит.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>Асинхронный сканер — те же шаги, другой транспорт: <code class="inl">httpx.AsyncClient</code> вместо <code class="inl">requests</code>.</li>
+        <li><code class="inl">gather</code> запускает все проверки сразу и сохраняет порядок результатов.</li>
+        <li><code class="inl">Semaphore(5)</code> ограничивает одновременные запросы; создаётся один раз на весь скан.</li>
+        <li>Итог асинхронного скана складывается из нескольких самых долгих ожиданий, а не из суммы всех.</li>
+        <li>Было 4.47 с, стало 1.22 с на десяти ссылках; на медленных — 16.31 с против 2.89 с.</li>
+        <li>Ошибки ловим <code class="inl">httpx.HTTPError</code>, клиент закрываем через <code class="inl">async with</code>, отчёт пишем отдельным файлом.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 14</div>
+        <p>Сканер быстрый, отчёт в git, числа записаны. Но часть II на этом заканчивается — и пора проверить, что осталось в голове, а что нет.</p>
+        <p>Завтра никакого нового кода. Петля №1: устный экзамен по async, карточки, ретро и план правок. Приходи с открытым <code class="inl">notes/</code> и готовностью говорить вслух.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 13 · «Сборка №2: асинхронный сканер»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+</body>
+</html>

@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 720" width="1000" height="720" role="img" aria-labelledby="t d">
+  <title id="t">Миграции Alembic: от модели до схемы базы</title>
+  <desc id="d">Путь изменения схемы: правим модель в orm.py, запускаем alembic revision --autogenerate, получаем файл в versions с функциями upgrade и downgrade, проверяем дифф руками, применяем alembic upgrade head — схема базы обновляется. Обратный ход: alembic downgrade -1 возвращает схему к предыдущей ревизии. В git лежат только миграции, база собирается ими.</desc>
+
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#3d2b1f"/>
+    </marker>
+    <marker id="arr-orange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#e3530f"/>
+    </marker>
+  </defs>
+
+  <!-- заголовок -->
+  <rect x="32" y="22" width="6" height="28" rx="3" fill="#e3530f"/>
+  <text x="52" y="45" font-family="Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#241d16">Миграции Alembic: модель → файл → база</text>
+  <text x="52" y="72" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">autogenerate делает черновик, review — ваша работа, upgrade применяет, downgrade откатывает</text>
+
+  <!-- ==================== ряд 1 ==================== -->
+  <g>
+    <rect x="24" y="136" width="220" height="132" rx="14" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <circle cx="42" cy="158" r="13" fill="#e3530f"/>
+    <text x="42" y="164" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#fffdf7">1</text>
+    <text x="64" y="163" font-family="JetBrains Mono, Menlo, monospace" font-size="17" font-weight="700" fill="#241d16">orm.py</text>
+    <text x="44" y="192" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">новое поле в модели</text>
+    <text x="44" y="216" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">class LinkRow:</text>
+    <text x="44" y="240" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">title: Mapped[str]</text>
+  </g>
+
+  <path d="M 246 202 L 264 202" fill="none" stroke="#3d2b1f" stroke-width="2.6" marker-end="url(#arr)"/>
+
+  <g>
+    <rect x="268" y="136" width="220" height="132" rx="14" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <circle cx="286" cy="158" r="13" fill="#0f766e"/>
+    <text x="286" y="164" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#fffdf7">2</text>
+    <text x="308" y="163" font-family="JetBrains Mono, Menlo, monospace" font-size="17" font-weight="700" fill="#241d16">autogenerate</text>
+    <text x="288" y="192" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">сравнивает модели и БД</text>
+    <text x="288" y="216" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">alembic revision</text>
+    <text x="288" y="240" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">--autogenerate</text>
+  </g>
+
+  <path d="M 490 202 L 508 202" fill="none" stroke="#3d2b1f" stroke-width="2.6" marker-end="url(#arr)"/>
+
+  <g>
+    <rect x="512" y="136" width="220" height="132" rx="14" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <circle cx="530" cy="158" r="13" fill="#2563eb"/>
+    <text x="530" y="164" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#fffdf7">3</text>
+    <text x="552" y="163" font-family="JetBrains Mono, Menlo, monospace" font-size="17" font-weight="700" fill="#241d16">versions/…py</text>
+    <text x="532" y="192" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">файл миграции</text>
+    <text x="532" y="216" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#2563eb">def upgrade():</text>
+    <text x="532" y="240" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#2563eb">def downgrade():</text>
+  </g>
+
+  <path d="M 734 202 L 752 202" fill="none" stroke="#3d2b1f" stroke-width="2.6" marker-end="url(#arr)"/>
+
+  <g>
+    <rect x="756" y="136" width="220" height="132" rx="14" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <circle cx="774" cy="158" r="13" fill="#b45309"/>
+    <text x="774" y="164" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#fffdf7">4</text>
+    <text x="796" y="163" font-family="Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#241d16">review</text>
+    <text x="776" y="192" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">читаем дифф руками</text>
+    <text x="776" y="216" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">autogenerate угадывает</text>
+    <text x="776" y="240" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">не всё — правим</text>
+  </g>
+
+  <path d="M 866 270 L 866 388" fill="none" stroke="#3d2b1f" stroke-width="2.6" marker-end="url(#arr)"/>
+
+  <!-- ==================== ряд 2 (справа налево) ==================== -->
+  <g>
+    <rect x="756" y="392" width="220" height="132" rx="14" fill="#d9f1ef" stroke="#0f766e" stroke-width="2"/>
+    <circle cx="774" cy="414" r="13" fill="#0f766e"/>
+    <text x="774" y="420" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#fffdf7">5</text>
+    <text x="796" y="419" font-family="JetBrains Mono, Menlo, monospace" font-size="17" font-weight="700" fill="#0f766e">upgrade head</text>
+    <text x="776" y="448" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">применяет к базе</text>
+    <text x="776" y="472" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">alembic upgrade</text>
+    <text x="776" y="496" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">head</text>
+  </g>
+
+  <path d="M 754 458 L 738 458" fill="none" stroke="#3d2b1f" stroke-width="2.6" marker-end="url(#arr)"/>
+
+  <g>
+    <rect x="512" y="392" width="220" height="132" rx="14" fill="#ddf3e4" stroke="#15803d" stroke-width="2"/>
+    <circle cx="530" cy="414" r="13" fill="#15803d"/>
+    <text x="530" y="420" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#fffdf7">6</text>
+    <text x="552" y="419" font-family="Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#15803d">схема БД</text>
+    <text x="532" y="448" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">таблицы обновились</text>
+    <text x="532" y="472" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">links: + колонка</text>
+    <text x="532" y="496" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#15803d">alembic_version</text>
+  </g>
+
+  <path d="M 510 458 L 250 458" fill="none" stroke="#e3530f" stroke-width="2.6" stroke-dasharray="7 5" marker-end="url(#arr-orange)"/>
+  <text x="270" y="446" font-family="JetBrains Mono, Menlo, monospace" font-size="17" font-weight="700" fill="#a33d0b">alembic downgrade -1</text>
+  <text x="270" y="482" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">выполнит downgrade() из файла</text>
+
+  <g>
+    <rect x="24" y="392" width="220" height="132" rx="14" fill="#fde7d8" stroke="#e3530f" stroke-width="2"/>
+    <circle cx="42" cy="414" r="13" fill="#e3530f"/>
+    <text x="42" y="420" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#fffdf7">7</text>
+    <text x="64" y="419" font-family="Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#a33d0b">схема до миграции</text>
+    <text x="44" y="448" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">предыдущая ревизия</text>
+    <text x="44" y="472" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">откат на один шаг</text>
+    <text x="44" y="496" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">в истории миграций</text>
+  </g>
+
+  <!-- ==================== низ ==================== -->
+  <g>
+    <rect x="24" y="548" width="466" height="144" rx="16" fill="#ddf3e4" stroke="#15803d" stroke-width="2"/>
+    <text x="44" y="582" font-family="Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#15803d">в git только миграции</text>
+    <text x="44" y="610" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">alembic.ini, env.py и versions/*.py</text>
+    <text x="44" y="634" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">коммитятся вместе с кодом,</text>
+    <text x="44" y="658" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">а база — нет: её собирают</text>
+    <text x="44" y="682" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">миграциями с нуля</text>
+  </g>
+
+  <g>
+    <rect x="510" y="548" width="466" height="144" rx="16" fill="#fdf0d5" stroke="#b45309" stroke-width="2"/>
+    <text x="530" y="582" font-family="Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#a33d0b">autogenerate — черновик</text>
+    <text x="530" y="610" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">сравнивает модели и живую БД,</text>
+    <text x="530" y="634" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">но угадывает не всё:</text>
+    <text x="530" y="658" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">переименования, индексы</text>
+    <text x="530" y="682" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">и типы — сверяй глазами</text>
+  </g>
+</svg>

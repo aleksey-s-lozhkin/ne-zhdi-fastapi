@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 34. Конкурентность в БД — Не жди</title>
+<meta name="description" content="Транзакции в SQLAlchemy: flush против commit, граница транзакции в обработчике, реальный откат при исключении, уникальный url → IntegrityError → 409, атомарная вставка ссылки с тегами, FOR UPDATE.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+</head>
+<body data-page="day-34" data-part="4">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 34 · конкурентность в БД</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>34</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 34 · Часть IV. Данные</div>
+      <h1>Конкурентность в БД</h1>
+      <p class="dayhead__lead">Пока «Полка» жила в памяти, слова «транзакция» и «блокировка» были теорией. Теперь базу одновременно трогают несколько клиентов: один создаёт ссылку, другой удаляет, третий повторяет запрос. Сегодня разбираем границы транзакций, учимся откатывать изменения и превращаем гонку за одинаковый url в понятный <code class="inl">409</code>.</p>
+      <div class="meta">
+        <span class="chip">⏱ 30–35 минут · урок</span>
+        <span class="chip">🔀 транзакции</span>
+        <span class="chip">🔒 FOR UPDATE</span>
+        <span class="chip">🧪 реальные SQL-логи</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>На складе появился журнал выдачи. Кладовщик пишет строку, но пока не поставил подпись — строки для остальных не существует. Поставил подпись — появилась у всех сразу.</p>
+        <p>Если посреди записи что-то сломалось, лист рвут целиком: ни половины строки, ни половины тегов. Сегодня как раз про то, где заканчивается черновик и начинается подпись.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 4 минуты</div>
+      <p class="small">Три вопроса из дней 28–33. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Чем <code class="inl">flush</code> отличается от <code class="inl">commit</code>? <details><summary>Показать ответ</summary><p><code class="inl">flush</code> отправляет накопленные изменения в базу внутри текущей транзакции, но не фиксирует их для других. <code class="inl">commit</code> завершает транзакцию, и изменения видят все.</p></details></li>
+        <li>Кто коммитит изменения в приложении и что делает <code class="inl">get_session</code> при исключении? <details><summary>Показать ответ</summary><p>Коммитит тот, кто меняет данные, — обработчик или репозиторий. Зависимость <code class="inl">get_session</code> коммит не делает: она закрывает сессию, а при исключении откатывает транзакцию и пробрасывает ошибку дальше.</p></details></li>
+        <li>Почему схему таблиц меняют миграциями, а не <code class="inl">create_all</code>? <details><summary>Показать ответ</summary><p><code class="inl">create_all</code> умеет только создавать недостающие таблицы, но не менять существующие. Миграция — это записанный шаг изменения, который можно применить и откатить.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="basics">
+      <div class="kicker">Основы</div>
+      <h2 class="h2"><span class="badge">🔀</span>Транзакция: всё или ничего</h2>
+      <p>Пока запрос один, база выглядит понятной: пришла команда — изменилась строка. Но как только клиентов несколько, появляется вопрос: в какой момент изменения становятся видны остальным и что будет, если посреди работы упадёт ошибка.</p>
+
+      <div class="term">
+        <div class="term__word">Транзакция</div>
+        <p>Группа операций с базой, которая применяется целиком или не применяется вовсе. Пока транзакция не зафиксирована, её изменения не видны другим соединениям.</p>
+        <p class="term__example">Накладная: либо все строки и подпись, либо лист порван и переписан заново.</p>
+      </div>
+
+      <p>Проверим на чистом SQL, без Python. <code class="inl">BEGIN</code> открывает транзакцию, <code class="inl">ROLLBACK</code> отменяет всё, что в ней сделано:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">psql</span><span class="codecard__badge">sql</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-sql">begin;
+insert into links (url, title, is_public)
+values ('https://psql.example/', 'Из psql', false);
+select count(*) as внутри_транзакции from links;
+rollback;
+select count(*) as после_отката from links;</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод psql</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">BEGIN
+INSERT 0 1
+ внутри_транзакции
+-------------------
+                 1
+(1 row)
+
+ROLLBACK
+ после_отката
+--------------
+            0
+(1 row)</code></pre>
+      </div>
+
+      <p>Внутри транзакции строка была, после отката — нет. Заметь порядок: база не «удаляет» строку задним числом, она не применяет изменения. Так же работает и SQLAlchemy-сессия, только команды отправляет за тебя.</p>
+    </section>
+
+    <section class="section" id="session">
+      <div class="kicker">Сессия</div>
+      <h2 class="h2"><span class="badge">📦</span>Сессия и граница транзакции</h2>
+      <p>В «Полке v2» зависимость выдаёт сессию на запрос, но транзакцию вручную не открывает: SQLAlchemy начнёт её сама на первой команде — в логе это <code class="inl">BEGIN (implicit)</code>. Граница транзакции там, где стоит <code class="inl">commit</code>. Зависимость только закрывает сессию и откатывает транзакцию, если из обработчика вылетело исключение.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/db.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">async def get_session() -> AsyncIterator[AsyncSession]:
+    async with SessionLocal() as session:
+        try:
+            yield session
+        except Exception:
+            await session.rollback()
+            raise</code></pre>
+      </div>
+
+      <p>Коммитит тот, кто меняет данные. В «Полке v2» это обработчик: он видит всю операцию целиком и ставит <code class="inl">commit</code> после последнего изменения. Репозиторий только добавляет строки и делает <code class="inl">flush</code>, чтобы получить сгенерированные <code class="inl">id</code> и <code class="inl">created_at</code>:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/routers/links.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@router.post("", response_model=LinkRead, status_code=201)
+async def create_link(
+    payload: LinkCreate,
+    session: SessionDep,
+    repo: RepoDep,
+) -> LinkRead:
+    row = await repo.add(payload)
+    await session.commit()
+    await session.refresh(row)
+    return LinkRead.model_validate(row)</code></pre>
+      </div>
+
+      <p>Почему не коммитить в каждом методе репозитория? Потому что запрос часто состоит из нескольких операций: создать ссылку, привязать теги, вернуть ответ. Если каждая операция коммитит сама, между ними появляется щель, в которой база видит половину работы. Коммит может жить и в репозитории — если он отвечает за всю операцию целиком, как в лаборатории дня 30; плохо не место, а коммит после каждой отдельной строки.</p>
+
+      <p>Посмотрим на реальный SQL одного <code class="inl">POST /links</code> с включённым <code class="inl">echo=True</code>. Сокращённо он выглядит так:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">SQL-лог</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">BEGIN (implicit)
+SELECT tags.id, tags.name FROM tags WHERE tags.name IN ($1, $2)
+INSERT INTO links (url, title, description, is_public)
+VALUES ($1, $2, $3, $4) RETURNING links.id, links.created_at
+INSERT INTO tags (name) SELECT ... RETURNING tags.id
+INSERT INTO link_tags (link_id, tag_id) VALUES ($1, $2)
+COMMIT</code></pre>
+      </div>
+
+      <p>Один <code class="inl">BEGIN</code> в начале, один <code class="inl">COMMIT</code> в конце — границу задал обработчик. Между ними все вставки запроса, и ни одна из них не видна снаружи до коммита. Если на третьем шаге случится ошибка, до базы доедет <code class="inl">ROLLBACK</code> — и ссылка, и теги останутся нетронутыми.</p>
+    </section>
+
+    <section class="section" id="flush">
+      <div class="kicker">Механика</div>
+      <h2 class="h2"><span class="badge">🚿</span>flush против commit</h2>
+      <p>Репозиторий в «Полке» не коммитит. Он делает <code class="inl">flush</code>: отправляет изменения в базу, чтобы получить сгенерированные значения — например, <code class="inl">id</code> и <code class="inl">created_at</code>. Но транзакция остаётся открытой, и другие соединения изменений не видят.</p>
+
+      <p>Проверим экспериментом: одна сессия добавляет ссылку, а вторая — отдельное соединение — считает строки.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод эксперимента</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">=== 1. flush против commit ===
+после flush, чужими глазами: 0
+после commit, чужими глазами: 1</code></pre>
+      </div>
+
+      <p>После <code class="inl">flush</code> строка уже вставлена, <code class="inl">id</code> известен, но чужое соединение её не видит: транзакция не зафиксирована. После <code class="inl">commit</code> видит. Отсюда правило: <b>flush — это «отправить в базу», commit — «разрешить всем увидеть»</b>.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Где коммитить</div>
+        <p>В «Полке v2» коммитит обработчик, а <code class="inl">get_session</code> только закрывает сессию и откатывает её при исключении. Так один запрос меняет несколько сущностей атомарно, а граница транзакции не размазывается по слоям.</p>
+      </div>
+    </section>
+
+    <section class="section" id="rollback">
+      <div class="kicker">Откат</div>
+      <h2 class="h2"><span class="badge">↩️</span>Ошибка посреди работы</h2>
+      <p>Откат нужен не только для явных проверок «так или не так». Любое исключение в обработчике должно оставить базу в состоянии «до запроса». Это делает зависимость: исключение вылетает из <code class="inl">yield</code>, <code class="inl">get_session</code> ловит его, вызывает <code class="inl">session.rollback()</code> и пробрасывает дальше.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод эксперимента</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">=== 2. откат при исключении ===
+внутри транзакции, чужими глазами до коммита: 0
+исключение поймали: что-то сломалось выше по коду
+после отката: 0</code></pre>
+      </div>
+
+      <p>Строка не сохранилась, хотя <code class="inl">add</code> и <code class="inl">flush</code> уже прошли. Снаружи исключение можно поймать и превратить в понятный ответ, но база уже чистая — в этом и смысл.</p>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ После ошибки транзакция «сломана»</div>
+        <p>Поймать исключение и продолжить работу в той же транзакции нельзя: PostgreSQL помечает её как aborted, и следующая команда вернёт ошибку. Сначала <code class="inl">rollback</code>, потом новые запросы.</p>
+      </div>
+    </section>
+
+    <section class="section" id="duplicate">
+      <div class="kicker">Гонка</div>
+      <h2 class="h2"><span class="badge">🏁</span>Двое пишут одинаковый url</h2>
+      <p>В каноне у ссылки уникальный url. Проверка «а есть ли уже такая?» — это лишний запрос и ложное чувство защиты: между проверкой и вставкой помещается второй клиент. Единственная настоящая защита — ограничение в базе.</p>
+
+      <p>Поэтому «Полка» не спрашивает, а пробует вставить. Если url занят, приходит <code class="inl">IntegrityError</code>:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод эксперимента</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">=== 3. повторный url ===
+тип ошибки: IntegrityError | SQLSTATE: 23505
+constraint: links_url_key
+сообщение: duplicate key value violates unique constraint "links_url_key"
+сессия после ошибки: PendingRollbackError
+после rollback строк: 1</code></pre>
+      </div>
+
+      <p>Разберём три строки. <code class="inl">SQLSTATE 23505</code> — код нарушения уникальности в PostgreSQL. Имя ограничения <code class="inl">links_url_key</code> лежит не в самом <code class="inl">exc.orig</code>, а в его причине: драйвер заворачивает исключение asyncpg в своё. И последнее: сессия после ошибки не работает до <code class="inl">rollback</code>, любая попытка запроса даёт <code class="inl">PendingRollbackError</code>.</p>
+
+      <p>Глобальный обработчик превращает это в единый формат ошибки дня 23:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@app.exception_handler(IntegrityError)
+async def integrity_error(request: Request, exc: IntegrityError) -> JSONResponse:
+    orig = exc.orig
+    cause = getattr(orig, "__cause__", None)
+    constraint = getattr(cause, "constraint_name", None)
+    unique = getattr(orig, "pgcode", None) == "23505"
+    message = (
+        "Ссылка с таким url уже есть"
+        if unique and constraint == "links_url_key"
+        else "Нарушено ограничение целостности"
+    )
+    logging.getLogger("polka").warning(
+        "integrity error [%s, %s]: %s",
+        getattr(orig, "pgcode", None), constraint, orig,
+    )
+    return JSONResponse(
+        status_code=409,
+        content={
+            "error": {
+                "code": "conflict",
+                "message": message,
+                "request_id": getattr(request.state, "request_id", None),
+            }
+        },
+    )</code></pre>
+      </div>
+
+      <p>Проверим живым запросом. Второй <code class="inl">POST</code> с тем же url возвращает <code class="inl">409</code> с тем же конвертом ошибки:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">curl → 409</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">HTTP/1.1 409 Conflict
+x-request-id: 7107a279
+
+{"error":{"code":"conflict","message":"Ссылка с таким url уже есть","request_id":"7107a279"}}</code></pre>
+      </div>
+
+      <div class="error-card">
+        <div class="error-card__title">❌ Проверка вместо ограничения</div>
+        <div class="error-card__row"><b>Причина:</b> код сначала делает <code class="inl">select</code> «есть ли такая ссылка», потом вставляет. Два запроса подряд проходят проверку и оба падают при вставке — или, если уникальности нет вовсе, создают дубль.</div>
+        <div class="error-card__row"><b>Лечение:</b> полагаться на ограничение базы и ловить <code class="inl">IntegrityError</code>. Проверка может остаться для подсказки в UI, но решает не она.</div>
+      </div>
+    </section>
+
+    <section class="section" id="atomic">
+      <div class="kicker">Атомарность</div>
+      <h2 class="h2"><span class="badge">🧩</span>Ссылка и теги — одной транзакцией</h2>
+      <p>Создание ссылки — не одна вставка: сначала <code class="inl">links</code>, потом теги в <code class="inl">tags</code>, потом связи в <code class="inl">link_tags</code>. Если после ссылки упадут теги, в базе не должно остаться ссылки без тегов, которую потом никто не найдёт.</p>
+
+      <p>Проверим это на сломанном сценарии: в одной транзакции вставляем ссылку с тегами, а затем заведомо плохую строку. Ожидание — не сохранится ничего.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод эксперимента</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">=== 4. ссылка и теги — одной транзакцией ===
+ссылка получила id: 1
+падение во второй вставке: IntegrityError
+links: 0 tags: 0 link_tags: 0</code></pre>
+      </div>
+
+      <p>Ссылка успела получить <code class="inl">id</code> — <code class="inl">flush</code> прошёл. Но транзакция откатилась целиком: в <code class="inl">links</code> ноль, в <code class="inl">tags</code> ноль, в <code class="inl">link_tags</code> ноль. Это и есть атомарность на практике: база не оставляет «наполовину созданную» ссылку.</p>
+
+      <div class="tip">
+        <div class="callout__title">🔍 Порядок вставок не важен</div>
+        <p>SQLAlchemy сама решает, в каком порядке отправлять вставки и связи: теги вставляет пакетом, связи — после того как известны все <code class="inl">id</code>. Поэтому в коде ты присваиваешь <code class="inl">link.tags = [...]</code> и делаешь один <code class="inl">flush</code>.</p>
+      </div>
+    </section>
+
+    <section class="section" id="locks">
+      <div class="kicker">Блокировки</div>
+      <h2 class="h2"><span class="badge">🔒</span>Занять строку заранее</h2>
+      <p>Транзакция не запрещает двоим читать одну строку. Если нужно, чтобы второй читатель дождался первого, строку берут под блокировку: <code class="inl">with_for_update=True</code>. В SQL это <code class="inl">SELECT ... FOR UPDATE</code>.</p>
+
+      <p>Эксперимент с двумя сессиями: первая берёт строку и держит секунду, вторая пытается взять ту же строку. Реальный вывод:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод эксперимента</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">=== 5. with_for_update: вторая транзакция ждёт ===
+A взял строку и держит: Замок
+B дождался строки через 0.80 с: Замок</code></pre>
+      </div>
+
+      <p>Вторая транзакция не получила ошибку и не прочитала старое значение — она ждала, пока первая закоммитит. Такой приём нужен для «прочитать, изменить, записать» без потерянных обновлений: счётчики, остатки, статусы.</p>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Блокировка — это ожидание</div>
+        <p>Пока строка занята, другие запросы к ней стоят. Поэтому транзакцию с <code class="inl">FOR UPDATE</code> делают короткой: не ходят из неё в интернет, не показывают пользователю форму, не спят.</p>
+      </div>
+    </section>
+
+    <section class="section" id="limits">
+      <div class="kicker">Границы</div>
+      <h2 class="h2"><span class="badge">🧭</span>Чего транзакция не делает</h2>
+      <p>После дня 34 легко решить, что транзакция решает все проблемы конкурентности. Это не так: она отвечает за целостность изменений, а не за бизнес-правила.</p>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Ситуация</th><th>Транзакция поможет?</th><th>Что нужно вместо</th></tr></thead>
+          <tbody>
+            <tr><td>дубль url</td><td>да, через <code class="inl">unique</code></td><td>ограничение в базе</td></tr>
+            <tr><td>два раза нажали «создать»</td><td>нет</td><td>идемпотентность: ключ запроса или <code class="inl">unique</code> по смыслу</td></tr>
+            <tr><td>потерянное обновление счётчика</td><td>частично</td><td><code class="inl">FOR UPDATE</code> или атомарный <code class="inl">UPDATE</code></td></tr>
+            <tr><td>половина ссылки без тегов</td><td>да</td><td>одна транзакция на запрос</td></tr>
+            <tr><td>медленный ответ из-за длинной транзакции</td><td>нет, станет хуже</td><td>короче транзакция</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="error-card">
+        <div class="error-card__title">❌ commit после каждой вставки</div>
+        <div class="error-card__row"><b>Причина:</b> код коммитит сразу после <code class="inl">INSERT</code> ссылки, ещё до вставки тегов. Тогда ссылка и теги работают как две независимые операции, и сбой между ними оставляет половину данных.</div>
+        <div class="error-card__row"><b>Лечение:</b> один <code class="inl">commit</code> на всю операцию — в обработчике после последнего изменения; репозиторий делает только <code class="inl">flush</code>.</div>
+      </div>
+
+      <div class="error-card">
+        <div class="error-card__title">❌ Транзакция держится, пока пользователь думает</div>
+        <div class="error-card__row"><b>Причина:</b> транзакция открыта, а внутри ожидание ответа внешнего API или запрос к пользователю. Строки и соединения заняты, пул исчерпывается.</div>
+        <div class="error-card__row"><b>Лечение:</b> выносить медленные операции до или после короткой транзакции; держать открытой только работу с базой.</div>
+      </div>
+    </section>
+
+    <div class="quiz" data-answer="c">
+      <p class="quiz__q">Метод репозитория делает вставку ссылки и тегов, а затем в коде выше случается исключение. Что должно произойти?</p>
+      <div class="quiz__opts">
+        <button class="quiz__opt" type="button" data-opt="a" data-letter="A">Ссылка сохранится, теги нет — это нормально</button>
+        <button class="quiz__opt" type="button" data-opt="b" data-letter="B">Сохранится всё, потому что репозиторий сделал flush</button>
+        <button class="quiz__opt" type="button" data-opt="c" data-letter="C">Не сохранится ничего: транзакция откатится целиком</button>
+        <button class="quiz__opt" type="button" data-opt="d" data-letter="D">Зависит от драйвера базы</button>
+      </div>
+      <p class="quiz__why" hidden>flush только отправляет изменения в базу внутри транзакции. Пока не было commit, исключение из обработчика откатит всё, что успело уехать.</p>
+    </div>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 30 минут · транзакции</span>
+      </div>
+      <div class="task__body">
+        <p><b>Проверь транзакции в своей «Полке».</b> База уже подключена, но обработка конфликтов и атомарность могут быть недоделаны. Твоя цель — чтобы три сценария работали и были видны в логах.</p>
+        <ul class="criteria">
+          <li>Повторный <code class="inl">POST /links</code> с тем же url → <code class="inl">409</code> в едином формате, <code>request_id</code> внутри.</li>
+          <li>Коммит один на операцию — в обработчике после всех изменений; репозиторий делает только <code class="inl">flush</code>, <code class="inl">get_session</code> откатывает при исключении.</li>
+          <li>Создание ссылки с тегами атомарно: сломанная вставка не оставляет данных.</li>
+          <li>В <code class="inl">notes/transactions.md</code> — три реальных фрагмента: <code class="inl">flush</code> без видимости, откат после исключения, SQL одного запроса с <code class="inl">BEGIN…COMMIT</code>.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>Два POST подряд с одним url</td><td>201 и 409; в базе одна строка</td></tr>
+              <tr><td>Исключение после <code>add</code> и <code>flush</code></td><td>строк нет ни в links, ни в link_tags</td></tr>
+              <tr><td>POST с двумя тегами</td><td>в логе один BEGIN и один COMMIT, теги вставлены пакетом</td></tr>
+              <tr><td>GET по удалённому id</td><td>404, сессия не «сломана»</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать проверку</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Проверка конфликта</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-bash">curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8000/links \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://fastapi.tiangolo.com/","title":"Первый"}'
+curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8000/links \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://fastapi.tiangolo.com/","title":"Второй"}'</code></pre>
+          </div>
+          <p>Ожидание: <code class="inl">201</code> и <code class="inl">409</code>. Если вторым приходит <code class="inl">500</code> — обработчик <code class="inl">IntegrityError</code> не зарегистрирован или не тот код.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 4 минуты · термины</div>
+      <p>Назови по одному предложению: транзакция, <code class="inl">flush</code>, <code class="inl">commit</code>, <code class="inl">rollback</code>, <code class="inl">IntegrityError</code>, SQLSTATE 23505, <code class="inl">FOR UPDATE</code>, <code class="inl">PendingRollbackError</code>.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>Группа операций «всё или ничего»; отправка изменений в базу без фиксации; фиксация транзакции; отмена изменений; ошибка ограничения целостности; код нарушения уникальности; блокировка строки до конца транзакции; ошибка попытки работать в откаченной транзакции.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>Транзакция делает изменения видимыми целиком или не делает вовсе.</li>
+        <li><code class="inl">flush</code> — «отправить в базу», <code class="inl">commit</code> — «разрешить всем увидеть».</li>
+        <li>Граница транзакции — там, где <code class="inl">commit</code>: его делает обработчик; <code class="inl">get_session</code> коммит не делает.</li>
+        <li>Исключение откатывает транзакцию; после ошибки нужен <code class="inl">rollback</code>, иначе <code class="inl">PendingRollbackError</code>.</li>
+        <li>Дубль url ловит уникальное ограничение, а <code class="inl">IntegrityError</code> превращается в <code class="inl">409</code>.</li>
+        <li><code class="inl">FOR UPDATE</code> заставляет вторую транзакцию ждать — и делает транзакции дорогими.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 35</div>
+        <p>С транзакциями разобрались: база больше не удивляет половиной записи. Но пока вся эта механика живёт в одном месте — в репозитории и зависимости сессии.</p>
+        <p>Завтра разложим её по слоям и научим тесты проверять базу, не мешая друг другу. Тот же <code class="inl">LinkRepo</code>, та же «Полка», но с чистой головой.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 34 · «Конкурентность в БД»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+</body>
+</html>

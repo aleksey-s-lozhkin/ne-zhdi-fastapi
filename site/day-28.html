@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 28. Сессии и транзакции — Не жди</title>
+<meta name="description" content="Session и sessionmaker: unit of work, identity map, commit и rollback, flush и add, autoflush, expire_on_commit — с реальным SQL из echo=True.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<meta name="theme-color" content="#faf5ea">
+</head>
+<body data-page="day-28" data-part="4">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num">НЖ</span>
+      <span class="brand__title">Не жди<small>День 28 · сессии</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>28</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 28 · Часть IV. Данные</div>
+      <h1>Сессии и транзакции</h1>
+      <p class="dayhead__lead">Вчера SQLAlchemy научился превращать строки таблицы в объекты, и сессию мы использовали как чёрный ящик: <code class="inl">add</code>, <code class="inl">commit</code>, <code class="inl">select</code>. Сегодня заглянем внутрь: что сессия копит, когда отправляет SQL, почему объект после коммита «протухает» и откуда берётся фабрика сессий. Смотреть будем в лог <code class="inl">echo=True</code>.</p>
+      <div class="meta">
+        <span class="chip">⏱ 35–40 минут · урок</span>
+        <span class="chip">🧾 Session и sessionmaker</span>
+        <span class="chip">🧪 реальный SQL</span>
+        <span class="chip">🎯 задача: check_session</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Сессия — это корзина покупателя. Ты кладёшь товары, меняешь количество, убираешь лишнее. В базу при этом ничего не уходит: всё копится в корзине.</p>
+        <p>Только на кассе — <code class="inl">commit</code> — корзина превращается в чек и в реальные записи. Передумал — <code class="inl">rollback</code>, и корзина пуста.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Три вопроса из вчерашнего дня. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Что делает <code class="inl">create_engine</code> и когда реально открывается соединение? <details><summary>Показать ответ</summary><p>Engine — фабрика соединений и пул. Сеть открывается не при создании engine, а при первом запросе, когда из пула берут соединение.</p></details></li>
+        <li>Зачем наследовать модели от <code class="inl">Base</code> и писать <code class="inl">Mapped[int]</code>? <details><summary>Показать ответ</summary><p><code class="inl">Base</code> собирает метаданные таблиц, а <code class="inl">Mapped</code> с <code class="inl">mapped_column</code> описывают колонку: тип, первичный ключ, внешние ключи. Из этого SQLAlchemy строит SQL.</p></details></li>
+        <li>Как в SQLAlchemy 2.0 получить строки из <code class="inl">select()</code>? <details><summary>Показать ответ</summary><p><code class="inl">session.execute(select(...))</code> возвращает результат; <code class="inl">.scalars().all()</code> достаёт объекты-модели, а <code class="inl">.all()</code> — кортежи строк.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="session">
+      <div class="kicker">Инструмент</div>
+      <h2 class="h2"><span class="badge">🧾</span>Сессия — единица работы</h2>
+      <p>Сессия — это не «подключение к базе» и не «таблица». Это область работы с объектами: в ней живут загруженные записи, в ней копятся изменения, и она решает, когда отправить их в базу. Один такой отрезок называется <b>unit of work</b> — «единица работы».</p>
+
+      <div class="term">
+        <div class="term__word">Unit of work</div>
+        <p>Образец работы с данными: изменения копятся в памяти, а в базу уходят одной транзакцией в конце. Сессия SQLAlchemy — реализация этого образца: пока работа не закоммичена, мир видит старое состояние.</p>
+        <p class="term__example">Корзина покупателя: пока не оплатил, товары на полке, а не у тебя дома.</p>
+      </div>
+
+      <div class="term">
+        <div class="term__word">Session</div>
+        <p>Объект SQLAlchemy, который управляет транзакцией и набором загруженных объектов (identity map). Через неё выполняются запросы, добавляются и меняются записи, а <code class="inl">commit()</code> фиксирует всё разом.</p>
+        <p class="term__example">Рабочий стол с папками: пока папки на столе, их можно править. Подал папки в архив — только тогда изменения стали официальными.</p>
+      </div>
+
+      <p>В «Полке» движок появился вчера, а сегодня рядом с ним — фабрика сессий в <code class="inl">app/db.py</code>:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/db.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app.settings import get_settings
+
+engine = create_engine(get_settings().database_url, echo=True)
+SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+DefaultSession = sessionmaker(bind=engine)  # по умолчанию expire_on_commit=True</code></pre>
+      </div>
+
+      <p><code class="inl">sessionmaker</code> — конструктор сессий: одна фабрика на приложение, по сессии на единицу работы. Вчера мы собирали <code class="inl">Session(engine)</code> вручную; фабрика делает то же, но держит настройки в одном месте. <code class="inl">echo=True</code> включает логирование SQL — именно по этому логу мы сегодня и будем смотреть, что происходит. <code class="inl">DefaultSession</code> — та же фабрика, но без <code class="inl">expire_on_commit=False</code>: она понадобится ниже, чтобы показать поведение по умолчанию.</p>
+    </section>
+
+    <section class="section" id="add">
+      <div class="kicker">Добавление</div>
+      <h2 class="h2"><span class="badge">➕</span>add и flush: когда появляется SQL</h2>
+      <p><code class="inl">session.add(link)</code> не отправляет INSERT. Объект попадает в сессию, помечается «новый» — и ждёт. SQL появляется на <code class="inl">flush()</code> или на коммите.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">with SessionLocal() as session:
+    link = LinkRow(url="https://example.com/a", title="Первая ссылка")
+    session.add(link)
+    print("до commit id:", link.id)
+    session.commit()
+    print("после commit id:", link.id)</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Лог echo=True</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">до commit id: None
+BEGIN (implicit)
+INSERT INTO links (url, title, description, is_public)
+VALUES (%(url)s::VARCHAR, %(title)s::VARCHAR, %(description)s::VARCHAR, %(is_public)s)
+RETURNING links.id, links.created_at
+[generated in 0.00006s] {'url': 'https://example.com/a', 'title': 'Первая ссылка', 'description': None, 'is_public': False}
+COMMIT
+после commit id: 1</code></pre>
+      </div>
+
+      <p>Три важные вещи в этом логе. <code class="inl">BEGIN (implicit)</code> — транзакция началась сама, как только понадобилось соединение. <code class="inl">RETURNING</code> — база вернула <code class="inl">id</code> и <code class="inl">created_at</code>, которые посчитала сама, поэтому <code class="inl">link.id</code> до коммита был <code class="inl">None</code>. <code class="inl">COMMIT</code> — конец единицы работы, всё зафиксировано.</p>
+
+      <p><code class="inl">flush()</code> отправляет SQL, но не завершает транзакцию. Это нужно, когда результат вставки требуется внутри той же работы: получить <code class="inl">id</code>, использовать объект в следующем запросе.</p>
+
+      <p>Чтобы увидеть разницу между «своей» сессией и чужим соединением, добавим в <code class="inl">check_session.py</code> счётчик через второй engine. Он берёт соединение из своего пула — это честно другая сессия базы, а не та же транзакция:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">check_session.py · обвязка</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from sqlalchemy import create_engine, text
+
+from app.settings import get_settings
+
+count_engine = create_engine(get_settings().database_url)
+
+
+def count_rows() -> int:
+    with count_engine.connect() as conn:
+        return conn.execute(text("SELECT count(*) FROM links")).scalar_one()</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">with SessionLocal() as session:
+    link = LinkRow(url="https://example.com/b", title="Вторая ссылка")
+    session.add(link)
+    session.flush()
+    print("после flush: id:", link.id, "| в сессии видно:", session.get(LinkRow, link.id) is link)
+    print("другое соединение видит строк:", count_rows())
+    session.commit()
+    print("после commit, другое соединение видит строк:", count_rows())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">после flush: id: 2 | в сессии видно: True
+другое соединение видит строк: 1
+после commit, другое соединение видит строк: 2</code></pre>
+      </div>
+
+      <p>Flush отправил INSERT — и в этом же логе перед ним стоит <code class="inl">BEGIN</code>, а после INSERT нет <code class="inl">COMMIT</code>. Строка уже существует внутри транзакции, и своя сессия её видит. Другие соединения — нет, пока транзакция не зафиксирована.</p>
+    </section>
+
+    <section class="section" id="identity">
+      <div class="kicker">Память</div>
+      <h2 class="h2"><span class="badge">🪪</span>Identity map: один объект на строку</h2>
+      <p>Сессия помнит, какие объекты уже загружены. Попросишь один и тот же ряд дважды — получишь тот же объект Python, а не две копии.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">with SessionLocal() as session:
+    first = session.get(LinkRow, 1)
+    second = session.get(LinkRow, 1)
+    print("один и тот же объект:", first is second)</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод и лог</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">SELECT links.id, links.url, links.title, links.description, links.is_public, links.created_at
+FROM links WHERE links.id = %(pk_1)s::INTEGER
+один и тот же объект: True</code></pre>
+      </div>
+
+      <p>SELECT один, хотя <code class="inl">get</code> вызывали дважды. Второй раз сессия нашла объект в identity map и в базу не пошла.</p>
+
+      <div class="term">
+        <div class="term__word">Identity map</div>
+        <p>Словарь загруженных объектов внутри сессии: каждому первичному ключу соответствует ровно один объект Python. Благодаря этому правка объекта и правка его копии — не две разные правки, а одна.</p>
+        <p class="term__example">Гардероб с номерками: на один номерок выдают один и тот же плащ, а не второй такой же.</p>
+      </div>
+
+      <p>Отсюда и польза unit of work: меняешь объект где угодно в рамках сессии, а SQL <code class="inl">UPDATE</code> будет собран один раз при flush — по итоговому состоянию.</p>
+    </section>
+
+    <section class="section" id="expire">
+      <div class="kicker">Подводный камень</div>
+      <h2 class="h2"><span class="badge">💤</span>expire_on_commit: почему объект «протухает»</h2>
+      <p>По умолчанию после <code class="inl">commit()</code> все объекты в сессии помечаются устаревшими. При следующем обращении к атрибуту сессия делает SELECT и обновляет данные — на случай, если база что-то поменяла через триггеры или другие транзакции.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python"># фабрика по умолчанию: expire_on_commit=True
+with DefaultSession() as session:
+    link = session.get(LinkRow, 1)
+    session.commit()
+    print("title после commit:", link.title)
+
+# фабрика с expire_on_commit=False
+with SessionLocal() as session:
+    link = session.get(LinkRow, 1)
+    session.commit()
+    print("title после commit (expire_on_commit=False):", link.title)</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Лог: SELECT-ы</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text"># session.get + commit, затем link.title
+SELECT links.id, links.url, links.title, ... FROM links WHERE links.id = %(pk_1)s::INTEGER
+COMMIT
+SELECT links.id, links.url, links.title, ... FROM links WHERE links.id = %(pk_1)s::INTEGER
+title после commit: Первая ссылка
+
+# то же с expire_on_commit=False
+SELECT links.id, links.url, links.title, ... FROM links WHERE links.id = %(pk_1)s::INTEGER
+COMMIT
+title после commit (expire_on_commit=False): Первая ссылка</code></pre>
+      </div>
+
+      <p>Первый вариант сделал второй SELECT, чтобы освежить атрибуты. Второй — нет: объект остался в памяти как есть. Зачем тогда вообще протухание? Чтобы код не работал со старыми данными, считая их актуальными: после коммита база — источник правды.</p>
+
+      <p>В «Полке» стоит <code class="inl">expire_on_commit=False</code>, потому что сразу после коммита мы собираем ответ из тех же объектов и лишний SELECT на каждое поле нам не нужен. Для фоновых сверок и долгих сценариев остаётся значение по умолчанию.</p>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Объект вне сессии — уже не объект</div>
+        <p>Если после закрытия сессии обратиться к «протухшему» атрибуту, SQLAlchemy не сможет сделать SELECT и поднимет <code class="inl">DetachedInstanceError</code>. Поэтому ответ собирают, пока сессия открыта.</p>
+      </div>
+    </section>
+
+    <section class="section" id="autoflush">
+      <div class="kicker">Автоматика</div>
+      <h2 class="h2"><span class="badge">🌊</span>autoflush: SQL раньше, чем просили</h2>
+      <p>Есть ещё один автоматический шаг. Если в сессии есть несохранённые изменения, а ты выполняешь запрос, сессия сначала сделает flush — иначе запрос мог бы не увидеть собственных правок.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">with SessionLocal() as session:
+    session.add(LinkRow(url="https://example.com/d", title="Четвёртая ссылка"))
+    found = session.execute(select(LinkRow).where(LinkRow.url == "https://example.com/d")).scalar_one_or_none()
+    print("нашлось до commit:", found is not None)
+    session.rollback()</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Лог: INSERT стоит перед SELECT</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">BEGIN (implicit)
+INSERT INTO links (url, title, description, is_public) VALUES (...) RETURNING links.id, links.created_at
+SELECT links.id, links.url, links.title, ... FROM links WHERE links.url = %(url_1)s::VARCHAR
+нашлось до commit: True</code></pre>
+      </div>
+
+      <p>Мы не вызывали <code class="inl">flush()</code> — его вызвал autoflush перед SELECT. В конце стоит <code class="inl">rollback()</code>, и вставка отменена: без него «четвёртая ссылка» осталась бы в базе после выхода из <code class="inl">with</code>?</p>
+      <p>Нет — <code class="inl">with SessionLocal()</code> без коммита закрывает сессию с откатом. Незакоммиченное не сохраняется.</p>
+    </section>
+
+    <section class="section" id="transaction">
+      <div class="kicker">Транзакция</div>
+      <h2 class="h2"><span class="badge">🧮</span>commit, rollback и несколько изменений</h2>
+      <p>Один <code class="inl">commit</code> может закрыть сколько угодно изменений — это и есть смысл единицы работы. Две вставки подряд уходят в базу одной пачкой:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">with SessionLocal() as session:
+    session.add_all([
+        LinkRow(url="https://example.com/e", title="Пятая ссылка"),
+        LinkRow(url="https://example.com/f", title="Шестая ссылка"),
+    ])
+    session.commit()</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Лог</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">BEGIN (implicit)
+INSERT INTO links (url, title, description, is_public)
+SELECT p0::VARCHAR, p1::VARCHAR, p2::VARCHAR, p3::BOOLEAN FROM (VALUES
+  (%(url__0)s::VARCHAR, %(title__0)s::VARCHAR, %(description__0)s::VARCHAR, %(is_public__0)s, 0),
+  (%(url__1)s::VARCHAR, %(title__1)s::VARCHAR, %(description__1)s::VARCHAR, %(is_public__1)s, 1)
+) AS imp_sen(p0, p1, p2, p3, sen_counter) ORDER BY sen_counter RETURNING links.id, links.created_at
+COMMIT</code></pre>
+      </div>
+
+      <p>SQLAlchemy сама склеила две вставки в один запрос с несколькими <code class="inl">VALUES</code> — меньше поездок в базу. <code class="inl">INSERT</code> и <code class="inl">COMMIT</code> в одном логе, между ними ничего.</p>
+
+      <p>Изменение уже существующей записи даёт <code class="inl">UPDATE</code> с условием по первичному ключу. Меняем атрибут объекта — SQLAlchemy сама заметит разницу на коммите:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">with SessionLocal() as session:
+    row = session.get(LinkRow, 1)
+    row.title = "Первая ссылка (правка)"
+    session.commit()
+    print("новый title:", row.title)</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Лог</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">BEGIN (implicit)
+SELECT links.id, links.url, links.title, ... FROM links WHERE links.id = %(pk_1)s::INTEGER
+UPDATE links SET title=%(title)s::VARCHAR WHERE links.id = %(links_id)s::INTEGER
+COMMIT
+новый title: Первая ссылка (правка)</code></pre>
+      </div>
+
+      <p><code class="inl">rollback()</code> отменяет всё, что накопилось с последнего коммита: в логе будет <code class="inl">ROLLBACK</code>, а строки в базе не появятся. Проверить легко: вставь строку, сделай <code class="inl">flush</code>, посчитай строки до и после <code class="inl">rollback</code> — число не изменится.</p>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Руками</div>
+      <h2 class="h2"><span class="badge">🧪</span>Лаборатория: читаем лог сессии</h2>
+      <p>Кластер и база «Полки» подняты ещё в день 26, строка подключения лежит в <code class="inl">.env</code>. Прогони сценарий и смотри не на вывод, а на лог между строками — там весь смысл.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">psql -h 127.0.0.1 -p 5544 -U postgres -d polka -c "select count(*) from links;"
+
+python check_session.py</code></pre>
+      </div>
+
+      <p>Ожидаемая последовательность в логе для четырёх сценариев: <code class="inl">BEGIN → INSERT → COMMIT</code> (добавление), один <code class="inl">SELECT</code> на два <code class="inl">get</code> (identity map), второй <code class="inl">SELECT</code> после <code class="inl">commit</code> (expire_on_commit), <code class="inl">INSERT</code> перед <code class="inl">SELECT</code> без явного flush (autoflush).</p>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что путает в сессиях</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ Забыл commit</div>
+          <div class="error-card__row"><b>Причина:</b> изменения ушли в flush, но транзакция закрылась без коммита — при выходе из <code class="inl">with</code> сессия откатилась.</div>
+          <div class="error-card__row"><b>Лечение:</b> явный <code class="inl">session.commit()</code> в конце единицы работы; если работа read-only, коммит не нужен.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ DetachedInstanceError</div>
+          <div class="error-card__row"><b>Причина:</b> обратились к атрибуту объекта после закрытия сессии, а атрибут был помечен устаревшим после коммита.</div>
+          <div class="error-card__row"><b>Лечение:</b> собирать ответ до закрытия сессии или включить <code class="inl">expire_on_commit=False</code> там, где это безопасно.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Данные «не сохранились», хотя SQL был</div>
+          <div class="error-card__row"><b>Причина:</b> видели INSERT в логе от <code class="inl">flush</code> и решили, что всё готово; транзакция потом откатилась.</div>
+          <div class="error-card__row"><b>Лечение:</b> flush — это «отправить», commit — «зафиксировать». Сохраняет только commit.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Долгая сессия на всё приложение</div>
+          <div class="error-card__row"><b>Причина:</b> сессия живёт слишком долго, копит объекты, держит транзакцию и блокировки.</div>
+          <div class="error-card__row"><b>Лечение:</b> сессия = единица работы: короткий сценарий, commit, закрыть. В FastAPI — на каждый запрос.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 25 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Проверь сессию на своих данных.</b> Добавь в <code class="inl">app/db.py</code> фабрику сессий (вчера там был только engine) и временный скрипт <code class="inl">check_session.py</code>, который прогоняет четыре сценария из лаборатории и пишет наблюдения в <code class="inl">notes/session-notes.md</code>.</p>
+        <ul class="criteria">
+          <li>Engine из дня 27 остаётся, добавляется <code class="inl">sessionmaker</code> с <code class="inl">expire_on_commit=False</code>.</li>
+          <li>Сценарии: add+commit (id до и после), два <code class="inl">get</code> и identity map, commit с <code class="inl">expire_on_commit</code> и без, add+select без явного flush.</li>
+          <li>Проверка «другое соединение не видит незакоммиченное» — через отдельный <code class="inl">engine.connect()</code>.</li>
+          <li>В заметке — по одной строке вывода на сценарий и одна строка лога, которая объясняет поведение.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>add, потом commit</td><td><code>id</code> был <code>None</code>, стал числом</td></tr>
+              <tr><td>два <code>session.get</code></td><td>один SELECT, <code>first is second</code> — <code>True</code></td></tr>
+              <tr><td>commit при <code>expire_on_commit=True</code></td><td>доступ к полю даёт второй SELECT</td></tr>
+              <tr><td>add, затем select без flush</td><td>в логе INSERT стоит перед SELECT</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/db.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app.settings import get_settings
+
+engine = create_engine(get_settings().database_url, echo=True)
+SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">check_session.py — фрагмент</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">with SessionLocal() as session:
+    link = LinkRow(url="https://example.com/a", title="Первая ссылка")
+    session.add(link)
+    print("до commit id:", link.id)
+    session.commit()
+    print("после commit id:", link.id)
+
+with SessionLocal() as session:
+    first = session.get(LinkRow, 1)
+    second = session.get(LinkRow, 1)
+    print("один и тот же объект:", first is second)</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text">до commit id: None
+после commit id: 1
+один и тот же объект: True</code></pre>
+          </div>
+          <p>В логе сценария будет ровно то, что обсуждали: <code class="inl">BEGIN (implicit)</code>, <code class="inl">INSERT ... RETURNING</code>, <code class="inl">COMMIT</code> — и один <code class="inl">SELECT</code> на два <code class="inl">get</code>.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 3 минуты · порядок операций</div>
+      <p>Расставь по порядку: <code class="inl">add</code>, <code class="inl">flush</code>, <code class="inl">commit</code>, <code class="inl">rollback</code>, <code class="inl">get</code> — и скажи, что из этого отправляет SQL, а что нет.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p><code class="inl">add</code> — SQL нет; <code class="inl">flush</code> — SQL есть, транзакция открыта; <code class="inl">commit</code> — flush + фиксация; <code class="inl">rollback</code> — отмена накопленного; <code class="inl">get</code> — SELECT, если объекта нет в identity map.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li><code class="inl">Session</code> — единица работы: копит изменения и фиксирует их одним <code class="inl">commit</code>.</li>
+        <li><code class="inl">add</code> не шлёт SQL; SQL появляется на <code class="inl">flush</code> или на коммите.</li>
+        <li>Identity map: один объект на строку, повторный <code class="inl">get</code> не идёт в базу.</li>
+        <li><code class="inl">expire_on_commit=True</code> заставляет перечитать объект после коммита; <code class="inl">False</code> — оставляет как есть.</li>
+        <li>autoflush делает flush перед запросом, чтобы тот увидел твои правки.</li>
+        <li>Незакоммиченное не сохраняется: выход из сессии без <code class="inl">commit</code> — это откат.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 29</div>
+        <p>Синхронная сессия понятна: корзина, касса, откат. Но в FastAPI обработчики асинхронные, а синхронная сессия занимает поток на всё время похода в базу.</p>
+        <p>Завтра — асинхронный движок: <code class="inl">create_async_engine</code>, asyncpg, <code class="inl">AsyncSession</code> и пул соединений. Посмотрим, как это живёт под нагрузкой и где ошибаются чаще всего.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 28 · «Сессии и транзакции»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+</body>
+</html>

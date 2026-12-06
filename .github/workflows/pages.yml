@@ -1,0 +1,59 @@
+name: Сайт курса на GitHub Pages
+
+# Публикация не через artifact/deploy-pages, а через ветку gh-pages:
+# так публикация воспроизводима локально тем же скриптом tools/publish.sh
+# и не зависит от целостности артефактов Actions.
+#
+# Перед публикацией сайт проходит tools/check.cjs: битые ссылки, alt, h1,
+# заглушки, соответствие course.js. Красный job = сайт не опубликован,
+# на GitHub Pages остаётся последняя рабочая версия.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Проверить сайт (tools/check.cjs)
+        run: |
+          set -euo pipefail
+          if [ ! -d site ]; then
+            echo "Нет каталога site/ — публиковать нечего" >&2
+            exit 1
+          fi
+          node tools/check.cjs
+
+      - name: Опубликовать site/ в ветку gh-pages
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # отдельный worktree, чтобы не тащить в gh-pages main и служебные файлы
+          git worktree add --detach /tmp/site
+          cd /tmp/site
+          git checkout --orphan gh-pages
+          git rm -rf . >/dev/null 2>&1 || true
+
+          cp -R "$GITHUB_WORKSPACE/site/." .
+          touch .nojekyll
+
+          git add -A
+          git commit -q -m "deploy: ${GITHUB_SHA::7}"
+          git push --force origin gh-pages

@@ -1,0 +1,690 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 2. Рабочее место — Не жди</title>
+<meta name="description" content="Папка проекта «Полка», виртуальное окружение, .gitignore, первый коммит и ruff: собираем рабочее место, в котором код запускается одинаково, а история не теряется.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+</head>
+<body data-page="day-02" data-part="1">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 2 · venv, git, ruff</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>2</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 2 · Часть I. Веб и инструменты</div>
+      <h1>Рабочее место</h1>
+      <p class="dayhead__lead">Пока код лежит на рабочем столе, а библиотеки ставятся «как получится», любая ошибка превращается в перебор догадок. Сегодня — скучная, но решающая часть: папка проекта, своё окружение, git и линтер. После неё «Полка» запускается одинаково в любом терминале.</p>
+      <div class="meta">
+        <span class="chip">⏱ 35–40 минут · урок</span>
+        <span class="chip">🧰 venv, git, ruff</span>
+        <span class="chip">🧪 лаборатория проекта</span>
+        <span class="chip">🎯 первый коммит</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>У меня восемь щупалец, и каждое занято своим делом. Свалить инструменты в один узел — получить дедлок, только в голове. Рабочее место — это порядок: коду своя комната, образцам ответов своя, заметкам своя.</p>
+        <p>Соберём этот порядок в папке <code class="inl">polka</code>. Скучно до первого «почему у тебя работает, а у меня нет» — тогда окружение и <code class="inl">.gitignore</code> перестают быть формальностью.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Три вопроса из дня 1. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Сервер вернул <code class="inl">422</code>. Кто виноват и что чинить? <details><summary>Показать ответ</summary><p>Клиент: прислал данные, которые не прошли валидацию. Чинить нужно тело или параметры запроса — сервер жив и ответил по контракту.</p></details></li>
+        <li>Почему создание записи — <code class="inl">POST</code>, а не <code class="inl">GET</code>? <details><summary>Показать ответ</summary><p><code>GET</code> идемпотентен: повтор ничего не меняет. <code>POST</code> создаёт новое при каждом вызове, поэтому для создания он и нужен.</p></details></li>
+        <li>Где в ответе видно, что тело — JSON, а не HTML? <details><summary>Показать ответ</summary><p>В заголовке <code class="inl">Content-Type: application/json</code>. По нему клиент решает, каким парсером читать тело.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="project">
+      <div class="kicker">Проект</div>
+      <h2 class="h2"><span class="badge">📁</span>Одна папка, три комнаты</h2>
+      <p>Проект — папка, в которой лежит всё нужное для запуска кода и ничего лишнего. Её можно заархивировать или отдать другому человеку. Рабочий стол не годится: рядом живут загрузки и чужие файлы.</p>
+
+      <div class="term">
+        <div class="term__word">Проект</div>
+        <p>Папка с кодом, настройками и данными, которые нужны приложению. Внутри неё инструменты находят конфиги автоматически, а git видит границы истории.</p>
+        <p class="term__example">У «Полки» будет одна папка проекта — и на дне 1, и на дне 62, и в Docker.</p>
+      </div>
+
+      <p>Договоримся о структуре сразу, чтобы через двадцать дней не перекладывать файлы. Три подпапки и три файла в корне:</p>
+      <ul>
+        <li><code class="inl">app/</code> — код приложения;</li>
+        <li><code class="inl">samples/</code> — сохранённые ответы чужих API, эталоны для глаза;</li>
+        <li><code class="inl">notes/</code> — шпаргалки для себя;</li>
+        <li><code class="inl">README.md</code> — что это за проект;</li>
+        <li><code class="inl">pyproject.toml</code> — настройки инструментов;</li>
+        <li><code class="inl">.gitignore</code> — что git не должен трогать.</li>
+      </ul>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">cd ~/Documents
+mkdir polka
+cd polka
+mkdir app samples notes
+ls</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">app
+notes
+samples</code></pre>
+      </div>
+
+      <p>Курс и проект — разные папки: «Полка» живёт в <code class="inl">~/Documents/polka</code>. Граница пригодится, когда проект начнёт расти.</p>
+
+      <div class="tip">
+        <div class="callout__title">🔤 Имена без сюрпризов</div>
+        <p>Папки и файлы — латиницей, без пробелов: <code class="inl">samples</code>, а не <code class="inl">Примеры ответов</code>. Пробел в пути ломает половину команд и скриптов, а кириллица в именах иногда приезжает в git в нечитаемой кодировке.</p>
+      </div>
+
+      <p>Теперь три файла в корне: <code class="inl">README.md</code> — что это за папка, <code class="inl">pyproject.toml</code> — настройки инструментов, <code class="inl">.gitignore</code> — что в историю не попадает.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">README.md</span><span class="codecard__badge">markdown</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text"># Полка
+
+Сервис закладок на FastAPI. Учебный проект курса «Не жди».
+
+- `app/` — код приложения
+- `samples/` — примеры ответов чужих API
+- `notes/` — шпаргалки и заметки</code></pre>
+      </div>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Пустая папка — не файл</div>
+        <p>Git хранит файлы, а не папки. Пока в <code class="inl">samples/</code> и <code class="inl">notes/</code> пусто, он их не заметит. Это не ошибка: наполнишь — появятся. В конце дня <code class="inl">samples/</code> оживёт, а <code class="inl">notes/</code> — завтра.</p>
+      </div>
+    </section>
+
+    <section class="section" id="venv">
+      <div class="kicker">Окружение</div>
+      <h2 class="h2"><span class="badge">🧪</span>Песочница для библиотек</h2>
+      <p>У Python на машине один общий набор библиотек на все проекты. Поставил <code class="inl">requests</code> для одного — он появился у всех. Обновил ради второго — сломал первый. Через месяц не вспомнить, что ставил.</p>
+
+      <div class="term">
+        <div class="term__word">Виртуальное окружение (venv)</div>
+        <p>Отдельная папка со своим Python и своими библиотеками. Пока окружение активировано, <code class="inl">python</code> и <code class="inl">pip</code> смотрят только внутрь него, а не в систему.</p>
+        <p class="term__example">Это как личный ящик с инструментами: у соседа свой, и вы не мешаете друг другу.</p>
+      </div>
+
+      <div class="term">
+        <div class="term__word">Зависимость</div>
+        <p>Библиотека, без которой проект не запустится. У «Полки» они появятся постепенно: <code class="inl">ruff</code> сегодня, <code class="inl">requests</code> на дне 4, <code class="inl">fastapi</code> на дне 15.</p>
+        <p class="term__example">Зависимости фиксируются в конфиге проекта, чтобы на другой машине поставить те же версии.</p>
+      </div>
+
+      <p>Создаём окружение внутри проекта, в папке <code class="inl">.venv</code>. Точка в начале — чтобы папка не мозолила глаза в списке файлов. Затем активируем и проверяем, что запустился именно он.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">cd ~/Documents/polka
+python3 -m venv .venv
+source .venv/bin/activate
+python --version</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">Python 3.15.2</code></pre>
+      </div>
+
+      <p>После активации в приглашении появится <code class="inl">(.venv)</code> — индикатор, что ты внутри. <code class="inl">deactivate</code> возвращает в систему. Активация не печатает ничего: ошибок нет — значит получилось.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Почему не uv</div>
+        <p><code class="inl">uv</code> — быстрый современный менеджер окружений. В курсе остаёмся на <code class="inl">venv</code> и <code class="inl">pip</code>: они встроены в Python. Освоишь базу — перейдёшь на <code class="inl">uv</code> за десять минут.</p>
+      </div>
+
+      <p>Ставим первый инструмент — <code class="inl">ruff</code>. Запускаем через <code class="inl">python -m pip</code>: так используется pip из активного окружения, а не системный.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">python -m pip install ruff</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">Collecting ruff
+  Downloading ruff-0.17.6-py3-none-macosx_11_0_arm64.whl.metadata (20 kB)
+Downloading ruff-0.17.6-py3-none-macosx_11_0_arm64.whl (9.6 MB)
+Installing collected packages: ruff
+Successfully installed ruff-0.17.6</code></pre>
+      </div>
+
+      <p>Проверь содержимое: <code class="inl">python -m pip list</code> покажет внутри окружения только <code class="inl">pip</code> и <code class="inl">ruff</code>. Системные пакеты сюда не попадают.</p>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Новый терминал — снова активируй</div>
+        <p>Активация живёт только в текущей сессии. Открыл новую вкладку или перезапустил терминал — <code class="inl">ruff</code> снова не найдётся. Это не поломка, а нормальное поведение: каждый раз заходи в папку проекта и выполняй <code class="inl">source .venv/bin/activate</code>.</p>
+      </div>
+    </section>
+
+    <section class="section" id="ruff">
+      <div class="kicker">Порядок в коде</div>
+      <h2 class="h2"><span class="badge">🧹</span>ruff: линтер и форматтер</h2>
+      <p>Два инструмента в одной программе. Линтер ищет подозрительное: неиспользуемые импорты, обращение к несуществующей переменной, длинные строки. Форматтер приводит код к единому виду: отступы, кавычки, переносы.</p>
+
+      <div class="term">
+        <div class="term__word">Линтер</div>
+        <p>Программа, которая читает код без запуска и сообщает о проблемах. Не «придирки ради стиля»: неиспользуемый импорт — это лишняя зависимость, а неопределённое имя — будущая ошибка.</p>
+        <p class="term__example">Линтер — как вычитка перед публикацией: смысл не меняет, но убирает то, за что будет стыдно.</p>
+      </div>
+
+      <div class="term">
+        <div class="term__word">Форматтер</div>
+        <p>Программа, которая переписывает код по фиксированным правилам. Спорить о пробелах больше не нужно: за тебя решил инструмент, и весь проект выглядит одинаково.</p>
+        <p class="term__example">Форматтер — как типографская вёрстка: текст тот же, но читается ровнее.</p>
+      </div>
+
+      <p>Настройки живут в <code class="inl">pyproject.toml</code>. <code class="inl">line-length = 79</code> — максимальная длина строки (цифра из PEP 8; ruff по умолчанию берёт 88, но 79 влезает и в терминал, и в дифф). <code class="inl">select = ["E", "F"]</code> — группы правил: <code class="inl">E</code> — стилевые ошибки, <code class="inl">F</code> — pyflakes вроде неиспользуемых импортов.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">pyproject.toml</span><span class="codecard__badge">toml</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">[project]
+name = "polka"
+version = "0.1.0"
+description = "Полка — сервис закладок. Учебный проект курса «Не жди»"
+requires-python = ">=3.12"
+
+[tool.ruff]
+line-length = 79
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F"]</code></pre>
+      </div>
+
+      <p>Теперь напиши первый файл приложения — с двумя намеренными проблемами. Так ты увидишь, как линтер их ловит, а не поверишь на слово.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import json
+import os
+
+
+def make_link(url: str, title: str) -> dict:
+    return {"url": url, "title": title, "is_public": True}
+
+
+def describe(link: dict) -&gt; str:
+    return f"Ссылка {link['title']} ведёт на {link['url']} и открыта всем читателям"
+
+
+if __name__ == "__main__":
+    response = json.dumps(make_link("https://fastapi.tiangolo.com/", "FastAPI"))
+    print(response)</code></pre>
+      </div>
+
+      <p>Запускаем проверку. Ruff печатает файл, строку, колонку и совет — вывод читается как список задач.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">ruff check .</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод (фрагмент)</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">F401 [*] `os` imported but unused
+ --&gt; app/main.py:2:8
+help: Remove unused import: `os`
+
+E501 Line too long (84 &gt; 79)
+  --&gt; app/main.py:10:80
+
+E501 Line too long (80 &gt; 79)
+  --&gt; app/main.py:14:80
+
+Found 3 errors.
+[*] 1 fixable with `--fix`.</code></pre>
+      </div>
+
+      <p>Три ошибки — три лечения. <code class="inl">F401</code> чинится автоматически. Из двух <code class="inl">E501</code> одну разобьёт форматтер, вторую перепишем руками: длинную f-строку форматтер не рвёт.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">ruff check --fix .
+ruff format app</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод (фрагмент)</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">E501 Line too long (84 &gt; 79)
+ --&gt; app/main.py:9:80
+
+E501 Line too long (80 &gt; 79)
+ --&gt; app/main.py:13:80
+
+Found 3 errors (1 fixed, 2 remaining).
+1 file reformatted</code></pre>
+      </div>
+
+      <p>Импорт <code class="inl">os</code> исчез, вызов <code class="inl">json.dumps</code> разбит на строки. Осталась одна длинная f-строка. Переписываем её короче — и проверка проходит:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import json
+
+
+def make_link(url: str, title: str) -&gt; dict:
+    return {"url": url, "title": title, "is_public": True}
+
+
+def describe(link: dict) -&gt; str:
+    return f"Ссылка {link['title']} ведёт на {link['url']}"
+
+
+if __name__ == "__main__":
+    link = make_link("https://fastapi.tiangolo.com/", "FastAPI")
+    print(describe(link))
+    print(json.dumps(link, ensure_ascii=False))</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">ruff check .
+ruff format --check app
+python app/main.py</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">All checks passed!
+1 file already formatted
+Ссылка FastAPI ведёт на https://fastapi.tiangolo.com/
+{"url": "https://fastapi.tiangolo.com/", "title": "FastAPI", "is_public": true}</code></pre>
+      </div>
+
+    </section>
+
+    <section class="section" id="git">
+      <div class="kicker">История</div>
+      <h2 class="h2"><span class="badge">🗂️</span>git: история, которую нельзя потерять</h2>
+      <p>git — не GitHub и не облако, а программа на твоём компьютере: хранит снимки проекта и показывает, что изменилось. GitHub появится позже как место для копии, история живёт локально.</p>
+
+      <div class="term">
+        <div class="term__word">Репозиторий</div>
+        <p>Папка проекта вместе со скрытой папкой <code class="inl">.git</code>, где лежит вся история. Пока репозитория нет, <code class="inl">git</code> в этой папке отвечает ошибкой.</p>
+        <p class="term__example">Репозиторий — как архив с копиями документа на каждый день: любой можно достать.</p>
+      </div>
+
+      <div class="term">
+        <div class="term__word">Коммит</div>
+        <p>Снимок состояния проекта с сообщением: что изменилось и зачем. У коммита есть хеш — короткий идентификатор вроде <code class="inl">beb9c70</code>.</p>
+        <p class="term__example">Коммит — как сохранение в игре: точка, к которой можно вернуться.</p>
+      </div>
+
+      <div class="term">
+        <div class="term__word">.gitignore</div>
+        <p>Файл со списком того, что git не должен замечать. Сюда идут окружение, кеши, секреты — всё, что можно восстановить или нельзя показывать.</p>
+        <p class="term__example">Это не «удалить», а «не учитывать»: файлы на диске остаются, в историю не попадают.</p>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">.gitignore</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">.venv/
+__pycache__/
+*.pyc
+.env
+.DS_Store
+.ruff_cache/</code></pre>
+      </div>
+
+      <p>Здесь <code class="inl">.venv/</code> — окружение (сотни файлов, восстановимы командой), <code class="inl">__pycache__/</code> и <code class="inl">*.pyc</code> — кеш байткода, <code class="inl">.env</code> — будущие секреты, <code class="inl">.DS_Store</code> — привычка macOS.</p>
+
+      <div class="tip">
+        <div class="callout__title">🐍 Бонус Python 3.13+</div>
+        <p>Python 3.13+ сам кладёт внутрь <code class="inl">.venv</code> файл <code class="inl">.gitignore</code> со звёздочкой, так что окружение не попадёт в git даже без правила. Правило пишем всё равно: оно объясняет намерение и не зависит от версии.</p>
+      </div>
+
+      <p>Инициализируем репозиторий и сразу называем основную ветку <code class="inl">main</code> — это современная привычка, а не требование.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">git init -b main
+git status --short</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">?? .gitignore
+?? README.md
+?? app/
+?? pyproject.toml</code></pre>
+      </div>
+
+      <p>Два знака вопроса — «файл новый, git его не отслеживает». <code class="inl">.venv</code> в списке нет: его отсекает <code class="inl">.gitignore</code>. Первая проверка пройдена.</p>
+
+      <p>Добавляем файлы в индекс и делаем первый коммит. Индекс — промежуточная зона: там видно, что именно попадёт в снимок.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">git add .
+git status --short
+git commit -m "Первый коммит: структура проекта"</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">A  .gitignore
+A  README.md
+A  app/main.py
+A  pyproject.toml
+[main (root-commit) beb9c70] Первый коммит: структура проекта
+ 4 files changed, 36 insertions(+)
+ create mode 100644 .gitignore
+ create mode 100644 README.md
+ create mode 100644 app/main.py
+ create mode 100644 pyproject.toml</code></pre>
+      </div>
+
+      <p>Буква <code class="inl">A</code> — «added»: файл попадёт в коммит новым. Хеш <code class="inl">beb9c70</code> и число строк у тебя будут другими: содержимое-то твоё. После коммита <code class="inl">git status --short</code> молчит — копия чистая.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">git log --oneline
+git ls-files</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">beb9c70 Первый коммит: структура проекта
+.gitignore
+README.md
+app/main.py
+pyproject.toml</code></pre>
+      </div>
+
+      <div class="note">
+        <div class="callout__title">💡 Проверка на честность</div>
+        <p><code class="inl">git ls-files</code> показывает то, что git реально отслеживает. Видишь <code class="inl">.venv</code> в этом списке — значит <code class="inl">.gitignore</code> не сработал. Видишь только свои файлы — рабочее место настроено.</p>
+      </div>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Warning про CRLF — не паника</div>
+        <p>git может предупредить про <code class="inl">CRLF</code> в <code class="inl">samples/*.txt</code>: заголовки HTTP приходят с переводами строк Windows-типа, а репозиторий их нормализует. Файлы в порядке.</p>
+      </div>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Руками</div>
+      <h2 class="h2"><span class="badge">🧪</span>Лаборатория: три проверки готовности</h2>
+      <p>Место собрано, когда сходятся три вещи: проект запускается, git видит только нужное, ruff ловит ошибку.</p>
+
+      <p><b>Проверка 1. Проект на месте.</b> Смотрим, что получилось в папке, и запускаем файл.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">cd ~/Documents/polka
+source .venv/bin/activate
+ls -a
+python app/main.py</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">.
+..
+.git
+.gitignore
+.ruff_cache
+.venv
+README.md
+app
+notes
+pyproject.toml
+samples
+Ссылка FastAPI ведёт на https://fastapi.tiangolo.com/
+{"url": "https://fastapi.tiangolo.com/", "title": "FastAPI", "is_public": true}</code></pre>
+      </div>
+
+      <p><b>Проверка 2. git видит только нужное.</b> Сравни список файлов на диске со списком в репозитории: окружение, кеши и прочее должно остаться за бортом.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">git status --short
+git ls-files
+git check-ignore .venv</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">.gitignore
+README.md
+app/main.py
+pyproject.toml
+samples/README.md
+samples/created.txt
+samples/not-found.txt
+samples/ok.txt
+samples/unauthorized.txt
+.venv</code></pre>
+      </div>
+
+      <p>Строка <code class="inl">.venv</code> — ответ <code class="inl">git check-ignore</code>: файл игнорируется, так и надо. Пустой <code class="inl">git status --short</code> значит, что всё зафиксировано.</p>
+
+      <p><b>Проверка 3. ruff ловит ошибку.</b> Добавь в <code class="inl">app/main.py</code> строку <code class="inl">import os</code> — она не используется, значит линтер обязан её заметить.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">ruff check .
+ruff format --check app</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод (фрагмент)</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">F401 [*] `os` imported but unused
+ --&gt; app/main.py:2:8
+  |
+1 | import json
+2 | import os
+  |        ^^
+help: Remove unused import: `os`
+  |
+1 | import json
+  - import os
+2 |
+  |
+
+Found 1 error.
+[*] 1 fixable with `--fix`.
+1 file already formatted</code></pre>
+      </div>
+
+      <p>Линтер сработал, форматтер остался доволен. Убери лишний импорт — и вернётся <code class="inl">All checks passed!</code>. Если ruff молчит, проверь, что запускаешь его внутри активированного окружения.</p>
+
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Пять ошибок первого дня</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ zsh: no such file or directory: .venv/bin/activate</div>
+          <div class="error-card__row"><b>Причина:</b> команда выполняется не из корня проекта или окружение ещё не создано.</div>
+          <div class="error-card__row"><b>Лечение:</b> <code class="inl">cd ~/Documents/polka</code>, проверь <code class="inl">ls -a</code>: папка <code class="inl">.venv</code> должна быть в списке. Нет — создай: <code class="inl">python3 -m venv .venv</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ zsh: command not found: ruff</div>
+          <div class="error-card__row"><b>Причина:</b> окружение не активировано в этой сессии терминала. Новый терминал ничего не помнит.</div>
+          <div class="error-card__row"><b>Лечение:</b> <code class="inl">source .venv/bin/activate</code>, затем <code class="inl">ruff --version</code>. Если и там ошибка — <code class="inl">python -m pip install ruff</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ zsh: command not found: python</div>
+          <div class="error-card__row"><b>Причина:</b> на macOS команда называется <code class="inl">python3</code>; <code class="inl">python</code> не создаётся специально.</div>
+          <div class="error-card__row"><b>Лечение:</b> снаружи окружения используй <code class="inl">python3</code>, внутри <code class="inl">.venv</code> доступны оба имени.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ fatal: not a git repository</div>
+          <div class="error-card__row"><b>Причина:</b> ты не в папке проекта или репозиторий не инициализирован.</div>
+          <div class="error-card__row"><b>Лечение:</b> <code class="inl">pwd</code> покажет, где ты. Нужен <code class="inl">~/Documents/polka</code>: зайди туда и выполни <code class="inl">git init -b main</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Your name and email address were configured automatically</div>
+          <div class="error-card__row"><b>Причина:</b> git не знает, кто автор коммитов, и подставил имя из системы. Коммит пройдёт, но с машинным адресом.</div>
+          <div class="error-card__row"><b>Лечение:</b> <code class="inl">git config --global user.name "Имя"</code> и <code class="inl">git config --global user.email "you@example.com"</code>. Это делается один раз на машине.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 15 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Перенеси образцы и зафиксируй скелет.</b> На дне 1 ты собирал ответы чужих API в <code class="inl">samples/</code>. Теперь эта папка должна лежать в <code class="inl">~/Documents/polka</code>, и её должен видеть git. Если файлы в другом месте — перенеси.</p>
+        <p>Затем доведи <code class="inl">app/main.py</code> до рабочего состояния и сделай отдельный коммит: в истории должен быть виден шаг — вот структура, вот образцы ответов.</p>
+        <ul class="criteria">
+          <li>В <code class="inl">polka/samples/</code> лежат четыре файла из дня 1 и <code class="inl">README.md</code> с таблицей: файл, метод, URL, код, <code class="inl">Content-Type</code>, что в теле.</li>
+          <li><code class="inl">python app/main.py</code> печатает JSON ссылки без ошибок.</li>
+          <li><code class="inl">ruff check .</code> — <code class="inl">All checks passed!</code>, <code class="inl">ruff format --check app</code> — <code class="inl">1 file already formatted</code>.</li>
+          <li><code class="inl">git log --oneline</code> показывает два коммита, <code class="inl">git status --short</code> пуст.</li>
+          <li>В <code class="inl">git ls-files</code> нет ничего из <code class="inl">.venv</code> и <code class="inl">__pycache__</code>.</li>
+        </ul>
+        <p>Что должно сойтись на выходе:</p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Команда</th><th>Ожидаемый результат</th><th>Если не так</th></tr></thead>
+            <tbody>
+              <tr><td><code>python app/main.py</code></td><td>две строки: описание и JSON</td><td>проверь, что окружение активировано</td></tr>
+              <tr><td><code>ruff check .</code></td><td><code>All checks passed!</code></td><td>прочитай код ошибки и адрес файла</td></tr>
+              <tr><td><code>git log --oneline</code></td><td>две строки коммитов</td><td>второй коммит не сделан</td></tr>
+              <tr><td><code>git status --short</code></td><td>пусто</td><td>есть незакоммиченные файлы</td></tr>
+              <tr><td><code>git check-ignore .venv</code></td><td><code>.venv</code></td><td>правило не в корне или файл не сохранён</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-bash">cd ~/Documents/polka
+source .venv/bin/activate
+
+# если образцы лежали вне проекта
+mv ~/Documents/samples/* samples/
+
+ls samples
+curl -si https://httpbin.org/json &gt; samples/ok.txt
+curl -si https://httpbin.org/status/201 &gt; samples/created.txt
+curl -si https://api.github.com/nope &gt; samples/not-found.txt
+curl -si https://api.github.com/user &gt; samples/unauthorized.txt
+
+python app/main.py
+ruff check .
+ruff format --check app
+
+git add .
+git status --short
+git commit -m "День 2: примеры ответов в samples"
+git log --oneline</code></pre>
+          </div>
+          <p>Реальный вывод последних команд:</p>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text">A  samples/README.md
+A  samples/created.txt
+A  samples/not-found.txt
+A  samples/ok.txt
+A  samples/unauthorized.txt
+[main 8ed8862] День 2: примеры ответов в samples
+ 5 files changed, 105 insertions(+)
+ create mode 100644 samples/README.md
+ create mode 100644 samples/created.txt
+ create mode 100644 samples/not-found.txt
+ create mode 100644 samples/ok.txt
+ create mode 100644 samples/unauthorized.txt
+8ed8862 День 2: примеры ответов в samples
+beb9c70 Первый коммит: структура проекта</code></pre>
+          </div>
+          <p>Если файлы уже лежали внутри проекта, второй коммит будет меньше. Главное — что <code class="inl">git status --short</code> в конце молчит.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 3 минуты · команды на память</div>
+      <p>Назови команду по описанию: создать окружение; активировать его; выйти; посмотреть изменения; показать историю одной строкой; проверить, что <code class="inl">.venv</code> игнорируется; запустить линтер; отформатировать <code class="inl">app</code>.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p><code class="inl">python3 -m venv .venv</code>; <code class="inl">source .venv/bin/activate</code>; <code class="inl">deactivate</code>; <code class="inl">git status --short</code>; <code class="inl">git log --oneline</code>; <code class="inl">git check-ignore .venv</code>; <code class="inl">ruff check .</code>; <code class="inl">ruff format app</code>.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>Проект — одна папка: код, образцы ответов, заметки и конфиги. Не рабочий стол.</li>
+        <li><code class="inl">.venv</code> создаётся внутри проекта и активируется в каждом новом терминале.</li>
+        <li>Зависимости ставятся через <code class="inl">python -m pip</code> внутри окружения, а не в системный Python.</li>
+        <li><code class="inl">.gitignore</code> отсекает окружение, кеши, секреты; <code class="inl">git ls-files</code> показывает, что реально в истории.</li>
+        <li>Коммит — снимок с сообщением. Хеши у всех разные, содержимое — твоё.</li>
+        <li>ruff в одном инструменте: линтер находит проблемы, форматтер приводит код к общему виду.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 3</div>
+        <p>Место готово: проект, окружение, история. Завтра займёмся HTTP руками — <code class="inl">curl</code>, методы, заголовки, POST с JSON и редиректы. Шпаргалку положишь в <code class="inl">notes/curl.md</code>, и пустая папка наконец оживёт.</p>
+        <p>И да: ты пока не написал ни одной строки сервера. Так и задумано. Сначала место, потом заказы, потом кухня.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 2 · «Рабочее место»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+</body>
+</html>

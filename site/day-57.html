@@ -1,0 +1,768 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 57. Конфиг и наблюдаемость — Не жди</title>
+<meta name="description" content="Секреты из env и падение на старте с понятной ошибкой, миграции отдельным шагом деплоя, проверенный бэкап pg_dump и pg_restore, структурные логи с request_id, /metrics с реальными счётчиками и p50/p95 после нагрузки, золотые сигналы и алерты.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+</head>
+<body data-page="day-57" data-part="7">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">📈</span>
+      <span class="brand__title">Не жди<small>День 57 · конфиг и наблюдаемость</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>57</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 57 · Часть VII. Качество и прод</div>
+      <h1>Конфиг и наблюдаемость</h1>
+      <p class="dayhead__lead">Приложение собрано, тесты зелёные, Docker и Caddy позади. Остался вопрос, который задают в три часа ночи: «а что сейчас с продом?». Сегодня собираем конфиг из окружения так, чтобы приложение падало на старте от одной забытой переменной; выносим миграции в шаг деплоя; делаем бэкап, проверенный восстановлением; пишем структурные логи с <code class="inl">request_id</code> и считаем метрики — <code class="inl">p50</code>/<code class="inl">p95</code>, ошибки <code class="inl">4xx</code>/<code class="inl">5xx</code> — после нагрузки.</p>
+      <div class="meta">
+        <span class="chip">⏱ 35–40 минут · урок</span>
+        <span class="chip">⚙️ pydantic-settings</span>
+        <span class="chip">📊 p50 / p95</span>
+        <span class="chip">🎯 задача: наблюдаемость «Полки»</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Диспетчерская вышка. Перед вылетом никто не говорит «у меня в кабинете запускалось». Смотрят на приборы: давление топлива, высота, температура. Если датчик врёт — рейс не выпускают.</p>
+        <p>Приборы приложения — конфиг, бэкап, логи и метрики. Они нужны не для отчёта, а чтобы в четыре утра по цифрам понимать, что случилось.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 4 минуты</div>
+      <p class="small">Три вопроса из дня 56. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Зачем запускать <code class="inl">uvicorn --workers 2</code>, если один воркер и так справлялся? <details><summary>Показать ответ</summary><p>Два процесса делят нагрузку: пока один занят запросом, второй принимает следующий. Плюс падение одного не убивает всё приложение.</p></details></li>
+        <li>Что происходит с активными запросами по SIGTERM? <details><summary>Показать ответ</summary><p>Graceful shutdown: воркер перестаёт принимать новое, доигрывает текущие запросы, закрывает соединения с базой и выходит сам. Поэтому <code class="inl">docker stop</code> не обрывает клиентов посреди ответа.</p></details></li>
+        <li>Почему за Caddy нужен <code class="inl">--proxy-headers</code>? <details><summary>Показать ответ</summary><p>Иначе приложение видит IP прокси, а не клиента. <code class="inl">X-Forwarded-For</code> и <code class="inl">X-Forwarded-Proto</code> сообщают адрес и схему, <code class="inl">--forwarded-allow-ips</code> ограничивает, кому верить.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="config">
+      <div class="kicker">Разбор</div>
+      <h2 class="h2"><span class="badge">⚙️</span>Конфиг, который падает на старте</h2>
+      <p>Настройки живут в переменных окружения, а не в коде: <code class="inl">DATABASE_URL</code>, <code class="inl">SECRET_KEY</code>, уровень логов, размер пула. Один и тот же образ едет на dev и на прод, отличается только окружение. Ошибка новичка — разбросать <code class="inl">os.getenv</code> по десяти файлам: через месяц никто не скажет, какие переменные обязательны.</p>
+      <p>В «Полке» весь конфиг собран в одном классе. Обязательные поля объявлены <b>без значений по умолчанию</b>: у <code class="inl">DATABASE_URL</code> и <code class="inl">SECRET_KEY</code> дефолта нет вообще.</p>
+
+      <div class="term">
+        <div class="term__word">BaseSettings (pydantic-settings)</div>
+        <p>Наследник модели Pydantic, который сам читает значения из переменных окружения и <code class="inl">.env</code>, приводит их к объявленным типам и проверяет ограничения. Невалидный конфиг — это <code class="inl">ValidationError</code> ещё до того, как приложение начало слушать порт.</p>
+        <p class="term__example">Предполётный чек-лист: пока галочки не зелёные, двигатель не запускается.</p>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/settings.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    app_name: str = "polka"
+    version: str = "1.0.0"
+    debug: bool = False
+    links_seed: int = 3
+    cors_origins: list[str] = ["http://localhost:5173", "https://polka.example"]
+
+    database_url: str                                   # без дефолта
+    redis_url: str = "redis://127.0.0.1:6390/0"
+
+    secret_key: SecretStr = Field(min_length=32)        # без дефолта
+    access_token_ttl: int = Field(default=1800, ge=60, le=86400)
+    refresh_token_ttl: int = Field(default=1209600, ge=3600)
+    cookie_secure: bool = False
+
+    cache_enabled: bool = True
+    cache_ttl_seconds: int = Field(default=30, ge=1, le=600)
+
+    rate_limit_per_minute: int = Field(default=600, ge=1)
+    max_upload_bytes: int = Field(default=5_000_000, ge=1024)
+    media_dir: str = "media"
+
+    app_env: Literal["dev", "prod"] = "dev"
+    log_level: str = "INFO"
+    db_pool_size: int = Field(default=5, ge=1, le=20)
+
+
+@lru_cache
+def get_settings() -&gt; Settings:
+    return Settings()</code></pre>
+      </div>
+
+      <p>В <code class="inl">app/main.py</code> конфиг читается на уровне модуля, при импорте: <code class="inl">settings = get_settings()</code>. Значит, падение происходит до старта сервера — приложение не займёт порт и не начнёт отвечать пятисотками на каждый запрос. Вот что видит дежурный, забывший переменные:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">$ python -c "from app.settings import get_settings; get_settings()"</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">Traceback (most recent call last):
+  File "&lt;string&gt;", line 1, in &lt;module&gt;
+  File "/private/tmp/fixpage-polka57/app/settings.py", line 39, in get_settings
+    return Settings()
+           ^^^^^^^^^^
+  File "/private/tmp/fixconfig-venv/lib/python3.12/site-packages/pydantic_settings/main.py", line 292, in __init__
+    super().__init__(**__pydantic_self__.__class__._settings_build_values(sources, init_kwargs))
+  File "/private/tmp/fixconfig-venv/lib/python3.12/site-packages/pydantic/main.py", line 280, in __init__
+    validated_self = self.__pydantic_validator__.validate_python(data, self_instance=self)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+pydantic_core._pydantic_core.ValidationError: 2 validation errors for Settings
+database_url
+  Field required [type=missing, input_value={}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.14/v/missing
+secret_key
+  Field required [type=missing, input_value={}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.14/v/missing</code></pre>
+      </div>
+
+      <p>Ошибка перечисляет все проблемы сразу — здесь их две, <code class="inl">database_url</code> и <code class="inl">secret_key</code>, — поэтому конфиг исправляется за один заход. Второй рубеж — ограничения полей. Секрет из пяти символов не пропустят:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">$ SECRET_KEY=short python -c "from app.settings import get_settings; get_settings()"</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">Traceback (most recent call last):
+  File "&lt;string&gt;", line 1, in &lt;module&gt;
+  File "/private/tmp/fixpage-polka57/app/settings.py", line 39, in get_settings
+    return Settings()
+           ^^^^^^^^^^
+  File "/private/tmp/fixconfig-venv/lib/python3.12/site-packages/pydantic_settings/main.py", line 292, in __init__
+    super().__init__(**__pydantic_self__.__class__._settings_build_values(sources, init_kwargs))
+  File "/private/tmp/fixconfig-venv/lib/python3.12/site-packages/pydantic/main.py", line 280, in __init__
+    validated_self = self.__pydantic_validator__.validate_python(data, self_instance=self)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+pydantic_core._pydantic_core.ValidationError: 1 validation error for Settings
+secret_key
+  Value should have at least 32 items after validation, not 5 [type=too_short, input_value='short', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.14/v/too_short</code></pre>
+      </div>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Ошибка валидации печатает значение</div>
+        <p>В сообщении видно <code class="inl">input_value='short'</code>. Для секрета это подсказка: не гоняй такие traceback в общий чат и не отправляй в внешний сборщик логов. <code class="inl">SecretStr</code> прячет значение в <code class="inl">repr</code> готового объекта, но не спасает от текста ошибки до валидации.</p>
+      </div>
+
+      <p>Готовый объект настроек уже не выдаёт секрет. Проверяем вживую:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">$ python -c "from app.settings import get_settings; print(get_settings())"</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">app_name='polka' version='1.0.0' debug=False links_seed=3 cors_origins=['http://localhost:5173', 'https://polka.example'] database_url='postgresql+asyncpg://postgres@127.0.0.1:5544/polka' redis_url='redis://127.0.0.1:6390/0' secret_key=SecretStr('**********') access_token_ttl=900 refresh_token_ttl=604800 cookie_secure=False cache_enabled=True cache_ttl_seconds=30 rate_limit_per_minute=600 max_upload_bytes=5000000 media_dir='media' app_env='dev' log_level='INFO' db_pool_size=5</code></pre>
+      </div>
+
+      <p>Полный <code class="inl">.env</code>, с которым прошла эта проверка, — без префикса в именах:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">.env</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">APP_NAME=polka
+VERSION=1.0.0
+DEBUG=false
+LINKS_SEED=3
+CORS_ORIGINS=["http://localhost:5173","https://polka.example"]
+DATABASE_URL=postgresql+asyncpg://postgres@127.0.0.1:5544/polka
+REDIS_URL=redis://127.0.0.1:6390/0
+SECRET_KEY=local-dev-secret-key-not-for-prod-0001
+ACCESS_TOKEN_TTL=900
+REFRESH_TOKEN_TTL=604800
+COOKIE_SECURE=false
+CACHE_ENABLED=true
+CACHE_TTL_SECONDS=30
+RATE_LIMIT_PER_MINUTE=600
+MAX_UPLOAD_BYTES=5000000
+MEDIA_DIR=media
+APP_ENV=dev
+LOG_LEVEL=INFO
+DB_POOL_SIZE=5</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">.env.example</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">APP_NAME=polka
+VERSION=1.0.0
+DEBUG=false
+LINKS_SEED=3
+CORS_ORIGINS=["http://localhost:5173","https://polka.example"]
+DATABASE_URL=postgresql+asyncpg://postgres@127.0.0.1:5544/polka
+REDIS_URL=redis://127.0.0.1:6390/0
+SECRET_KEY=change-me-32-chars-minimum-000000000
+ACCESS_TOKEN_TTL=900
+REFRESH_TOKEN_TTL=604800
+COOKIE_SECURE=false
+CACHE_ENABLED=true
+CACHE_TTL_SECONDS=30
+RATE_LIMIT_PER_MINUTE=600
+MAX_UPLOAD_BYTES=5000000
+MEDIA_DIR=media
+APP_ENV=dev
+LOG_LEVEL=INFO
+DB_POOL_SIZE=5</code></pre>
+      </div>
+
+      <p>Список <code class="inl">cors_origins</code> задаётся JSON-массивом в двойных кавычках: <code class="inl">CORS_ORIGINS=["http://localhost:5173","https://polka.example"]</code>. Строку через запятую без кавычек <code class="inl">pydantic-settings</code> не разберёт — для составного типа он ждёт JSON.</p>
+
+      <p>Секреты не попадают ни в git, ни в образ. В репозитории лежит только <code class="inl">.env.example</code> с примерами, а <code class="inl">.env</code> закрыт <code class="inl">.gitignore</code>. Проверяется одной командой:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">$ git check-ignore -v .env</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">.gitignore:1:.env	.env</code></pre>
+      </div>
+
+      <p>В Dockerfile <code class="inl">.env</code> попадает в <code class="inl">.dockerignore</code>, а значения на сервере приходят из окружения: compose <code class="inl">env_file</code> или секреты платформы. Внутри слоя образа секрет не спрячешь: слой распаковывается, <code class="inl">docker history</code> тоже кое-что расскажет.</p>
+      <p>Валидируй и числа: <code class="inl">db_pool_size: int = Field(default=5, ge=1, le=20)</code> ловит опечатку <code class="inl">500</code> на старте. <code class="inl">Literal</code> для <code class="inl">app_env</code> не даёт написать <code class="inl">APP_ENV=production</code>, когда весь код сравнивает с <code class="inl">prod</code>.</p>
+    </section>
+
+    <section class="section" id="migrations">
+      <div class="kicker">Разбор</div>
+      <h2 class="h2"><span class="badge">🗄️</span>Миграции — отдельный шаг деплоя</h2>
+      <p>Соблазн понятный: зачем отдельная команда, если приложение само накатит схему на старте? Проверим, что получится, если выкатить код и забыть миграцию. Приложение стартует, а первый же запрос падает:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">$ curl -s -o /dev/null -w '%{http_code}' localhost:8057/links</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">500
+
+{"ts": "2026-12-06T00:40:01+0300", "level": "ERROR", "logger": "polka.request", "msg": "request", "request_id": "becb4c61", "method": "GET", "path": "/links", "status": 500, "duration_ms": 16.21}
+
+sqlalchemy.dialects.postgresql.asyncpg.AsyncAdapt_asyncpg_dbapi.ProgrammingError: relation "links" does not exist</code></pre>
+      </div>
+
+      <p>Контейнер «живой», healthcheck зелёный, а API не работает. Поэтому миграция — не часть старта приложения, а <b>шаг перед стартом</b>: отдельная команда, результат и лог в деплое.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">$ alembic upgrade head</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -&gt; ceb97d74d495, initial schema
+INFO  [alembic.runtime.migration] Running upgrade ceb97d74d495 -&gt; 3194cde6b722, meta fields
+INFO  [alembic.runtime.migration] Running upgrade 3194cde6b722 -&gt; 717e69f716ae, link idempotency
+INFO  [alembic.runtime.migration] Running upgrade 717e69f716ae -&gt; e93c24ac6b3a, users
+INFO  [alembic.runtime.migration] Running upgrade e93c24ac6b3a -&gt; d080fbddce60, refresh tokens</code></pre>
+      </div>
+
+      <p>Пять строк <code class="inl">Running upgrade</code> — это не одна ревизия, а вся цепочка «Полки», которую собирали с дня 33. У каждой миграции свой id, а имя файла начинается с номера: <code class="inl">alembic/versions/0001_initial.py</code> … <code class="inl">0005_refresh_tokens.py</code>. В шапке файла стоит <code class="inl">revision</code>, а <code class="inl">down_revision</code> ссылается на предыдущую — по этой цепочке Alembic и выстраивает порядок. Первая (<code class="inl">ceb97d74d495</code>) создаёт <code class="inl">links</code>, <code class="inl">tags</code> и <code class="inl">link_tags</code>; дальше <code class="inl">3194cde6b722</code> добавляет meta-поля, <code class="inl">717e69f716ae</code> — идемпотентность, <code class="inl">e93c24ac6b3a</code> — <code class="inl">users</code>, <code class="inl">d080fbddce60</code> — <code class="inl">refresh_tokens</code>. После прогона <code class="inl">alembic current</code> показывает <code class="inl">d080fbddce60 (head)</code> — тот же id, что и в дне 51. У тебя id будут свои: Alembic генерирует их при <code class="inl">alembic revision</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">$ psql -h 127.0.0.1 -p 5544 -U postgres -d polka</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">              List of relations
+ Schema |       Name       | Type  |  Owner
+--------+------------------+-------+----------
+ public | alembic_version  | table | postgres
+ public | link_idempotency | table | postgres
+ public | link_tags        | table | postgres
+ public | links            | table | postgres
+ public | refresh_tokens   | table | postgres
+ public | tags             | table | postgres
+ public | users            | table | postgres
+(7 rows)</code></pre>
+      </div>
+
+      <p>Порядок деплоя становится явным: <b>бэкап → миграции → запуск нового кода → healthcheck</b>. Остановиться можно до того, как пользователи увидят поломку. В compose миграцию запускают one-off командой <code class="inl">docker compose run --rm app alembic upgrade head</code>: контейнер приложения поднимается, накатывает схему и удаляется. Это не сервис <code class="inl">migrate</code> в <code class="inl">up</code> — иначе миграция выполнялась бы при каждом запуске стека, ровно та ошибка, от которой мы уходим.</p>
+
+      <div class="term">
+        <div class="term__word">Миграция как артефакт деплоя</div>
+        <p>Версия схемы БД меняется отдельным действием с известным результатом, а не как побочный эффект запуска приложения. Приложение умеет работать с одной версией схемы; привести базу к ней — задача деплоя.</p>
+        <p class="term__example">Ремонт рельсов не начинают, когда поезд тронулся.</p>
+      </div>
+
+      <p>Почему не в <code class="inl">lifespan</code> — четыре причины, и все уже случались в реальных проектах.</p>
+      <div class="table-wrap">
+        <table class="cases">
+          <thead><tr><th>Проблема</th><th>Что будет</th></tr></thead>
+          <tbody>
+            <tr><td>Несколько воркеров</td><td>Каждый процесс выполняет миграцию сам: два <code>ALTER TABLE</code> одновременно, гонки, падения при старте.</td></tr>
+            <tr><td>База недоступна на секунду</td><td>Приложение падает при старте, оркестратор перезапускает, получается цикл рестартов вместо ожидания.</td></tr>
+            <tr><td>Долгая миграция</td><td>Старт висит, healthcheck не проходит, трафик не идёт, а откат кода уже не помогает.</td></tr>
+            <tr><td>Права</td><td>Рантайм получает право менять схему — лишние полномочия у процесса, который принимает запросы.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Откат становится честным: несовместимость кода и схемы видна на шаге миграции, а не на первом запросе. Не прошла миграция — новый код не выкатывается.</p>
+    </section>
+
+    <section class="section" id="backup">
+      <div class="kicker">Разбор</div>
+      <h2 class="h2"><span class="badge">💾</span>Бэкап, проверенный восстановлением</h2>
+      <p>Бэкап, который никогда не восстанавливали, — это надежда. Поэтому делаем полный цикл: дамп в файл, восстановление в <b>чистую</b> базу и сверка количества строк. Сначала дамп:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">$ time pg_dump -h 127.0.0.1 -p 5544 -U postgres -Fc -f polka-2026-12-06.dump polka</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">real	0m0.062s
+
+$ ls -l polka-2026-12-06.dump
+-rw-r--r--@ 1 asl  wheel  16533 Dec  6 03:54 polka-2026-12-06.dump</code></pre>
+      </div>
+
+      <p>Флаг <code class="inl">-Fc</code> — custom-формат: сжатый, восстанавливается через <code class="inl">pg_restore</code> выборочно, и сразу видно, что файл не пустой. <code class="inl">pg_dump</code> снимает согласованный снимок на момент старта: «половину транзакции» он не поймает.</p>
+      <p>Теперь главное — не восстанавливать поверх рабочей базы. Заводим отдельную, пустую:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">restore в чистую базу</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">createdb -h 127.0.0.1 -p 5544 -U postgres polka_restore
+pg_restore -h 127.0.0.1 -p 5544 -U postgres -d polka_restore polka-2026-12-06.dump
+
+# сверяем числа: рабочая база и восстановленная
+psql -h 127.0.0.1 -p 5544 -U postgres -d polka -tAc \
+  "select 'users='||count(*) from users
+   union all select 'links='||count(*) from links
+   union all select 'alembic_version='||count(*) from alembic_version;"
+# users=3
+# links=8
+# alembic_version=1
+psql -h 127.0.0.1 -p 5544 -U postgres -d polka_restore -tAc \
+  "select 'users='||count(*) from users
+   union all select 'links='||count(*) from links
+   union all select 'alembic_version='||count(*) from alembic_version;"
+# users=3
+# links=8
+# alembic_version=1
+
+# версия схемы в восстановленной базе та же
+psql -h 127.0.0.1 -p 5544 -U postgres -d polka_restore -tAc \
+  "select version_num from alembic_version;"
+# d080fbddce60
+
+pg_restore --list polka-2026-12-06.dump | grep -c 'TABLE DATA'
+# 7</code></pre>
+      </div>
+
+      <p>Дамп несёт все семь таблиц схемы — те же, что в <code class="inl">\dt</code> выше. Строки есть только в трёх: <code class="inl">users=3</code>, <code class="inl">links=8</code> и <code class="inl">alembic_version=1</code> с ревизией <code class="inl">d080fbddce60</code>; <code class="inl">tags</code>, <code class="inl">link_tags</code>, <code class="inl">link_idempotency</code> и <code class="inl">refresh_tokens</code> пусты, потому что сид их не заполнял. Отсюда и <code class="inl">TABLE DATA = 7</code>, а не 3: <code class="inl">pg_restore --list</code> перечисляет секцию данных у каждой таблицы дампа, даже пустой. Проверка <code class="inl">count(*)</code> минимальная, но обязательная: ловит пустой дамп, дамп не той базы и прерванное восстановление. Для важных таблиц добавь контрольную сумму или выборочную строку, иначе «8 ссылок» может означать «8 строк мусора».</p>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Дамп без схемы и ролей</div>
+        <p><code class="inl">pg_dump</code> не переносит глобальные объекты: роли, права, табличные пространства. На новом сервере <code class="inl">pg_restore</code> упадёт на <code class="inl">role "app" does not exist</code>. Отдельно держи <code class="inl">pg_dumpall --globals-only</code> и создавай роли до восстановления.</p>
+      </div>
+
+      <p>Что делать по расписанию. Ежедневный дамп — это ещё не стратегия; нужны хранение и проверка.</p>
+      <div class="table-wrap">
+        <table class="cases">
+          <thead><tr><th>Вопрос</th><th>Разумный ответ</th></tr></thead>
+          <tbody>
+            <tr><td>Как часто</td><td>Ежедневно ночью (<code>cron</code> в 03:00) + перед каждой миграцией.</td></tr>
+            <tr><td>Сколько хранить</td><td>7 ежедневных, 4 недельных, 3 месячных; ротация автоматическая, старые удаляются по возрасту.</td></tr>
+            <tr><td>Где хранить</td><td>Не на том же диске: внешнее хранилище (S3-совместимое) в другом регионе, шифрование и отдельный ключ.</td></tr>
+            <tr><td>Как проверять</td><td>Раз в месяц — восстановление в чистую базу и сверка <code>count(*)</code>. Без этой проверки дампы гниют молча.</td></tr>
+            <tr><td>Алерт</td><td>«Свежесть последнего бэкапа больше 26 часов» — самый частый способ узнать о сломанном cron.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Дальше — WAL и восстановление на произвольный момент (PITR). Принцип тот же: бэкап ценен ровно настолько, насколько проверено его восстановление.</p>
+    </section>
+
+    <section class="section" id="logs">
+      <div class="kicker">Разбор</div>
+      <h2 class="h2"><span class="badge">📝</span>Логи: одна строка — один факт</h2>
+      <p>Когда один запрос из тысячи отвечает медленно, в обычном <code class="inl">print</code> искать нечего. Нужны <b>структурные логи</b>: каждая строка — JSON-объект с полями, который фильтруется и агрегируется без регулярных выражений.</p>
+
+      <div class="term">
+        <div class="term__word">Структурный лог</div>
+        <p>Строка лога, где данные не склеены в текст, а разложены по полям: <code class="inl">request_id</code>, <code class="inl">method</code>, <code class="inl">path</code>, <code class="inl">status</code>, <code class="inl">duration_ms</code>. Сборщик логов (Loki, ELK, CloudWatch) индексирует поля и умеет считать по ним.</p>
+        <p class="term__example">Морской бортжурнал: время, пеленг, курс и кто вахтенный.</p>
+      </div>
+
+      <p>Ключ ко всему — <code class="inl">request_id</code>. Middleware читает его из <code class="inl">X-Request-ID</code> или генерирует, кладёт в <code class="inl">ContextVar</code>, форматтер добавляет во все строки. Тот же id возвращается в заголовке ответа: его называют клиент и поддержка, и ты находишь ровно этот запрос.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/logging.py · middleware и форматтер</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">def new_request_id(request: Request) -&gt; str:
+    return request.headers.get("X-Request-ID") or uuid.uuid4().hex[:8]
+
+
+class JsonFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -&gt; str:
+        payload = {
+            "ts": self.formatTime(record, "%Y-%m-%dT%H:%M:%S%z"),
+            "level": record.levelname,
+            "logger": record.name,
+            "msg": record.getMessage(),
+            "request_id": request_id_ctx.get(),
+        }
+        payload.update(getattr(record, "fields", {}))
+        if record.exc_info:
+            payload["exc"] = self.formatException(record.exc_info)
+        return json.dumps(payload, ensure_ascii=False)
+
+
+class RequestContextMiddleware:
+    """Кладёт request_id в контекст и в лог, отдаёт его в заголовке ответа."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        request_id = new_request_id(Request(scope, receive))
+        token = request_id_ctx.set(request_id)
+        started = time.perf_counter()
+        status = 500
+
+        async def send_wrapper(message):
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = message["status"]
+                message.setdefault("headers", [])
+                message["headers"].append((b"x-request-id", request_id.encode()))
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_wrapper)
+        finally:
+            log_request(scope["method"], scope["path"], status,
+                        (time.perf_counter() - started) * 1000)
+            request_id_ctx.reset(token)</code></pre>
+      </div>
+
+      <p>Вот последние три request-строки: сломанный запрос, запрос с клиентским id и запрос без заголовка, которому сервер выдал свой. Ниже в файле ещё сообщения остановки сервера, поэтому хвост берём с фильтром по логгеру <code class="inl">polka.request</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">$ grep '"logger": "polka.request"' app.log | tail -3</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-json">{"ts": "2026-12-05T23:59:23+0300", "level": "ERROR", "logger": "polka.request", "msg": "request", "request_id": "6aa097fc", "method": "GET", "path": "/boom", "status": 500, "duration_ms": 0.95}
+{"ts": "2026-12-05T23:59:27+0300", "level": "INFO", "logger": "polka.request", "msg": "request", "request_id": "demo-42", "method": "GET", "path": "/links", "status": 200, "duration_ms": 5.24}
+{"ts": "2026-12-05T23:59:27+0300", "level": "WARNING", "logger": "polka.request", "msg": "request", "request_id": "3d1736c6", "method": "GET", "path": "/links/9999", "status": 404, "duration_ms": 2.64}</code></pre>
+      </div>
+
+      <p>Уровни по смыслу запроса: <code class="inl">2xx</code> — INFO, <code class="inl">4xx</code> — WARNING (ошибся клиент, не авария), <code class="inl">5xx</code> — ERROR. Тогда <code class="inl">grep '"level": "ERROR"'</code> сразу показывает, что сломалось у нас.</p>
+      <p>Связка: ошибка возвращает <code class="inl">request_id</code> клиенту, а в логе есть строка с этим id.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">$ curl -s -D - localhost:8057/boom</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">HTTP/1.1 500 Internal Server Error
+x-request-id: 6aa097fc
+
+{"error":{"code":"internal","message":"Внутренняя ошибка","request_id":"6aa097fc"}}</code></pre>
+      </div>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Что не должно попадать в лог</div>
+        <p>Пароли и их хеши, access и refresh-токены, заголовок <code class="inl">Authorization</code>, содержимое cookie, тела запросов с персональными данными. Отдельная ловушка — query string: токен в ссылке попадёт в <code class="inl">path</code> целиком. Пиши только шаблон маршрута (<code class="inl">/links/{link_id}</code>), а тело ошибки в лог не дублируй.</p>
+      </div>
+      <p>Две мелочи. Переопредели access-лог uvicorn, иначе на запрос будет две строки. И не собирай строку склейкой: email с переносом строки добавит лишнюю запись — <code class="inl">json.dumps</code> экранирует, конкатенация нет.</p>
+    </section>
+
+    <section class="section" id="metrics">
+      <div class="kicker">Разбор</div>
+      <h2 class="h2"><span class="badge">📈</span>/metrics: счётчики и латентность</h2>
+      <p>Логи отвечают, что случилось с конкретным запросом. Метрики — как дела у сервиса сейчас. Для начала хватит реестра в памяти: счётчик по (метод, маршрут, статус) и ограниченная выборка длительностей для перцентилей, без тяжёлых зависимостей.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/metrics.py · реестр</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">class Metrics:
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._count = defaultdict(int)        # (method, route, status) -&gt; n
+        self._samples = defaultdict(deque)    # route -&gt; последние замеры, мс
+        self._all = deque(maxlen=MAX_SAMPLES)
+        self._in_flight = 0
+
+    @staticmethod
+    def _p(values, q: float) -&gt; float:
+        if not values:
+            return 0.0
+        ordered = sorted(values)
+        pos = max(0, math.ceil(q * len(ordered)) - 1)
+        return round(ordered[pos], 2)
+
+    def record(self, method: str, route: str, status: int, ms: float) -&gt; None:
+        with self._lock:
+            self._in_flight -= 1
+            self._count[(method, route, status)] += 1
+            self._samples[route].append(ms)
+            self._all.append(ms)
+
+
+class MetricsMiddleware:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        ...
+        status = 500
+
+        async def send_wrapper(message):
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = message["status"]
+            await send(message)
+
+        metrics.enter()
+        started = time.perf_counter()
+        try:
+            await self.app(scope, receive, send_wrapper)
+        finally:
+            ms = (time.perf_counter() - started) * 1000
+            route = getattr(scope.get("route"), "path", None) or "unmatched"
+            metrics.record(scope["method"], route, status, ms)</code></pre>
+      </div>
+
+      <p>Ключевая деталь — <code class="inl">scope["route"].path</code>. Это <b>шаблон</b> маршрута (<code class="inl">/links/{link_id}</code>), а не конкретный URL. Иначе каждый id стал бы отдельной меткой, и память кончилась бы за сутки.</p>
+
+      <div class="term">
+        <div class="term__word">p95</div>
+        <p>Перцентиль: 95% запросов оказались быстрее этого значения, 5% — медленнее. Среднее прячет хвост, а именно хвост чувствуют пользователи: «в среднем 40 мс» при p95 в полсекунды означает, что каждый двадцатый заходит и ждёт.</p>
+        <p class="term__example">Средняя температура по больнице нормальная, а в палате холодно.</p>
+      </div>
+
+      <p>Запускаем 200 запросов в 10 параллельных соединений: 150 к <code class="inl">/links</code>, 20 к <code class="inl">/slow?ms=50</code>, 17 к <code class="inl">/health</code>, 10 за несуществующей ссылкой и 3 к сломанному обработчику.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">$ python load.py</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">requests=200 elapsed=0.41s rps=483
+client-side codes: {200: 187, 404: 10, 500: 3}</code></pre>
+      </div>
+
+      <p>А это ответ <code class="inl">/metrics</code> сразу после нагрузки — настоящие цифры (JSON сжат для страницы, поля и значения из вывода):</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">$ curl -s localhost:8057/metrics</span><span class="codecard__badge">json</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-json">{
+  "uptime_s": 2.2,
+  "in_flight": 1,
+  "requests_total": 200,
+  "error_rate": 0.065,
+  "by_status": {"200": 187, "404": 10, "500": 3},
+  "latency_ms": {"p50": 0.96, "p95": 50.08, "max": 50.76},
+  "routes": {
+    "/links":          {"requests": 150, "p50_ms": 0.88, "p95_ms": 15.09, "max_ms": 24.26},
+    "/slow":           {"requests": 20,  "p50_ms": 50.08, "p95_ms": 50.72, "max_ms": 50.76},
+    "/health":         {"requests": 17,  "p50_ms": 0.62, "p95_ms": 1.34,  "max_ms": 1.34},
+    "/links/{link_id}":{"requests": 10,  "p50_ms": 0.95, "p95_ms": 1.99,  "max_ms": 1.99},
+    "/boom":           {"requests": 3,   "p50_ms": 0.42, "p95_ms": 8.5,   "max_ms": 8.5}
+  },
+  "counts": {
+    "GET /boom": {"500": 3},
+    "GET /health": {"200": 17},
+    "GET /links": {"200": 150},
+    "GET /links/{link_id}": {"404": 10},
+    "GET /slow": {"200": 20}
+  }
+}</code></pre>
+      </div>
+
+      <p>Читаем цифры, как дежурный. <code class="inl">requests_total = 200</code> совпал с клиентом. <code class="inl">error_rate = 0.065</code> — 6,5% ошибок: для учебного прогона нормально, для прода — повод разбираться. Общий p95 в 50 мс объясняется маршрутом <code class="inl">/slow</code>: его p95 — 50,72 мс, а у <code class="inl">/links</code> — 15 мс. По среднему по сервису легко решить, что медленный весь API; маршрутные метрики показывают виновника.</p>
+      <p><code class="inl">in_flight: 1</code> — сам запрос к <code class="inl">/metrics</code>: счётчик увеличился до снимка. Не баг, а метрика насыщения: сколько запросов сейчас в работе. Три ошибки <code class="inl">500</code> видны в <code class="inl">by_status</code>, в счётчике <code class="inl">/boom</code> и в логе с тем же <code class="inl">request_id</code> — три инструмента сходятся.</p>
+
+      <div class="tip">
+        <div class="callout__title">⏱ Сколько запросов нужно для цифр</div>
+        <p>Двести запросов хватает, чтобы увидеть форму распределения, но не для точного p99: девяносто девятый перцентиль по 200 замерам — это всего два самых медленных запроса. На проде перцентили считают на окне в минуты и по тысячам запросов.</p>
+      </div>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Реестр в памяти — на один процесс</div>
+        <p>С <code class="inl">--workers 2</code> каждый воркер считает своё: суммарный <code class="inl">requests_total</code> будет вдвое меньше реального, если снимать метрики с одного процесса. Либо собирай <code class="inl">/metrics</code> со всех воркеров и суммируй, либо переходи на <code class="inl">prometheus_client</code> с мультипроцессным режимом. И держи <code class="inl">/metrics</code> вне публичного API: он не для клиентов.</p>
+      </div>
+    </section>
+
+    <section class="section" id="prod">
+      <div class="kicker">Разбор</div>
+      <h2 class="h2"><span class="badge">🩺</span>Что смотреть в проде и на что ставить алерты</h2>
+      <p>Всего четыре семейства сигналов — золотые сигналы. Латентность (p50, p95, p99), трафик (запросов в секунду), ошибки (доля 5xx, отдельно 4xx) и насыщение (запросов в работе, соединения с базой, отставание event loop, диск). Пять минут в день на эти графики заменяют час чтения логов вслепую.</p>
+
+      <figure class="art">
+        <img src="assets/maps/prod-topology.svg" alt="Прод-топология: клиент через Caddy с TLS попадает на два воркера uvicorn, которые ходят в общие Postgres и Redis; справа карточка наблюдаемости с request_id, /metrics и graceful shutdown" width="1000" height="720" loading="lazy">
+        <figcaption>Наблюдаемость прикрепляется к обычной топологии: request_id склеивает логи, /metrics собирает цифры, а graceful shutdown нужен, чтобы при выкатке не рвать запросы.</figcaption>
+      </figure>
+
+      <p>Алерт — не «показать график», а «разбудить человека»: редкий и действенный, с понятным следующим шагом.</p>
+      <div class="table-wrap">
+        <table class="cases">
+          <thead><tr><th>Сигнал</th><th>Когда алертить</th></tr></thead>
+          <tbody>
+            <tr><td>Доля 5xx</td><td>Больше 2% запросов за 5 минут подряд — сервис ломается прямо сейчас.</td></tr>
+            <tr><td>p95 латентности</td><td>Дольше 500 мс для API за 10 минут — деградация, даже если ошибок нет.</td></tr>
+            <tr><td>Healthcheck</td><td>Две неудачи подряд — контейнер не готов, а балансировщик, возможно, этого ещё не видит.</td></tr>
+            <tr><td>Насыщение</td><td><code>in_flight</code> близко к пределу, пул соединений занят на 80%+, event loop отстаёт.</td></tr>
+            <tr><td>Бэкап</td><td>Свежему дампу больше 26 часов — cron сломался, и об этом надо узнать до аварии.</td></tr>
+            <tr><td>Диск</td><td>Занято больше 85% — база и логи перестанут писаться очень быстро.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Чего не делать: не ставить алерт на каждый одиночный <code class="inl">500</code> (их всегда несколько), на загрузку CPU без привязки к латентности и на «любой всплеск 4xx» — 4xx означает ошибку клиента. Иначе дежурный привыкнет игнорировать уведомления, и настоящая авария утонет в шуме.</p>
+      <p>Полезная рамка — SLO: «95% запросов быстрее 300 мс и доля успешных не ниже 99,5% за месяц». Пока бюджет ошибок не сожжён, релизы выкатываются; когда сожжён — приоритет переключается на надёжность.</p>
+      <p>Порядок действий при инциденте: healthcheck и свежие метрики, затем всплеск 5xx на графике, затем <code class="inl">request_id</code> упавшего запроса из логов. В код — только после этого.</p>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 35 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Доведи «Полку» до наблюдаемой:</b> конфиг без дефолтов и с валидацией, миграции отдельной командой, бэкап с проверкой восстановления, логи с <code class="inl">request_id</code> и <code class="inl">/metrics</code> со счётчиками и перцентилями.</p>
+        <ul class="criteria">
+          <li><code class="inl">Settings(BaseSettings)</code>: обязательные <code class="inl">database_url</code> и <code class="inl">secret_key</code> без дефолтов, проверка длины секрета, числовые ограничения, чтение <code>.env</code>.</li>
+          <li>Без переменных окружения приложение падает на импорте с <code class="inl">ValidationError</code> и не занимает порт.</li>
+          <li><code class="inl">.env</code> закрыт <code>.gitignore</code> и <code>.dockerignore</code>; в репозитории только <code class="inl">.env.example</code>.</li>
+          <li>Миграции — отдельная команда <code class="inl">alembic upgrade head</code> перед стартом; в <code class="inl">lifespan</code> их нет.</li>
+          <li>Скрипт бэкапа делает <code class="inl">pg_dump -Fc</code>, восстанавливает в чистую базу и сверяет <code>count(*)</code>, возвращая ненулевой код при расхождении.</li>
+          <li>Middleware ставит <code class="inl">request_id</code>, пишет JSON-строку на каждый запрос, возвращает <code>X-Request-ID</code>; в логах нет токенов и паролей.</li>
+          <li><code class="inl">/metrics</code> отдаёт счётчики по маршрутам и статусам, <code>p50</code>/<code>p95</code> и <code>error_rate</code> после прогона не меньше 100 запросов.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>запуск без <code>DATABASE_URL</code></td><td>падение на старте, в тексте ошибки имя переменной</td></tr>
+              <tr><td><code>SECRET_KEY</code> короче 32 символов</td><td><code>ValidationError</code> про <code>too_short</code></td></tr>
+              <tr><td>старт без миграции, запрос <code>/links</code></td><td><code>500</code>, в логе <code>relation "links" does not exist</code></td></tr>
+              <tr><td><code>git check-ignore -v .env</code></td><td>ссылка на строку из <code>.gitignore</code></td></tr>
+              <tr><td>дамп → restore в чистую базу</td><td>совпадающие <code>count(*)</code>, ненулевой размер файла</td></tr>
+              <tr><td>запрос с <code>X-Request-ID</code></td><td>тот же id в логе и в заголовке ответа</td></tr>
+              <tr><td>после 100+ запросов <code>GET /metrics</code></td><td><code>requests_total</code> равен числу запросов, есть <code>p50</code>/<code>p95</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">scripts/backup.sh</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-bash">#!/usr/bin/env bash
+set -euo pipefail
+
+DB="${DATABASE_NAME:-polka}"
+STAMP="$(date +%Y-%m-%d)"
+DUMP="/backups/${DB}-${STAMP}.dump"
+RESTORE_DB="${DB}_restore_check"
+
+pg_dump -h "${PGHOST}" -p "${PGPORT}" -U "${PGUSER}" -Fc -f "${DUMP}" "${DB}"
+[ -s "${DUMP}" ] || { echo "дамп пустой"; exit 1; }
+
+dropdb --if-exists -h "${PGHOST}" -p "${PGPORT}" -U "${PGUSER}" "${RESTORE_DB}"
+createdb -h "${PGHOST}" -p "${PGPORT}" -U "${PGUSER}" "${RESTORE_DB}"
+pg_restore -h "${PGHOST}" -p "${PGPORT}" -U "${PGUSER}" -d "${RESTORE_DB}" "${DUMP}"
+
+for table in users links; do
+  a=$(psql -h "${PGHOST}" -p "${PGPORT}" -U "${PGUSER}" -d "${DB}" -tAc "select count(*) from ${table};")
+  b=$(psql -h "${PGHOST}" -p "${PGPORT}" -U "${PGUSER}" -d "${RESTORE_DB}" -tAc "select count(*) from ${table};")
+  [ "${a}" = "${b}" ] || { echo "${table}: ${a} != ${b}"; exit 1; }
+  echo "${table}: ${a} строк — ok"
+done
+dropdb -h "${PGHOST}" -p "${PGPORT}" -U "${PGUSER}" "${RESTORE_DB}"</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">deploy-порядок</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-bash">./scripts/backup.sh                 # 1. бэкап и проверка восстановлением
+docker compose run --rm app alembic upgrade head  # 2. миграции отдельным шагом
+docker compose up -d --build app    # 3. новый код
+curl -fsS localhost:8000/health     # 4. healthcheck; не 200 — откат
+
+# секреты приходят из окружения, .env в образе нет:
+# docker run --env-file /etc/polka/.env ...</code></pre>
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что ломает наблюдаемость</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ Секрет в образе или в git</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">.env</code> закоммичен или скопирован в Dockerfile; слой образа распаковывается, история git помнит всё.</div>
+          <div class="error-card__row"><b>Лечение:</b> <code class="inl">.env</code> в <code class="inl">.gitignore</code> и <code class="inl">.dockerignore</code>, секреты — только из окружения, при утечке — немедленная ротация ключа.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Миграции в lifespan</div>
+          <div class="error-card__row"><b>Причина:</b> при двух воркерах миграция выполняется дважды; при недоступной базе приложение уходит в цикл рестартов.</div>
+          <div class="error-card__row"><b>Лечение:</b> отдельный шаг деплоя до старта — one-off <code class="inl">docker compose run --rm app alembic upgrade head</code> или вызов в CI; сервис <code class="inl">migrate</code> в compose — тот же one-off, только описанный декларативно.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Логи без request_id и с секретами</div>
+          <div class="error-card__row"><b>Причина:</b> строки не связаны между собой, а поиск по времени в час пик даёт тысячи записей; токен в query string попадает в лог.</div>
+          <div class="error-card__row"><b>Лечение:</b> один id на запрос во всех строках и в заголовке ответа; шаблон маршрута вместо URL; фильтр на чувствительные поля.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Среднее вместо перцентилей</div>
+          <div class="error-card__row"><b>Причина:</b> среднее в 40 мс при p95 в 500 мс выглядит отлично, а пользователи жалуются на медленно.</div>
+          <div class="error-card__row"><b>Лечение:</b> p50 и p95 (для важных путей p99), отдельно по маршрутам; алерт на p95, а не на среднее.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Метрики с одного воркера</div>
+          <div class="error-card__row"><b>Причина:</b> реестр в памяти у каждого процесса свой, а скрейпится только один порт.</div>
+          <div class="error-card__row"><b>Лечение:</b> собирать метрики со всех воркеров или использовать мультипроцессный режим сборщика.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 3 минуты · что произойдёт</div>
+      <p>Ответь коротко: (1) запуск без <code class="inl">SECRET_KEY</code>; (2) <code class="inl">alembic upgrade head</code> прогнали после старта приложения — что увидит пользователь до и после; (3) в логе три строки с одним <code class="inl">request_id</code> — сколько запросов они описывают; (4) p50 = 2 мс, p95 = 900 мс — нормально ли это; (5) бэкап размером 0 байт — что покажет проверка <code>count(*)</code>?</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>(1) <code class="inl">ValidationError</code> на импорте, порт не занят; (2) до миграции — <code class="inl">500</code> и <code>relation "links" does not exist</code>, после — нормальные ответы; (3) один запрос, три записи о нём; (4) нет, у каждого двадцатого запроса секунда — надо чинить хвост; (5) восстановление не пройдёт, скрипт должен упасть с ненулевым кодом.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>Конфиг — один класс <code class="inl">Settings</code> из env; обязательные поля без дефолтов, чтобы падать на старте.</li>
+        <li><code class="inl">SecretStr</code> прячет секрет в выводе, а <code>.env</code> не попадает ни в git, ни в образ.</li>
+        <li>Миграции — отдельный шаг деплоя до старта; в <code class="inl">lifespan</code> их нет.</li>
+        <li>Бэкап проверяется восстановлением в чистую базу и сверкой <code>count(*)</code>, а не наличием файла.</li>
+        <li>Структурные логи: JSON-строка на запрос, <code class="inl">request_id</code> везде, никаких токенов.</li>
+        <li><code>/metrics</code>: счётчики по маршрутам и статусам, <code>p50</code>/<code>p95</code>, <code>error_rate</code>, <code>in_flight</code> — и обязательно по шаблону маршрута.</li>
+        <li>В проде смотрят на четыре сигнала: латентность, трафик, ошибки, насыщение.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 58</div>
+        <p>Теперь у «Полки» есть приборная панель. Осталось проверить её под нагрузкой и собрать всё в одну команду.</p>
+        <p>Завтра — Сборка №7 и Петля №6: <code class="inl">locust</code> и реальные RPS с p95, деплой-репетиция, чек-лист запуска и устный экзамен по всему курсу.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 57 · «Конфиг и наблюдаемость»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+</body>
+</html>

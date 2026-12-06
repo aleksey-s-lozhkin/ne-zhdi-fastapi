@@ -1,0 +1,591 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 58. Сборка №7 и Петля №6 — Не жди</title>
+<meta name="description" content="Сборка №7 и Петля №6: реальные замеры «Полки v5» (24 прогона ab, RPS, p50/p95), кэш и глубокая пагинация, Docker-образ 375 МБ, compose с Caddy и локальным CA, миграция отдельным шагом, SIGTERM, чек-лист запуска и устный экзамен по всему курсу.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+</head>
+<body data-page="day-58" data-part="7">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 58 · сборка №7 и петля №6</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>58</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 58 · Часть VII. Качество и прод</div>
+      <h1>Сборка №7 и Петля №6</h1>
+      <p class="dayhead__lead">Последний день части VII. За неделю «Полка» обросла тестами, линтерами, Docker и логами. Пора проверить её как чужой сервис: дать нагрузку, поднять в контейнерах, перезапустить, убедиться, что данные на месте — и записать числа, а не ощущения.</p>
+      <p class="dayhead__lead"><b>Страница длиннее обычного:</b> сначала сборка и отчёт, потом устный экзамен по всему курсу. Это два вечера.</p>
+      <div class="meta">
+        <span class="chip">⏱ 45–60 минут</span>
+        <span class="chip">📈 24 прогона ab</span>
+        <span class="chip">🐳 образ 375 МБ</span>
+        <span class="chip">🔐 TLS через локальный CA</span>
+        <span class="chip">✅ 38 тестов</span>
+        <span class="chip">🗣️ экзамен по частям I–VII</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>До этого дня мы верили, что «Полка» работает: тесты зелёные, ruff молчит. Но «работает на ноутбуке» и «выдержит чужой трафик» — разные утверждения. Сегодня мы различаем их числами.</p>
+        <p>Восемь частей — это один навык: довести идею до работающего адреса. Финальный экзамен поэтому не про синтаксис, а про умение объяснить решение и его цену.</p>
+      </div>
+    </div>
+
+    <section class="section" id="plan">
+      <div class="kicker">Чертёж</div>
+      <h2 class="h2"><span class="badge">🗂️</span>Что появляется в проекте</h2>
+      <p>Пути и эндпоинты не меняем: «Полка v5» — те же ручки плюс обвязка, отличающая учебный проект от сервиса. В коммите 49 файлов, mypy проверяет 22 файла приложения.</p>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Структура проекта после сборки (у тебя в polka/)</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">polka/
+├── app/
+│   ├── main.py, settings.py, db.py, orm.py, models.py, deps.py
+│   ├── errors.py, logging.py, metrics.py, security.py, tokens.py
+│   ├── cache.py, limits.py, tasks.py, worker.py, media.py, events.py
+│   └── routers/  auth.py, links.py, health.py
+├── alembic/       env.py, versions/ 0001_initial.py … 0005_refresh_tokens.py (5 файлов)
+├── tests/         conftest.py, factories.py, 4 файла тестов
+├── Dockerfile     multi-stage builder → runtime, non-root, HEALTHCHECK
+├── docker-compose.yml   app + db + redis + caddy
+├── Caddyfile      tls internal, reverse proxy, локальный CA
+├── .github/workflows/ci.yml
+├── .pre-commit-config.yaml
+├── Makefile, pyproject.toml, requirements.txt, .env.example
+├── docs/          deploy.md, load.md
+├── scripts/backup.sh
+└── README.md</code></pre>
+      </div>
+      <p>Четыре файла тестов: 12 в <code class="inl">test_auth.py</code> (8 сценариев плюс параметризация по битым токенам), 21 в <code class="inl">test_links.py</code> (12 сценариев плюс 5 плохих URL и 4 варианта пагинации), 4 в <code class="inl">test_errors.py</code>, 1 в <code class="inl">test_background.py</code>. Всего 38.</p>
+    </section>
+
+    <section class="section" id="load">
+      <div class="kicker">Шаг 1</div>
+      <h2 class="h2"><span class="badge">📈</span>Нагрузка: даём «Полке» трафик</h2>
+      <p>Замеры на локальном uvicorn: macOS arm64, Python 3.15.2, PostgreSQL 14.20 на 5544, Redis 8.6.0 на 6390, в базе <b>300 000 ссылок</b>. Инструмент — <code class="inl">ab -k -n 2000 -c 20</code>. Восемь конфигураций: первая страница и <code class="inl">offset=250000</code>, кэш вкл/выкл, 1 и 2 воркера. Каждую гоняли трижды и брали медиану, прогревочный прогон отбросили.</p>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Один реальный прогон: первая страница, без кэша, 1 воркер</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ ab -k -n 2000 -c 20 -H "Authorization: Bearer $TOKEN" \
+    'http://127.0.0.1:8000/links?limit=20&amp;offset=0'
+
+Time taken for tests:   4.032 seconds
+Failed requests:        0
+Keep-Alive requests:    0
+Requests per second:    495.97 [#/sec] (mean)
+Time per request:       40.325 [ms] (mean)
+  50%     39
+  95%     59
+  99%     79</code></pre>
+      </div>
+      <p>В таблице — <b>сводка, а не сырой вывод ab</b>: медианы трёх прогонов. Машина не изолирована: на первой странице без кэша один воркер дал 496, 410 и 354 RPS — в таблице 410. Это цена фоновых процессов, а не нестабильность сервиса.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>воркеры</th><th>кэш</th><th>выборка</th><th>RPS</th><th>p50, мс</th><th>p95, мс</th><th>p99, мс</th><th>ошибок</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><td>выкл</td><td>первая страница</td><td>410</td><td>47</td><td>73</td><td>87</td><td>0</td></tr>
+            <tr><td>1</td><td>выкл</td><td>offset=250000</td><td>177</td><td>107</td><td>183</td><td>222</td><td>0</td></tr>
+            <tr><td>1</td><td>вкл</td><td>первая страница</td><td>1523</td><td>12</td><td>18</td><td>30</td><td>0</td></tr>
+            <tr><td>1</td><td>вкл</td><td>offset=250000</td><td>1435</td><td>12</td><td>21</td><td>42</td><td>0</td></tr>
+            <tr><td>2</td><td>выкл</td><td>первая страница</td><td>419</td><td>41</td><td>98</td><td>143</td><td>0</td></tr>
+            <tr><td>2</td><td>выкл</td><td>offset=250000</td><td>188</td><td>99</td><td>195</td><td>246</td><td>0</td></tr>
+            <tr><td>2</td><td>вкл</td><td>первая страница</td><td>2303</td><td>8</td><td>15</td><td>25</td><td>0</td></tr>
+            <tr><td>2</td><td>вкл</td><td>offset=250000</td><td>1957</td><td>9</td><td>23</td><td>41</td><td>0</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Без кэша глубокую страницу обслуживает база: 177–188 RPS, p50 около 100 мс; с кэшем тот же запрос отдаёт Redis: 1435–1957 RPS, p50 9–12 мс. Первая страница тоже выигрывает — 410 против 1523: без кэша каждый запрос платит за <code class="inl">count(*)</code> и выборку строк. Второй воркер без кэша не помогает (410 → 419 и 177 → 188 — шум, упор в базу), с кэшем — заметен (1523 → 2303 и 1435 → 1957).</p>
+      <p>Ошибок нет ни в одном из 24 прогонов. Строки <code class="inl">Non-2xx responses</code> в выводе нет — она появляется, только когда такие ответы есть.</p>
+      <div class="note">
+        <div class="callout__title">🔍 Почему Keep-Alive requests: 0</div>
+        <p><code class="inl">ab</code> 2.3 по умолчанию говорит по HTTP/1.0 — в логе uvicorn видно <code class="inl">"GET /links?limit=20&amp;offset=0 HTTP/1.0"</code>. Uvicorn закрывает соединение после ответа, поэтому каждый запрос — новый TCP-коннект. Сервис keep-alive умеет: два запроса через <code class="inl">curl</code> по HTTP/1.1 дают <code class="inl">Re-using existing connection</code>. Для честного замера нужен клиент на HTTP/1.1 — пул <code class="inl">httpx</code>, locust или wrk.</p>
+      </div>
+      <p>После нагрузки смотрим <code class="inl">/metrics</code> того же процесса — реальный снимок конфигурации «1 воркер, без кэша».</p>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Сводка /metrics после прогонов (не сырой вывод)</span><span class="codecard__badge">json</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-json">{
+  "uptime_s": 48.3,
+  "requests_total": 12202,
+  "error_rate": 0.0,
+  "by_status": {"200": 12202},
+  "latency_ms": {"p50": 108.44, "p95": 178.42, "max": 328.06},
+  "routes": {"/links": {"requests": 12200, "p50_ms": 108.44, "p95_ms": 178.42}}
+}</code></pre>
+      </div>
+      <p>Счётчики живут в памяти процесса: при двух воркерах <code class="inl">/metrics</code> покажет того воркера, который ответил, а не сумму — для прода их отдают в общее хранилище. Заодно видно, зачем p95: средняя смешала бы быстрые первые страницы и медленные глубокие, а p95 честно показывает хвост.</p>
+      <div class="note">
+        <div class="callout__title">⚠️ Эти числа не переносятся на твою машину</div>
+        <p>Другое железо и фоновые процессы дадут другую картину. Переносится метод: замер, вывод, изменение одной конфигурации, повторный замер. «У меня работает» — не аргумент в отчёте.</p>
+      </div>
+    </section>
+
+    <section class="section" id="cache">
+      <div class="kicker">Шаг 2</div>
+      <h2 class="h2"><span class="badge">🧠</span>Почему кэш — не выключатель скорости</h2>
+      <p>Кэш простой: ключ <code class="inl">links:{owner_id}:{version}:{limit}:{offset}</code>, TTL 30 секунд, а при записи счётчик <code class="inl">links:ver:{owner_id}</code> растёт — старое значение становится недостижимым. Это кэш выборки, а не «кэш вообще».</p>
+      <figure class="art">
+        <img src="assets/maps/cache-cycle.svg" alt="Схема кэша: промах — SQL-запрос и запись в Redis с TTL; попадание — ответ из Redis; запись — инвалидация через версию ключа; справа HTTP-кэш с ETag" width="1000" height="720" loading="lazy">
+        <figcaption>Кэш списка: промах наполняет Redis, попадание отдаёт из памяти, запись сбрасывает версию ключа.</figcaption>
+      </figure>
+      <p>Почему глубокая пагинация дорогая, видно по плану Postgres. Меняется только <code class="inl">OFFSET</code>:</p>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">EXPLAIN (ANALYZE) на 300 000 строк — реальный вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">-- offset 0
+Limit  (actual time=0.008..0.010 rows=20 loops=1)
+  Buffers: shared hit=4
+  -&gt;  Index Scan Backward using links_pkey on links
+        Filter: (owner_id = 1)
+Execution Time: 0.021 ms
+
+-- offset 250000
+Limit  (actual time=19.941..19.944 rows=20 loops=1)
+  Buffers: shared hit=4457
+  -&gt;  Index Scan Backward using links_pkey on links
+        (actual time=0.012..15.743 rows=250020 loops=1)
+Execution Time: 19.961 ms</code></pre>
+      </div>
+      <p>Первая страница — 0.021 мс и 4 блока из кэша, глубокая — 19.961 мс и 4457 блоков: Postgres отсчитывает 250 020 строк, прежде чем отдать двадцать. Планировщик выбрал <code class="inl">links_pkey</code>, а не <code class="inl">ix_links_owner_id</code>: все 300 000 строк принадлежат одному пользователю, и обратный скан по первичному ключу уже даёт нужный порядок. На данных с разными владельцами план может отличаться — <code class="inl">EXPLAIN</code> смотрят на своей базе.</p>
+      <p>Арифметика: 20 мс запроса против 0.1 мс похода в Redis. Кэш окупается, когда запрос дороже пары сетевых прыжков. Отсюда правило: <b>кэш ставят на найденную узкую шею</b>, иначе появляется зависимость, которую надо инвалидировать, а выигрыша нет.</p>
+    </section>
+
+    <section class="section" id="deploy">
+      <div class="kicker">Шаг 3</div>
+      <h2 class="h2"><span class="badge">🐳</span>Деплой-репетиция</h2>
+      <p>Настоящего сервера нет: ни VPS, ни облака, ни GitHub-раннера. Вместо этого репетиция на своей машине теми же командами, что на проде; меняются адрес и доставка.</p>
+      <figure class="art">
+        <img src="assets/maps/prod-topology.svg" alt="Схема прод-топологии: клиент идёт через обратный прокси с TLS, за ним два воркера uvicorn, затем Postgres, Redis и воркер очереди; сбоку логи с request_id и метрики" width="1000" height="720" loading="lazy">
+        <figcaption>Прод-топология: прокси с TLS, два воркера, база и кэш, метрики и логи с request_id.</figcaption>
+      </figure>
+      <p>Образ двухэтапный: builder ставит зависимости в <code class="inl">/install</code> через <code class="inl">--prefix</code>, runtime копирует дерево в <code class="inl">/usr/local</code> — без компиляторов.</p>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Dockerfile: builder в /install, runtime копирует результат</span><span class="codecard__badge">dockerfile</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-dockerfile">FROM python:3.15-slim AS builder
+COPY requirements.txt .
+RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
+
+FROM python:3.15-slim AS runtime
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+WORKDIR /app
+COPY --from=builder /install /usr/local
+RUN groupadd --system app &amp;&amp; useradd --system --gid app --home /app app
+COPY --chown=app:app app ./app
+COPY --chown=app:app alembic ./alembic
+COPY --chown=app:app alembic.ini ./
+USER app
+EXPOSE 8000
+HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", \
+     "--workers", "2", "--proxy-headers", "--forwarded-allow-ips=*"]</code></pre>
+      </div>
+      <p>Сборка с нуля — <b>28.3 с</b>, образ — <b>375 МБ</b>: база <code class="inl">python:3.15-slim</code> — 110 МБ Debian и 48 МБ apt-слоя, слой <code class="inl">COPY /install /usr/local</code> — 131 МБ зависимостей, код 250 КБ.</p>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Реальный вывод: сборка, размер и слои</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ docker build --no-cache -t polka-api:0.5.0 .
+Successfully tagged polka-api:0.5.0
+real  0m28.269s
+
+$ docker images polka-api:0.5.0
+polka-api  0.5.0  86e72ab878b9  375MB
+
+$ docker history polka-api:0.5.0
+131MB   COPY dir:...   # /install -> /usr/local
+250kB   COPY dir:...   # app
+0B      USER app</code></pre>
+      </div>
+      <p>Compose поднимает db и redis до <code class="inl">healthy</code>, потом app и caddy.</p>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Реальный вывод: docker compose up -d и ps</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ docker compose up -d
+polka58-db-1      Started / Healthy
+polka58-redis-1   Started / Healthy
+polka58-app-1     Started
+
+$ docker compose ps
+polka58-app-1     Up 11 seconds (healthy)   127.0.0.1:8123-&gt;8000/tcp
+polka58-caddy-1   Up 11 seconds             127.0.0.1:8443-&gt;8443/tcp
+polka58-db-1      Up 17 seconds (healthy)   5432/tcp</code></pre>
+      </div>
+      <p><b>Миграции — отдельным шагом.</b> Если накатывать схему при старте, два воркера схватятся за Alembic, а при откате приложение уже раздаёт трафик на несовместимую схему.</p>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Реальный вывод: миграция one-off контейнером</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ docker compose run --rm app alembic upgrade head
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Running upgrade  -&gt; ceb97d74d495, initial schema
+INFO  [alembic.runtime.migration] Running upgrade ceb97d74d495 -&gt; 3194cde6b722, meta fields
+INFO  [alembic.runtime.migration] Running upgrade 3194cde6b722 -&gt; 717e69f716ae, link idempotency
+INFO  [alembic.runtime.migration] Running upgrade 717e69f716ae -&gt; e93c24ac6b3a, users
+INFO  [alembic.runtime.migration] Running upgrade e93c24ac6b3a -&gt; d080fbddce60, refresh tokens</code></pre>
+      </div>
+      <p>Вывод сокращён до строк Alembic: <code class="inl">docker compose run</code> добавляет только служебные строки создания и удаления контейнера, переходы те же пять — от <code class="inl">0001_initial</code> до <code class="inl">d080fbddce60 (head)</code>.</p>
+      <p>Ловушка: <code class="inl">/health</code> до миграции тоже отвечал 200 — он проверяет <code class="inl">SELECT 1</code> и Redis, а не версию схемы. Поэтому миграция — отдельный пункт чек-листа.</p>
+      <p><b>TLS.</b> Наружу смотрит Caddy с локальным CA: <code class="inl">tls internal</code> и <code class="inl">local_certs</code>. Первая версия Caddyfile с адресом <code class="inl">:8443</code> сертификат не выпустила, хендшейк падал с <code class="inl">tlsv1 alert internal error</code>; помогло явное <code class="inl">https://localhost:8443</code> плюс <code class="inl">bind 0.0.0.0</code>.</p>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Caddyfile и реальный TLS-хендшейк</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ cat Caddyfile
+{ https_port 8443
+  local_certs }
+https://localhost:8443 { tls internal
+    bind 0.0.0.0
+    reverse_proxy app:8000 }
+
+$ curl -sS https://localhost:8443/health          # без CA
+curl: (60) SSL certificate problem: unable to get local issuer certificate
+
+$ docker compose exec -T caddy cat \
+    /data/caddy/pki/authorities/local/root.crt &gt; root.crt
+$ curl --cacert root.crt https://localhost:8443/health
+{"status":"ok","db":"ok","cache":"ok"}
+
+$ openssl s_client -connect localhost:8443 -CAfile root.crt
+New, TLSv1.3, Cipher is TLS_AES_128_GCM_SHA256
+Verify return code: 0 (ok)</code></pre>
+      </div>
+      <p>Сертификат выпущен локальным CA <code class="inl">Caddy Local Authority - 2026 ECC Root</code>; curl получает <code class="inl">HTTP/2 200</code> с <code class="inl">via: 1.1 Caddy</code> и нашим <code class="inl">x-request-id</code>. Цепочка проверена файлом <code class="inl">root.crt</code>, а не <code class="inl">-k</code>.</p>
+      <p><b>Порты.</b> Контейнер слушает <code class="inl">0.0.0.0:8000</code>, но на хосте этот порт занят локальным uvicorn с замерами. Поэтому compose публикует app на <code class="inl">127.0.0.1:8123</code>, а единственный внешний вход — Caddy на <code class="inl">127.0.0.1:8443</code>. База и Redis не публикуются.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>сервис</th><th>слушает в контейнере</th><th>на хосте</th><th>доступ снаружи</th></tr></thead>
+          <tbody>
+            <tr><td>caddy</td><td>0.0.0.0:8443</td><td>127.0.0.1:8443</td><td>да, TLS</td></tr>
+            <tr><td>app</td><td>0.0.0.0:8000</td><td>127.0.0.1:8123</td><td>нет, только прокси</td></tr>
+            <tr><td>db</td><td>5432</td><td>—</td><td>нет</td></tr>
+            <tr><td>redis</td><td>6379</td><td>—</td><td>нет</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p></p>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Реальный вывод: ссылка пережила restart и down/up</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash"># alice зарегистрирована, токен получен
+$ curl --cacert root.crt -X POST https://localhost:8443/links ...
+{"id":1,"title":"Переживёт рестарт",...}
+
+$ docker compose restart
+polka58-app-1  Up 8 seconds (healthy)
+$ curl --cacert root.crt https://localhost:8443/links -H "Authorization: Bearer $TOKEN"
+{"items":[{"id":1,...,"title":"Переживёт рестарт"}],"total":1,...}
+
+$ docker compose down          # без -v: том pgdata остаётся
+$ docker volume ls | grep polka58
+polka58_pgdata
+$ docker compose up -d
+$ curl ... https://localhost:8443/links ...
+{"items":[{"id":1,...,"title":"Переживёт рестарт"}],"total":1,...}</code></pre>
+      </div>
+      <p>Данные выжили после <code class="inl">restart</code> и после <code class="inl">down</code> без <code class="inl">-v</code>: том стёрла бы только <code class="inl">-v</code>.</p>
+      <p>Последняя проверка — graceful shutdown: в контейнере два воркера, SIGTERM не оборвал запросы.</p>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Реальный лог: docker compose stop app</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text"># в контейнере два воркера [9] и [8]
+$ docker compose stop app
+app-1  | INFO:     Received SIGTERM, exiting.
+app-1  | INFO:     Terminated child process [8]
+app-1  | INFO:     Terminated child process [9]
+app-1  | INFO:     Waiting for child process [8]
+app-1  | INFO:     Shutting down
+app-1  | INFO:     Waiting for application shutdown.
+app-1  | INFO:     Application shutdown complete.
+app-1  | INFO:     Finished server process [8]
+...              # то же для второго воркера [9]
+app-1  | INFO:     Stopping parent process [1]</code></pre>
+      </div>
+      <p>Родитель дождался воркеров, каждый закрыл соединения, и только потом контейнер завершился. Пока app остановлен, Caddy жив и отвечает <code class="inl">502</code>.</p>
+    </section>
+
+    <section class="section" id="launch">
+      <div class="kicker">Шаг 4</div>
+      <h2 class="h2"><span class="badge">✅</span>Чек-лист запуска</h2>
+      <p>Двенадцать пунктов перед тем, как отдать адрес людям.</p>
+      <div class="checklist">
+        <label class="check"><input type="checkbox" data-check="c1"><span>Секреты из env, <code class="inl">.env</code> в <code class="inl">.dockerignore</code>; в <code class="inl">.env.example</code> только заготовки без значений, реальный <code class="inl">SECRET_KEY</code> — только из окружения или секрет-хранилища и в образ не попадает.</span></label>
+        <label class="check"><input type="checkbox" data-check="c2"><span>Миграции накатываются отдельным шагом до старта приложения.</span></label>
+        <label class="check"><input type="checkbox" data-check="c3"><span><code class="inl">/health</code> отвечает 200 и проверяет базу и кэш, а не только «процесс жив».</span></label>
+        <label class="check"><input type="checkbox" data-check="c4"><span>Логи структурные, у строки есть <code class="inl">request_id</code> и <code class="inl">duration_ms</code>.</span></label>
+        <label class="check"><input type="checkbox" data-check="c5"><span><code class="inl">/metrics</code> отдаёт запросы, ошибки и p50/p95; к нему есть доступ из мониторинга.</span></label>
+        <label class="check"><input type="checkbox" data-check="c6"><span>Бэкап <code class="inl">pg_dump</code> снимается и <b>проверен</b> восстановлением в чистую базу.</span></label>
+        <label class="check"><input type="checkbox" data-check="c7"><span>TLS терминируется на прокси; приложение не смотрит в интернет напрямую.</span></label>
+        <label class="check"><input type="checkbox" data-check="c8"><span>Лимиты: размер тела, частота запросов, таймауты к базе и внешним API.</span></label>
+        <label class="check"><input type="checkbox" data-check="c9"><span>Воркеров больше одного, пул соединений с базой посчитан под их число.</span></label>
+        <label class="check"><input type="checkbox" data-check="c10"><span>Graceful shutdown: на SIGTERM воркеры дожидаются запросов и закрывают пулы.</span></label>
+        <label class="check"><input type="checkbox" data-check="c11"><span>Контейнер работает не от root, база и Redis не опубликованы наружу.</span></label>
+        <label class="check"><input type="checkbox" data-check="c12"><span><code class="inl">restart: unless-stopped</code> и smoke-проверка: регистрация, вход, список.</span></label>
+      </div>
+      <p>Двенадцатый пункт закрывает частый провал: «всё зелёное», а после выкатки не работает вход — забыли переменную.</p>
+    </section>
+
+    <section class="section" id="checks">
+      <div class="kicker">Шаг 5</div>
+      <h2 class="h2"><span class="badge">🧪</span>Все проверки зелёные</h2>
+      <p>Полный прогон перед отчётом: 38 тестов на базе <code class="inl">polka_test</code>, сессия подменяется через <code class="inl">dependency_overrides</code>.</p>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Реальный вывод: pytest, ruff, mypy</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ pytest -q
+......................................                                   [100%]
+38 passed in 2.20s
+
+$ ruff check app tests
+All checks passed!
+$ ruff format --check app tests
+29 files already formatted
+
+$ mypy app
+Success: no issues found in 22 source files
+
+$ pytest --cov=app --cov-report=term-missing --cov-fail-under=90
+TOTAL                       546     34    94%
+Required test coverage of 90% reached. Total coverage: 93.77%
+38 passed in 2.30s</code></pre>
+      </div>
+      <p>Покрытие 93.77% при пороге CI 90%. Из подсчёта исключены воркер, задача с живым Redis, шина событий и файлы — их проверяет живой прогон. Конфиг pytest живёт в <code class="inl">pyproject.toml</code>, отдельного <code class="inl">pytest.ini</code> нет; ruff нацелен на py313. Pre-commit гоняет те же хуки:</p>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Реальный вывод: pre-commit run --all-files</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ pre-commit run --all-files
+ruff check...............................................................Passed
+ruff format --check......................................................Passed
+mypy app.................................................................Passed
+pytest...................................................................Passed</code></pre>
+      </div>
+      <p>Workflow в <code class="inl">.github/workflows/ci.yml</code>: <code class="inl">postgres:16</code>, Python 3.13, ruff, mypy, <code class="inl">pytest --cov-fail-under=90</code>, <code class="inl">docker build</code>. Здесь он не исполнялся — нет GitHub-раннера; локально прогнаны те же команды. «CI зелёный» мы не утверждаем.</p>
+      <div class="quiz" data-answer="c">
+        <p class="quiz__q">Почему второй воркер почти не поднял RPS на глубокой пагинации без кэша?</p>
+        <div class="quiz__opts">
+          <button class="quiz__opt" type="button" data-opt="a" data-letter="A">Два воркера делят один порт и мешают друг другу</button>
+          <button class="quiz__opt" type="button" data-opt="b" data-letter="B">Postgres не умеет параллельные запросы</button>
+          <button class="quiz__opt" type="button" data-opt="c" data-letter="C">Упор был в базу, а не в CPU воркера: 177 → 188 RPS в пределах шума</button>
+          <button class="quiz__opt" type="button" data-opt="d" data-letter="D">Кэш был выключен неправильно</button>
+        </div>
+        <p class="quiz__why" hidden>Верно C. Один воркер ждёт базу, второй встаёт в ту же очередь за соединениями. С кэшем второй воркер уже заметен: 1435 → 1957 RPS.</p>
+      </div>
+    </section>
+
+    <section class="section" id="report">
+      <div class="kicker">Отчёт</div>
+      <h2 class="h2"><span class="badge">📝</span>Что изменилось: «Полка v5»</h2>
+      <p>Отчёт — таблица «было / стало» и числа: по ней видно, зачем нужна обвязка.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>что</th><th>было (v4)</th><th>стало (v5)</th></tr></thead>
+          <tbody>
+            <tr><td>Ошибки</td><td>обработчики в <code class="inl">main.py</code></td><td><code class="inl">app/errors.py</code>, формат не изменился</td></tr>
+            <tr><td>Тесты</td><td>ручной сценарий, 23 проверки</td><td>pytest, 38 тестов на отдельной базе</td></tr>
+            <tr><td>Логи</td><td>строка в stdout</td><td>JSON с <code class="inl">request_id</code> и <code class="inl">duration_ms</code></td></tr>
+            <tr><td>Метрики</td><td>нет</td><td><code class="inl">/metrics</code>: счётчики, ошибки, p50/p95</td></tr>
+            <tr><td>Запуск</td><td><code class="inl">uvicorn --reload</code></td><td>образ 375 МБ, compose app + db + redis + caddy</td></tr>
+            <tr><td>Схема</td><td><code class="inl">create_all</code></td><td>Alembic: цепочка <code class="inl">0001→0005</code>, head <code class="inl">d080fbddce60</code>, отдельным шагом</td></tr>
+            <tr><td>Нагрузка</td><td>«работает»</td><td>177–2303 RPS, p95 15–195 мс, ошибок 0</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Реальный вывод: git show --stat</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ git log --oneline
+b7d3e23 Сборка №7: Полка v5 — тесты, линтеры, Docker и прод-обвязка
+
+$ git show --stat --oneline HEAD
+b7d3e23 Сборка №7: Полка v5 — тесты, линтеры, Docker и прод-обвязка
+ .dockerignore                    |  17 ++++
+ .env.example                     |  15 ++++
+ .github/workflows/ci.yml         |  57 ++++++++++++
+ .gitignore                       |  12 +++
+ .pre-commit-config.yaml          |  27 ++++++
+ Caddyfile                        |  14 +++
+ Dockerfile                       |  34 +++++++
+ Makefile                         |  28 ++++++
+ README.md                        |  75 ++++++++++++++++
+ alembic.ini                      |  38 ++++++++
+ alembic/env.py                   |  55 ++++++++++++
+ alembic/script.py.mako           |  25 ++++++
+ alembic/versions/0001_initial.py |  81 +++++++++++++++++
+ app/__init__.py                  |   0
+ app/cache.py                     |  54 +++++++++++
+ app/db.py                        |  15 ++++
+ app/deps.py                      |  36 ++++++++
+ app/errors.py                    |  64 +++++++++++++
+ app/events.py                    |  35 ++++++++
+ app/limits.py                    |  36 ++++++++
+ app/logging.py                   |  95 ++++++++++++++++++++
+ app/main.py                      |  42 +++++++++
+ app/media.py                     |  24 +++++
+ app/metrics.py                   | 107 ++++++++++++++++++++++
+ app/models.py                    |  59 ++++++++++++
+ app/orm.py                       |  47 ++++++++++
+ app/routers/__init__.py          |   0
+ app/routers/auth.py              | 118 ++++++++++++++++++++++++
+ app/routers/health.py            |  25 ++++++
+ app/routers/links.py             | 189 +++++++++++++++++++++++++++++++++++++++
+ app/security.py                  |  33 +++++++
+ app/settings.py                  |  33 +++++++
+ app/tasks.py                     |  23 +++++
+ app/tokens.py                    |  17 ++++
+ app/worker.py                    |  14 +++
+ docker-compose.yml               |  55 ++++++++++++
+ docs/.gitkeep                    |   0
+ docs/deploy.md                   |  32 +++++++
+ docs/load.md                     |  28 ++++++
+ pyproject.toml                   |  36 ++++++++
+ requirements.txt                 |  16 ++++
+ scripts/backup.sh                |  24 +++++
+ tests/__init__.py                |   0
+ tests/conftest.py                |  83 +++++++++++++++++
+ tests/factories.py               |  44 +++++++++
+ tests/test_auth.py               |  98 ++++++++++++++++++++
+ tests/test_background.py         |  17 ++++
+ tests/test_errors.py             |  39 ++++++++
+ tests/test_links.py              | 188 ++++++++++++++++++++++++++++++++++++++
+ 49 files changed, 2204 insertions(+)</code></pre>
+      </div>
+      <p>Цифры — сводка коммита эталонного v5: 49 файлов, 2204 вставки, и в диффе одна миграция — <code class="inl">alembic/versions/0001_initial.py</code> на 81 строку. В твоём проекте в <code class="inl">alembic/versions/</code> лежит цепочка <code class="inl">0001</code>–<code class="inl">0005</code>: она пришла из сборок №5–№6, поэтому <code class="inl">alembic upgrade head</code> выше покажет пять переходов. Сорок девять файлов — это обвязка v5, а не только миграции.</p>
+      <p>Секрета в репозитории нет: <code class="inl">.env</code> в <code class="inl">.gitignore</code> и <code class="inl">.dockerignore</code>, в git лежит только <code class="inl">.env.example</code> с заготовками. Проверить руками: <code class="inl">git ls-files | grep env</code> должен показать только example.</p>
+    </section>
+
+    <section class="section" id="task">
+      <div class="kicker">Задача дня</div>
+      <h2 class="h2"><span class="badge">🛠️</span>Собери «Полку v5» и сдай отчёт</h2>
+      <p>Повтори сборку, после каждого шага — живая проверка.</p>
+      <ul>
+        <li>Нагрузка: RPS, p50, p95 и число ошибок для 1 и 2 воркеров, первой и глубокой страницы, с кэшем и без.</li>
+        <li>Объясни разницу через <code class="inl">EXPLAIN</code> и стоимость страницы.</li>
+        <li>Собери образ, подними compose, накати миграцию отдельным шагом, проверь <code class="inl">/health</code> и TLS.</li>
+        <li>Создай ссылку, перезапусти сервис, проверь, что данные на месте; покажи graceful shutdown.</li>
+        <li>Прогони <code class="inl">pytest</code>, <code class="inl">ruff</code>, <code class="inl">mypy</code>, <code class="inl">pre-commit</code>; приложи вывод.</li>
+        <li>Заполни чек-лист и отчёт «было/стало»; сделай коммит.</li>
+      </ul>
+      <details class="solution">
+        <summary>Показать шаблон отчёта</summary>
+        <div class="codecard">
+          <div class="codecard__bar"><span class="codecard__name">notes/build-07.md</span><span class="codecard__badge">markdown</span><button class="copy" type="button">Копировать</button></div>
+          <pre><code class="lang-text"># Сборка №7: Полка v5 — прод-готова
+
+## Нагрузка (моя машина)
+- первая страница: RPS ..., p50 ... мс, p95 ... мс, ошибок ...
+- глубокая пагинация: RPS ..., p50 ... мс
+- без кэша / с кэшем: ...
+- 1 воркер / 2 воркера: ...
+
+## Деплой
+- образ: ... МБ, сборка ... с
+- compose up: db/redis healthy, затем app
+- миграция: отдельным шагом, ревизия ...
+- TLS: локальный CA, Verify return code ...
+- данные после restart: ... (да / нет)
+
+## Проверки
+- pytest: ... passed; ruff: ...; mypy: ...; coverage: ...%
+
+## Коммит
+- ...</code></pre>
+        </div>
+      </details>
+    </section>
+
+    <section class="section" id="summary">
+      <div class="kicker">Итог</div>
+      <h2 class="h2"><span class="badge">📌</span>Запомни</h2>
+      <div class="summary">
+        <ul>
+          <li>Производительность — числа: RPS, p50/p95, error rate; без них «быстрее» — мнение.</li>
+          <li>Кэш ускоряет дорогой запрос и почти не помогает дешёвому: сначала найди шею.</li>
+          <li>Воркеры дают CPU, но не спасают, когда упор в базу: 177 → 188 RPS — шум.</li>
+          <li>Данные живут в томе, <code class="inl">down -v</code> на проде не набирают.</li>
+          <li>Graceful shutdown: запрос дорабатывает, а не обрывается.</li>
+          <li>Обвязка — тесты, линтеры, метрики, TLS, чек-лист — и есть разница между проектом и сервисом.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="section" id="exam">
+      <div class="kicker">Петля №6</div>
+      <h2 class="h2"><span class="badge">🗣️</span>Устный экзамен по всему курсу</h2>
+      <p>Двенадцать вопросов по частям I–VII. Отвечай вслух своими словами, спойлер открывай после ответа: проверяется умение объяснить решение и его цену. Если рассыпался — вернись к дню, где это было впервые. На петлю 25–30 минут.</p>
+      <ol class="questions">
+        <li><b>I. Веб.</b> Что происходит между браузером и сервером за один запрос? <details><summary>Показать ответ</summary><p>DNS находит адрес, TCP ставит соединение, TLS договаривается о шифровании, HTTP передаёт метод, путь и тело, сервер отвечает кодом — этот порядок объясняет, где искать медленность.</p></details></li>
+        <li><b>I. HTTP.</b> Чем GET отличается от POST, кроме тела? <details><summary>Показать ответ</summary><p>GET идемпотентен: повтор не меняет состояние. Поэтому таймаут POST нельзя молча повторять.</p></details></li>
+        <li><b>II. Async.</b> Что делает <code class="inl">await</code> и почему <code class="inl">time.sleep</code> в <code class="inl">async def</code> — ошибка? <details><summary>Показать ответ</summary><p><code class="inl">await</code> приостанавливает корутину и отдаёт управление loop. <code class="inl">time.sleep</code> блокирует поток и весь loop: лечится <code class="inl">asyncio.sleep</code> или <code class="inl">to_thread</code>.</p></details></li>
+        <li><b>II. Async.</b> Чем <code class="inl">gather</code> отличается от <code class="inl">create_task</code>? <details><summary>Показать ответ</summary><p><code class="inl">create_task</code> запускает в фоне, ссылку надо хранить. <code class="inl">gather</code> ждёт все и отдаёт результаты по порядку аргументов.</p></details></li>
+        <li><b>III. FastAPI.</b> Чем судьба <code class="inl">def</code>-обработчика отличается от <code class="inl">async def</code>? <details><summary>Показать ответ</summary><p><code class="inl">async def</code> живёт в loop, <code class="inl">def</code> — в threadpool: блокирующий вызов в первом останавливает весь сервис, во втором — один поток пула.</p></details></li>
+        <li><b>III. FastAPI.</b> Зачем <code class="inl">Depends</code> и что кэшируется в рамках запроса? <details><summary>Показать ответ</summary><p>Это «что нужно обработчику» готовым значением: сессия, пользователь, настройки. Результат кэшируется в пределах запроса — две зависимости с одной функцией не дублируют работу.</p></details></li>
+        <li><b>IV. Данные.</b> Чем модель SQLAlchemy отличается от схемы Pydantic и зачем Alembic? <details><summary>Показать ответ</summary><p>Модель описывает, как данные лежат в базе, схема — что приходит и уходит по HTTP. <code class="inl">create_all</code> не меняет существующую схему, Alembic даёт версии вверх и вниз.</p></details></li>
+        <li><b>IV. Данные.</b> Что такое N+1 и как его увидеть? <details><summary>Показать ответ</summary><p>Запрос за списком плюс по запросу на каждую связь; видно по логу SQL, лечится <code class="inl">selectinload</code> или JOIN. От гонок защищает уникальный индекс, а не проверка в коде.</p></details></li>
+        <li><b>V. Фон.</b> Чем <code class="inl">BackgroundTasks</code> отличается от очереди? <details><summary>Показать ответ</summary><p>Он живёт в процессе: рестарт — задача потеряна, второй воркер её не видит. Очередь (arq) работает отдельно и умеет повторы.</p></details></li>
+        <li><b>V. Кэш и лимиты.</b> Зачем кэш, как инвалидировать и зачем лимиты? <details><summary>Показать ответ</summary><p>Кэш убирает повторную работу; инвалидация — версией ключа, удалением или TTL. Лимиты частоты и размера — дешёвая защита от одного жадного клиента.</p></details></li>
+        <li><b>VI. Аутентификация.</b> Почему пароль хранят как argon2id-хеш, что проверяет сервер в JWT и зачем refresh-токен? <details><summary>Показать ответ</summary><p>Хеш необратим, медленный алгоритм с солью делает перебор дорогим. В JWT проверяют подпись и <code class="inl">exp</code>, затем читают <code class="inl">sub</code>; payload не зашифрован. Access короткий, refresh долгий, в базе только его хеш — поэтому его можно отозвать.</p></details></li>
+        <li><b>VII. Прод.</b> Зачем тестовая база и <code class="inl">dependency_overrides</code>, почему p95, и что healthcheck не проверяет? <details><summary>Показать ответ</summary><p>Тесты не должны трогать рабочую базу; подмена сессии даёт каждому тесту чистую. p95 показывает хвост, который среднее прячет. Healthcheck проверяет зависимости, но не версию схемы — потому миграция отдельный шаг.</p></details></li>
+      </ol>
+    </section>
+
+    <section class="section" id="loop-retro">
+      <div class="kicker">Ретро</div>
+      <h2 class="h2"><span class="badge">🪞</span>Ретро части VII</h2>
+      <p>Отмечай только то, что можешь показать в проекте. Незакрытый пункт — конкретный день на перечитывание.</p>
+      <div class="checklist">
+        <label class="check"><input type="checkbox" data-check="r1"><span>Тесты идут через <code class="inl">ASGITransport</code> на отдельной базе; у каждого есть assert.</span></label>
+        <label class="check"><input type="checkbox" data-check="r2"><span>Обработчики ошибок в <code class="inl">app/errors.py</code>, формат не изменился.</span></label>
+        <label class="check"><input type="checkbox" data-check="r3"><span><code class="inl">ruff</code>, <code class="inl">mypy</code> и <code class="inl">pre-commit</code> проходят.</span></label>
+        <label class="check"><input type="checkbox" data-check="r4"><span>Dockerfile multi-stage, non-root, HEALTHCHECK; <code class="inl">.env</code> в <code class="inl">.dockerignore</code>.</span></label>
+        <label class="check"><input type="checkbox" data-check="r5"><span>compose поднимает app, db, redis, caddy; <code class="inl">depends_on</code> с <code class="inl">service_healthy</code>.</span></label>
+        <label class="check"><input type="checkbox" data-check="r6"><span>Миграция отдельным шагом; данные переживают restart и down без <code class="inl">-v</code>; TLS проверен через локальный CA.</span></label>
+        <label class="check"><input type="checkbox" data-check="r7"><span>Логи с <code class="inl">request_id</code>, <code class="inl">/metrics</code> с p50/p95, graceful shutdown по SIGTERM.</span></label>
+        <label class="check"><input type="checkbox" data-check="r8"><span>Замеры записаны с числами: RPS, p95, error rate, 1 и 2 воркера, кэш вкл/выкл.</span></label>
+      </div>
+      <p>Если что-то не закрыто: <b>52</b> — тесты, <b>53</b> — стратегия, <b>54</b> — линтеры, <b>55</b> — Docker, <b>56</b> — прод и TLS, <b>57</b> — конфиг и метрики. Запиши в <code class="inl">notes/retro-06.md</code>.</p>
+    </section>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в часть VIII</div>
+        <p>«Полка v5» прод-готова не потому, что идеальна, а потому, что её можно запустить, проверить и починить. Часть VII закрыта: числа записаны, деплой отрепетирован, экзамен сдан.</p>
+        <p>Дальше капстоун: свой API по зафиксированному контракту, без подсказок «делай как в „Полке“». Домен, схема и эндпоинты заданы каноном, а реализацию, тесты, способ запуска и защиту решений выбираешь ты. Части I–VII дали инструменты; часть VIII проверяет, стал ли ты автором, а не исполнителем.</p>
+      </div>
+    </div>
+
+<div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 58 · «Сборка №7 и Петля №6»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+</body>
+</html>

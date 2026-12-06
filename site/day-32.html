@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 32. Запросы и фильтры — Не жди</title>
+<meta name="description" content="Фильтры в SQL на SQLAlchemy 2.0: tag, limit/offset, ILIKE-поиск, order_by, динамическая сборка where, join по тегам, count(*) для пагинации, индексы и EXPLAIN до/после.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+</head>
+<body data-page="day-32" data-part="4">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 32 · запросы и фильтры</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>32</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 32 · Часть IV. Данные</div>
+      <h1>Запросы и фильтры</h1>
+      <p class="dayhead__lead">«Полка» уже умеет хранить ссылки в Postgres. Но пользователь не хочет листать все — он хочет найти по тегу или слову и получить первые десять. Сегодня собираем запросы с фильтрами, поиском и пагинацией, смотрим их SQL и учимся читать <code class="inl">EXPLAIN</code>, чтобы не удивляться, когда база поползёт.</p>
+      <div class="meta">
+        <span class="chip">⏱ 30–35 минут · урок</span>
+        <span class="chip">🔍 ILIKE и join</span>
+        <span class="chip">📊 EXPLAIN</span>
+        <span class="chip">🎯 задача: фильтры в репозитории</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>На складе стало пятьдесят тысяч коробок. Приходит гость: «Мне про Python, и только открытые». Раньше я обходил все полки и читал каждую наклейку — медленно.</p>
+        <p>Но я завёл журнал: где какая коробка лежит и что на ней написано. Теперь сначала смотрю в журнал, а потом иду за нужными коробками. Журнал — это индекс, а поиск по нему — это <code class="inl">EXPLAIN</code> в действии.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Три вопроса из дней 29–31.</p>
+      <ol>
+        <li>Зачем в SQLAlchemy 2.0 пишут <code class="inl">select(Model)</code> и <code class="inl">await session.scalars(...)</code> вместо <code class="inl">session.query(Model)</code>? <details><summary>Показать ответ</summary><p><code class="inl">select()</code> — обычное выражение SQL, его можно собрать заранее, соединить с другими запросами и передать в <code class="inl">execute</code>. <code class="inl">session.query()</code> — старый интерфейс 1.x, в асинхронном коде его место занял 2.0-стиль.</p></details></li>
+        <li>Что решает <code class="inl">selectinload</code>? <details><summary>Показать ответ</summary><p>Проблему N+1: вместо отдельного запроса на теги каждой ссылки делает один дополнительный запрос на всю страницу результатов и склеивает данные в памяти.</p></details></li>
+        <li>Почему <code class="inl">LIMIT 10 OFFSET 0</code> и <code class="inl">LIMIT 10 OFFSET 9000</code> — не одно и то же по цене? <details><summary>Показать ответ</summary><p>Для второго база всё равно должна отсортировать или пройти 9010 строк, а выбросить первые 9000. Чем больше <code class="inl">offset</code>, тем дороже запрос.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="contract">
+      <div class="kicker">Контракт</div>
+      <h2 class="h2"><span class="badge">🧾</span>Что именно мы спрашиваем</h2>
+      <p>Эндпоинт <code class="inl">GET /links</code> из канона принимает <code class="inl">tag</code>, <code class="inl">limit</code> и <code class="inl">offset</code>. Мы добавим ещё необязательный <code class="inl">q</code> — поиск по заголовку и адресу. Старые запросы без <code class="inl">q</code> продолжают работать как раньше, поэтому контракт не ломается.</p>
+      <p>Под капотом один и тот же запрос должен уметь: отфильтровать по тегу (это join по связи many-to-many), поискать подстроку в двух колонках, отсортировать по дате создания и вернуть страницу. Плюс второй запрос — <code class="inl">count(*)</code> — чтобы клиент знал, сколько всего страниц.</p>
+
+      <div class="term">
+        <div class="term__word">Индекс</div>
+        <p>Отдельная структура, которая хранит значения колонки в упорядоченном виде и позволяет находить нужные строки, не читая всю таблицу. За скорость чтения платят местом на диске и замедлением вставок.</p>
+        <p class="term__example">Указатель в книге: вместо чтения всех страниц открываешь нужную.</p>
+      </div>
+    </section>
+
+    <section class="section" id="filters">
+      <div class="kicker">Фильтры</div>
+      <h2 class="h2"><span class="badge">🧱</span>Динамическая сборка условия</h2>
+      <p>Условия приходят не всегда. Если строить один запрос с <code class="inl">if</code> внутри SQL-строки — быстро получим инъекцию и кашу. В SQLAlchemy условия собираются списком и подставляются в <code class="inl">where(*conditions)</code>. Параметры при этом остаются параметрами: значения поедут в базу отдельно от текста запроса.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/repo.py · фильтры</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from sqlalchemy import func, or_, select
+
+from .orm import LinkRow, TagRow, link_tags
+
+
+def _query(tag: str | None, q: str | None):
+    stmt = select(LinkRow)
+    if tag:
+        stmt = (
+            stmt.join(link_tags, link_tags.c.link_id == LinkRow.id)
+            .join(TagRow, TagRow.id == link_tags.c.tag_id)
+            .where(TagRow.name == tag)
+        )
+    if q:
+        pattern = f"%{q}%"
+        stmt = stmt.where(
+            or_(LinkRow.title.ilike(pattern), LinkRow.url.ilike(pattern))
+        )
+    return stmt</code></pre>
+      </div>
+
+      <p>Обрати внимание: join добавляется только при фильтре по тегу. Если тега нет, база не трогает связующую таблицу — лишняя работа ни к чему. Сортировка и пагинация навешиваются снаружи, отдельным слоем:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/repo.py · страница и счётчик</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">stmt = (
+    _query(tag, q)
+    .order_by(LinkRow.created_at.desc(), LinkRow.id.desc())
+    .limit(limit)
+    .offset(offset)
+)
+
+count_stmt = select(func.count()).select_from(_query(tag, q).subquery())</code></pre>
+      </div>
+
+      <p>Сортировка по <code class="inl">created_at</code> плюс <code class="inl">id</code> — это не украшение. Если у двух ссылок одинаковая дата, их порядок между запросами может меняться, и пагинация начнёт «терять» или дублировать строки. Второй ключ делает порядок строгим.</p>
+    </section>
+
+    <section class="section" id="sql">
+      <div class="kicker">SQL</div>
+      <h2 class="h2"><span class="badge">🔎</span>Какой SQL получается</h2>
+      <p>Включаем <code class="inl">echo=True</code> у движка и смотрим, что реально уходит в Postgres. Запрос с тегом и поиском:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">SQLAlchemy echo=True</span><span class="codecard__badge">sql</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-sql">SELECT links.id, links.url, links.title, links.description,
+       links.is_public, links.created_at
+FROM links JOIN link_tags ON link_tags.link_id = links.id
+           JOIN tags ON tags.id = link_tags.tag_id
+WHERE tags.name = $1::VARCHAR
+  AND (links.title ILIKE $2::VARCHAR OR links.url ILIKE $3::VARCHAR)
+ORDER BY links.created_at DESC, links.id DESC
+LIMIT $4::INTEGER OFFSET $5::INTEGER</code></pre>
+      </div>
+
+      <p>Значения подставлены как <code class="inl">$1…$5</code>, а не склеены в строку — это параметризованный запрос, главная защита от SQL-инъекций. Мы передаём его целиком драйверу.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Результат запроса</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">rows: 10 total: 66 pages: 7
+36000 FastAPI: гайд №36000 2026-12-01 18:40
+18000 FastAPI: гайд №18000 2026-12-01 18:40
+36750 FastAPI: гайд №36750 2026-11-30 12:40
+18750 FastAPI: гайд №18750 2026-11-30 12:40
+750 FastAPI: гайд №750 2026-11-30 12:40</code></pre>
+      </div>
+
+      <p>Семь страниц по десять — это <code class="inl">ceil(total / limit)</code>. Считать <code class="inl">total</code> отдельным запросом — норма для offset-пагинации. Альтернативы, если <code class="inl">count(*)</code> станет дорогим: кэшировать число, показывать «примерно», или перейти на курсорную пагинацию по <code class="inl">(created_at, id)</code>.</p>
+    </section>
+
+    <section class="section" id="explain">
+      <div class="kicker">План</div>
+      <h2 class="h2"><span class="badge">📊</span>EXPLAIN: сначала план, потом индексы</h2>
+      <p>Чтобы план было на чём смотреть, нальём в базу правдоподобный объём: 50 000 ссылок, 6 тегов, 100 000 связей. Это лаборатория, а не данные «Полки». Наполняем через <code class="inl">generate_series</code> и не забываем <code class="inl">ANALYZE</code> — без статистики планировщик гадает.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal · psql</span><span class="codecard__badge">sql</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-sql">INSERT INTO tags (name)
+VALUES ('python'), ('fastapi'), ('sql'), ('async'), ('postgres'), ('docs');
+
+INSERT INTO links (url, title, created_at)
+SELECT 'https://example.com/links/' || g,
+       CASE WHEN g % 250 = 0 THEN 'FastAPI: гайд №' || g
+            ELSE 'Заметка про async №' || g END,
+       now() - (g % 720) * interval '1 hour'
+FROM generate_series(1, 50000) g;
+-- плюс две вставки в link_tags: у каждой ссылки по два тега
+ANALYZE;</code></pre>
+      </div>
+
+      <p>Теперь берём запрос поиска без всяких индексов и смотрим план. Слева — до индекса, справа — после создания GIN-индекса на <code class="inl">title</code> с операторным классом <code class="inl">gin_trgm_ops</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">EXPLAIN ANALYZE · до индекса</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">Limit  (cost=1330.06..1330.07 rows=5 width=79) (actual time=21.132..21.133 rows=10 loops=1)
+  Buffers: shared hit=705
+  ->  Sort  (cost=1330.06..1330.07 rows=5 width=79) (actual time=21.131..21.132 rows=10 loops=1)
+        Sort Key: created_at DESC, id DESC
+        Sort Method: top-N heapsort  Memory: 27kB
+        Buffers: shared hit=705
+        ->  Seq Scan on links  (cost=0.00..1330.00 rows=5 width=79) (actual time=0.102..21.104 rows=200 loops=1)
+              Filter: (title ~~* '%fastapi%'::text)
+              Rows Removed by Filter: 49800
+              Buffers: shared hit=705
+Planning Time: 0.077 ms
+Execution Time: 21.143 ms</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">EXPLAIN ANALYZE · после индекса</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">Limit  (cost=62.90..62.91 rows=5 width=79) (actual time=0.405..0.406 rows=10 loops=1)
+  Buffers: shared hit=217
+  ->  Sort  (cost=62.90..62.91 rows=5 width=79) (actual time=0.405..0.406 rows=10 loops=1)
+        Sort Key: created_at DESC, id DESC
+        Sort Method: top-N heapsort  Memory: 27kB
+        Buffers: shared hit=217
+        ->  Bitmap Heap Scan on links  (cost=44.04..62.84 rows=5 width=79) (actual time=0.037..0.383 rows=200 loops=1)
+              Recheck Cond: (title ~~* '%fastapi%'::text)
+              Heap Blocks: exact=200
+              Buffers: shared hit=211
+              ->  Bitmap Index Scan on idx_links_title_trgm  (cost=0.00..44.04 rows=5 width=0) (actual time=0.025..0.025 rows=200 loops=1)
+                    Index Cond: (title ~~* '%fastapi%'::text)
+                    Buffers: shared hit=11
+Planning Time: 0.587 ms
+Execution Time: 0.435 ms</code></pre>
+      </div>
+
+      <p>21 миллисекунда против 0.44 — в 48 раз. Причина не в «магии индекса», а в плане: <code class="inl">Seq Scan</code> прочитал все 50 000 строк и проверил каждую, а <code class="inl">Bitmap Index Scan</code> нашёл только 200 подходящих. Сортировка осталась в обоих планах, но после индекса сравнивать и сортировать нужно 200 строк вместо 50 000.</p>
+
+      <p>Вот сводка по четырём запросам на тех же данных. Время — из <code class="inl">EXPLAIN (ANALYZE, BUFFERS)</code> на этой машине, оно плавает от запуска к запуску, поэтому важен порядок величины.</p>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Запрос</th><th>До индексов</th><th>После</th><th>Что помогло</th></tr></thead>
+          <tbody>
+            <tr><td>Список: <code>ORDER BY created_at DESC, id DESC LIMIT 10</code></td><td>4.01 мс</td><td>0.03 мс</td><td><code>idx_links_created</code></td></tr>
+            <tr><td>Поиск: <code>title ILIKE '%fastapi%'</code></td><td>21.14 мс</td><td>0.44 мс</td><td><code>idx_links_title_trgm</code></td></tr>
+            <tr><td>Тег: join + <code>LIMIT 10</code></td><td>12.74 мс</td><td>0.06 мс</td><td><code>idx_link_tags_tag</code></td></tr>
+            <tr><td>Счётчик: <code>count(*)</code> по тегу</td><td>11.11 мс</td><td>7.75 мс</td><td>почти никак</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal · индексы</span><span class="codecard__badge">sql</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-sql">CREATE EXTENSION IF NOT EXISTS pg_trgm;
+CREATE INDEX idx_links_created ON links (created_at DESC, id DESC);
+CREATE INDEX idx_links_title_trgm ON links USING gin (title gin_trgm_ops);
+CREATE INDEX idx_link_tags_tag ON link_tags (tag_id, link_id);
+ANALYZE;</code></pre>
+      </div>
+
+      <div class="note">
+        <div class="callout__title">💡 Чем платим за скорость</div>
+        <p>Индексы не бесплатны: на 50 000 ссылок таблица <code class="inl">links</code> со всеми индексами занимает 15 МБ, <code class="inl">link_tags</code> — 9.1 МБ, а сами индексы — от 1.5 до 2.3 МБ каждый. И каждый <code class="inl">INSERT</code> теперь обновляет ещё и их: на вставках это заметно. Поэтому индексы добавляют под конкретные запросы, а не «на всякий случай».</p>
+      </div>
+
+      <p>Обрати внимание на счётчик: индекс ускорил его примерно в 1.4 раза, а не в пятьдесят. Это честно — <code class="inl">count(*)</code> всё равно обязан посчитать все подходящие строки, индекс лишь избавляет от чтения лишних. Если нужен именно счётчик по тегу, можно не соединять с <code class="inl">links</code> вовсе:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">EXPLAIN ANALYZE · count по связи</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">Aggregate  (cost=1003.87..1003.88 rows=1 width=8) (actual time=1.367..1.367 rows=1 loops=1)
+  Buffers: shared hit=445 read=46
+  ->  Bitmap Heap Scan on link_tags  (cost=312.58..962.49 rows=16553 width=0) (actual time=0.367..1.046 rows=16667 loops=1)
+        Recheck Cond: (tag_id = 2)
+        Heap Blocks: exact=443
+        Buffers: shared hit=445 read=46
+        ->  Bitmap Index Scan on idx_link_tags_tag  (cost=0.00..308.44 rows=16553 width=0) (actual time=0.348..0.348 rows=16667 loops=1)
+              Index Cond: (tag_id = 2)
+              Buffers: shared hit=2 read=46
+Planning Time: 0.028 ms
+Execution Time: 1.375 ms</code></pre>
+      </div>
+
+      <p>И ещё две вещи, которые видно только в плане. Первая: <code class="inl">pg_trgm</code> нужен для <code class="inl">ILIKE '%слово%'</code>; обычный btree тут бесполезен, потому что шаблон начинается с процента. Вторая: при глубоком <code class="inl">OFFSET</code> цена растёт даже с индексом — ему всё равно придётся перебрать все строки до 9010-й.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">EXPLAIN ANALYZE · LIMIT 10 OFFSET 9000</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">Limit  (cost=782.56..783.43 rows=10 width=112) (actual time=2.383..2.390 rows=10 loops=1)
+  Buffers: shared hit=9046
+  ->  Index Scan using idx_links_created on links  (cost=0.29..4346.24 rows=50000 width=112) (actual time=0.007..2.217 rows=9010 loops=1)
+        Buffers: shared hit=9046
+Planning:
+  Buffers: shared hit=155
+Planning Time: 0.273 ms
+Execution Time: 2.404 ms</code></pre>
+      </div>
+
+      <p>С индексом по <code class="inl">created_at</code> при <code class="inl">OFFSET 0</code> было 0.03 мс, а с <code class="inl">OFFSET 9000</code> — уже 2.4 мс: индекс остался в плане, но прочитал 9010 строк, чтобы выбросить первые 9000. Лекарство — курсорная пагинация по паре <code class="inl">(created_at, id)</code>: клиент присылает, на чём закончил, база продолжает с этого места. Про неё поговорим, когда появится реальный клиент.</p>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что портит запросы</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ ILIKE без индекса</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">ILIKE '%python%'</code> — подстрока в любом месте, обычный индекс бесполезен, план читает всю таблицу.</div>
+          <div class="error-card__row"><b>Лечение:</b> расширение <code class="inl">pg_trgm</code> и GIN-индекс по <code class="inl">gin_trgm_ops</code>; либо искать по префиксу и жить с btree <code class="inl">text_pattern_ops</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ count на каждый запрос</div>
+          <div class="error-card__row"><b>Причина:</b> при каждом листании считаем все совпадения заново; на больших фильтрах это дороже самой страницы.</div>
+          <div class="error-card__row"><b>Лечение:</b> кэшировать total, считать только при смене фильтра или отдать клиенту «следующая страница есть/нет» через <code class="inl">limit + 1</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Нестабильная сортировка</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">ORDER BY created_at</code> без второго ключа; при равных датах порядок меняется, и листание дублирует строки.</div>
+          <div class="error-card__row"><b>Лечение:</b> всегда добавлять <code class="inl">id</code> как второй ключ: <code class="inl">created_at DESC, id DESC</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Строки вместо параметров</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">text(f"WHERE title = '{q}'")</code> — дыра для инъекции и потеря плана (кэш запросов).</div>
+          <div class="error-card__row"><b>Лечение:</b> собирать условия объектами SQLAlchemy и передавать значения параметрами; сырой SQL — только с <code class="inl">text("... = :q")</code>.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 35 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Добавь в репозиторий фильтры, поиск и пагинацию.</b> Расширь <code class="inl">LinkRepo.all</code> необязательным <code class="inl">q</code>, собери условия списком, отсортируй по <code class="inl">created_at DESC, id DESC</code> и отдельным запросом считай <code class="inl">total</code> для пагинации. Проверь план для поиска до и после <code class="inl">pg_trgm</code>-индекса.</p>
+        <ul class="criteria">
+          <li><code class="inl">all(tag=None, q=None, limit=10, offset=0)</code> возвращает страницу; join добавляется только для <code class="inl">tag</code>.</li>
+          <li>Поиск ищет подстроку и в <code class="inl">title</code>, и в <code class="inl">url</code>, без склейки значений в SQL.</li>
+          <li>Порядок строгий: <code class="inl">created_at DESC, id DESC</code>.</li>
+          <li>Есть отдельный метод <code class="inl">count(tag=None, q=None)</code>; <code class="inl">/links</code> отдаёт <code>total</code> — сколько всего подходит под фильтр (конверт ответа появится в дне 40).</li>
+          <li><code class="inl">EXPLAIN ANALYZE</code> показывает <code>Bitmap Index Scan</code> на поиске после индекса.</li>
+          <li>На чистой базе <code class="inl">alembic upgrade head</code> создаёт индекс — это завтрашняя тема, но проверь, что SQL индекса у тебя записан.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Запрос</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td><code>GET /links?limit=2</code></td><td>Две ссылки, <code>total</code> = всем подходящим</td></tr>
+              <tr><td><code>GET /links?tag=python</code></td><td>Только ссылки с тегом python</td></tr>
+              <tr><td><code>GET /links?q=fastapi</code></td><td>Совпадение в title или url, регистр не важен</td></tr>
+              <tr><td><code>GET /links?tag=python&amp;q=fastapi&amp;limit=10&amp;offset=0</code></td><td>Совпадает с нашим SQL, 7 страниц на лабораторных данных</td></tr>
+              <tr><td><code>LIMIT 10 OFFSET 9000</code></td><td>Работает, но план — повод задуматься</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <p>Полный репозиторий — ниже. <code class="inl">_query</code> собирает select с условиями, <code class="inl">all</code> добавляет сортировку и страницу, <code class="inl">count</code> оборачивает тот же запрос в подзапрос.</p>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/repo.py · чтение</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">from sqlalchemy import func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from .orm import LinkRow, TagRow, link_tags
+
+
+def _query(tag: str | None, q: str | None):
+    stmt = select(LinkRow)
+    if tag:
+        stmt = (
+            stmt.join(link_tags, link_tags.c.link_id == LinkRow.id)
+            .join(TagRow, TagRow.id == link_tags.c.tag_id)
+            .where(TagRow.name == tag)
+        )
+    if q:
+        pattern = f"%{q}%"
+        stmt = stmt.where(
+            or_(LinkRow.title.ilike(pattern), LinkRow.url.ilike(pattern))
+        )
+    return stmt
+
+
+class LinkRepo:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+
+    async def all(self, tag=None, q=None, limit=10, offset=0):
+        stmt = (
+            _query(tag, q)
+            .order_by(LinkRow.created_at.desc(), LinkRow.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return (await self.session.scalars(stmt)).all()
+
+    async def count(self, tag=None, q=None) -> int:
+        sub = _query(tag, q).subquery()
+        return await self.session.scalar(select(func.count()).select_from(sub))</code></pre>
+          </div>
+          <p>Наполнение лабораторной базы полным скриптом (50 000 ссылок, 6 тегов, две вставки в <code class="inl">link_tags</code>) и <code class="inl">ANALYZE</code> есть рядом в разделе про план. Если числа не совпадут с моими — это нормально: важен не миллисекундный результат, а смена <code class="inl">Seq Scan</code> на <code class="inl">Bitmap Index Scan</code>.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 4 минуты · SQL вслух</div>
+      <p>По памяти: как собрать условия списком и почему join добавляется только при теге; почему <code class="inl">ILIKE '%x%'</code> требует <code class="inl">pg_trgm</code>; что значит <code class="inl">Bitmap Index Scan</code> в плане; почему <code class="inl">count(*)</code> дорогой; чем опасен большой <code class="inl">OFFSET</code>; зачем второй ключ сортировки.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>Условия — объекты SQLAlchemy, список и <code class="inl">where(*conds)</code>; join нужен только для фильтра по тегу. <code class="inl">ILIKE</code> с ведущим процентом не может использовать btree. Bitmap Index Scan — сначала индекс находит страницы, потом читает их пачкой. <code class="inl">count(*)</code> обязан пройти все совпадения. Большой OFFSET заставляет базу перебрать всё до него. Второй ключ делает порядок строгим.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>Фильтры собираются объектами SQLAlchemy: список условий, <code class="inl">where(*conds)</code>, параметры вместо склейки строк.</li>
+        <li>Сортировка — <code class="inl">created_at DESC, id DESC</code>; один ключ даёт «плавающий» порядок и ломает пагинацию.</li>
+        <li><code class="inl">LIMIT/OFFSET</code> + отдельный <code class="inl">count(*)</code> — базовая пагинация; offset растёт — запрос дорожает.</li>
+        <li><code class="inl">ILIKE '%…%'</code> лечится <code class="inl">pg_trgm</code> + GIN-индексом; btree здесь не помощник.</li>
+        <li>Индексы ускоряют чтение, но занимают диск и замедляют запись; проверять — только <code class="inl">EXPLAIN ANALYZE</code>.</li>
+        <li>Счётчик ускоряется слабо: ему всё равно нужно пересчитать все строки.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 33</div>
+        <p>Индексы мы создали руками, в psql. На моей машине это сработало. Но у коллеги базы нет — и он не узнает, какие индексы нужны, пока не прочитает мой блокнот. А блокнот лежит не в git.</p>
+        <p>Завтра заведём Alembic: изменения схемы станут файлами-миграциями в репозитории, <code class="inl">alembic upgrade head</code> соберёт базу с нуля, а <code class="inl">downgrade</code> откатит. И увидим, что автогенерация умеет не всё.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 32 · «Запросы и фильтры»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+</body>
+</html>

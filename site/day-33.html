@@ -1,0 +1,651 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 33. Alembic: миграции — Не жди</title>
+<meta name="description" content="Миграции вместо create_all: alembic init, alembic.ini, env.py с URL из настроек и Base.metadata, autogenerate, upgrade head, downgrade -1, history и current, ручная правка миграции, проверка на чистой базе.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+</head>
+<body data-page="day-33" data-part="4">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 33 · миграции Alembic</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>33</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 33 · Часть IV. Данные</div>
+      <h1>Alembic: миграции</h1>
+      <p class="dayhead__lead">Вчера индексы появились руками в psql — и остались только на нашей машине. Схема базы должна жить в git так же, как код: файлами, которые можно просмотреть, применить и откатить. Сегодня заводим Alembic, проводим первую миграцию, ловим ошибку автогенерации и проверяем сборку базы с нуля.</p>
+      <div class="meta">
+        <span class="chip">⏱ 35–40 минут · урок</span>
+        <span class="chip">🧬 Alembic</span>
+        <span class="chip">🔁 upgrade / downgrade</span>
+        <span class="chip">🎯 задача: схема в git</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Раньше я хранил план перестановки на складе в голове. Пока склад был один, получалось. На втором складе я расставил полки «как помню» — и две недели искал коробки не там.</p>
+        <p>Теперь каждая перестановка — записанный шаг с номером: что было, что стало и как вернуть обратно. Миграции — это такие же записи. База собирается по ним с нуля, а не «как-то так же, как у меня».</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Три вопроса из дней 29–32.</p>
+      <ol>
+        <li>Что делает <code class="inl">Base.metadata.create_all</code> и чего он не умеет? <details><summary>Показать ответ</summary><p>Создаёт отсутствующие таблицы и индексы по моделям. Но не меняет уже существующие таблицы: добавили колонку — <code class="inl">create_all</code> её не создаст. И не хранит историю изменений.</p></details></li>
+        <li>Почему схему базы лучше держать в git, а не «настраивать руками»? <details><summary>Показать ответ</summary><p>Иначе окружения расходятся: у тебя индекс есть, у коллеги нет, на проде — третья версия. Миграции делают схему воспроизводимой и ревьюируемой вместе с кодом.</p></details></li>
+        <li>Зачем в день 21 мы условились не делать долгую работу в <code class="inl">lifespan</code>? <details><summary>Показать ответ</summary><p>Пока <code class="inl">lifespan</code> не закончился, сервер не принимает запросы. Миграции могут идти секунды и минуты — для них есть отдельный шаг деплоя.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="why">
+      <div class="kicker">Зачем</div>
+      <h2 class="h2"><span class="badge">🧬</span>create_all хорош ровно один раз</h2>
+      <p>На пустой базе <code class="inl">create_all</code> — быстрый способ создать таблицы. Но стоит добавить колонку <code class="inl">source</code> в <code class="inl">LinkRow</code>, как выяснится: <code class="inl">create_all</code> видит, что таблица уже есть, и ничего не делает. Приложение падает на «column does not exist», а исправление ищут вручную по всем средам.</p>
+      <p>Миграция — это записанное изменение схемы: файл с функциями <code class="inl">upgrade</code> и <code class="inl">downgrade</code> и номером ревизии. Файлы лежат в git, проходят ревью, применяются по порядку. База помнит, какая ревизия к ней применена, и не даёт применить ту же дважды.</p>
+
+      <div class="term">
+        <div class="term__word">Миграция</div>
+        <p>Версионированное изменение схемы базы: SQL или операции Alembic с номером ревизии, плюс обратный ход. Применяются последовательно, состояние хранится в таблице <code class="inl">alembic_version</code>.</p>
+        <p class="term__example">Инструкция по перестановке полок: шаг 14 — добавить полку, откат — убрать её.</p>
+      </div>
+
+      <p>Есть и третий довод, который проще всего забыть: миграции — это ещё и коммуникация. По файлу видно, что именно изменилось, в каком порядке и с какими подводными камнями. Это часть документации проекта, как <code class="inl">openapi.json</code> для HTTP.</p>
+    </section>
+
+    <section class="section" id="route">
+      <div class="kicker">Маршрут</div>
+      <h2 class="h2"><span class="badge">🗺️</span>Как выглядит путь изменения</h2>
+      <p>Схема работы простая: правим модели, генерируем ревизию, проверяем глазами и применяем. Каждое звено можно проверить отдельно, и это главное достоинство подхода.</p>
+
+      <figure class="art">
+        <img src="assets/maps/migrations.svg" alt="Схема пути миграции Alembic: модель в orm.py, автогенерация revision --autogenerate, файл в versions с upgrade и downgrade, ручная проверка, применение upgrade head к базе; обратный ход downgrade -1 возвращает предыдущую ревизию" width="1000" height="720" loading="lazy">
+        <figcaption>Модель → автогенерация → оценка файла → применение. В git уходят миграции, а база собирается ими.</figcaption>
+      </figure>
+
+      <p>Важно: <b>база никогда не пересоздаётся</b> ради новой схемы. На проде в ней данные. Мы накатываем изменения поверх, а если что-то пошло не так — откатываем миграцию. Пересоздать базу можно только локально, и то не как способ «поменять схему».</p>
+    </section>
+
+    <section class="section" id="init">
+      <div class="kicker">Установка</div>
+      <h2 class="h2"><span class="badge">⚙️</span>alembic init и два файла настроек</h2>
+      <p>Ставим Alembic в venv проекта и инициализируем прямо в <code class="inl">polka/</code>. Шаблон <code class="inl">async</code> умеет работать с асинхронным движком через asyncpg — это тот же драйвер, что у приложения.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">pip install alembic
+alembic init -t async alembic</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">Creating directory /…/polka/alembic ...  done
+Creating directory /…/polka/alembic/versions ...  done
+Generating /…/polka/alembic/script.py.mako ...  done
+Generating /…/polka/alembic/env.py ...  done
+Generating /…/polka/alembic/README ...  done
+Generating /…/polka/alembic.ini ...  done
+Please edit configuration/connection/logging settings in
+/…/polka/alembic.ini before proceeding.</code></pre>
+      </div>
+
+      <p>Появились <code class="inl">alembic.ini</code> — настройки инструмента, и каталог <code class="inl">alembic/</code> с <code class="inl">env.py</code> и папкой <code class="inl">versions/</code>. В <code class="inl">alembic.ini</code> нас интересуют три строки:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">alembic.ini</span><span class="codecard__badge">ini</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-ini">script_location = %(here)s/alembic
+prepend_sys_path = .
+sqlalchemy.url =</code></pre>
+      </div>
+
+      <p><code class="inl">prepend_sys_path</code> добавляет корень проекта в <code class="inl">sys.path</code>, чтобы <code class="inl">import app.orm</code> работал из миграций. URL оставляем пустым — он берётся из настроек приложения, как и всё остальное. Для этого правим <code class="inl">env.py</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">alembic/env.py · правки</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from alembic import context
+
+from app.orm import Base
+from app.settings import settings
+
+config = context.config
+
+# URL берём из настроек приложения, а не из alembic.ini
+config.set_main_option("sqlalchemy.url", settings.database_url)
+
+# Метаданные, с которыми сверяется база при autogenerate
+target_metadata = Base.metadata</code></pre>
+      </div>
+
+      <p>Дальше <code class="inl">env.py</code> сам создаёт асинхронный движок, берёт соединение и запускает миграции. Шаблон уже написан, нам осталось только подставить URL и метаданные. <code class="inl">settings.database_url</code> — та же переменная <code class="inl">DATABASE_URL</code> из <code class="inl">.env</code>, что у приложения: одна строка подключения на всех.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">.env</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">DATABASE_URL=postgresql+asyncpg://postgres@127.0.0.1:5544/polka</code></pre>
+      </div>
+
+    </section>
+
+    <section class="section" id="first">
+      <div class="kicker">Первая</div>
+      <h2 class="h2"><span class="badge">1️⃣</span>Autogenerate: пустая база → начальная схема</h2>
+      <p>База пустая, модели уже описывают три таблицы. Команда <code class="inl">revision --autogenerate</code> сравнивает метаданные с базой и пишет миграцию. Она же выводит, что заметила:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">alembic revision --autogenerate -m "initial schema"</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.schemas
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.tables
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.types
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.constraints
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.defaults
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.comments
+INFO  [alembic.autogenerate.compare.tables] Detected added table 'links'
+INFO  [alembic.autogenerate.compare.tables] Detected added table 'tags'
+INFO  [alembic.autogenerate.compare.tables] Detected added table 'link_tags'
+Generating /…/alembic/versions/ceb97d74d495_initial_schema.py ...  done</code></pre>
+      </div>
+
+      <p>Файл переименован в <code class="inl">alembic/versions/0001_initial.py</code>: на цепочку миграций влияет <code class="inl">revision</code> внутри файла, а не его имя. В файле оказались обе функции. <code class="inl">upgrade</code> создаёт таблицы, <code class="inl">downgrade</code> удаляет их в обратном порядке — сначала связующую, потом справочники.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">alembic/versions/0001_initial.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from alembic import op
+import sqlalchemy as sa
+
+# revision identifiers, used by Alembic.
+revision = "ceb97d74d495"
+down_revision = None
+
+
+def upgrade() -> None:
+    """Upgrade schema."""
+    # ### commands auto generated by Alembic - please adjust! ###
+    op.create_table('links',
+    sa.Column('id', sa.Integer(), nullable=False),
+    sa.Column('url', sa.Text(), nullable=False),
+    sa.Column('title', sa.Text(), nullable=False),
+    sa.Column('description', sa.Text(), nullable=True),
+    sa.Column('is_public', sa.Boolean(), server_default=sa.text('false'), nullable=False),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+    sa.PrimaryKeyConstraint('id'),
+    sa.UniqueConstraint('url')
+    )
+    op.create_table('tags',
+    sa.Column('id', sa.Integer(), nullable=False),
+    sa.Column('name', sa.String(length=50), nullable=False),
+    sa.PrimaryKeyConstraint('id'),
+    sa.UniqueConstraint('name')
+    )
+    op.create_table('link_tags',
+    sa.Column('link_id', sa.Integer(), nullable=False),
+    sa.Column('tag_id', sa.Integer(), nullable=False),
+    sa.ForeignKeyConstraint(['link_id'], ['links.id'], ondelete='CASCADE'),
+    sa.ForeignKeyConstraint(['tag_id'], ['tags.id'], ondelete='CASCADE'),
+    sa.PrimaryKeyConstraint('link_id', 'tag_id')
+    )
+    # ### end Alembic commands ###
+
+
+def downgrade() -> None:
+    """Downgrade schema."""
+    # ### commands auto generated by Alembic - please adjust! ###
+    op.drop_table('link_tags')
+    op.drop_table('tags')
+    op.drop_table('links')
+    # ### end Alembic commands ###</code></pre>
+      </div>
+
+      <div class="note">
+        <div class="callout__title">💡 id ревизии у тебя будет свой</div>
+        <p><code class="inl">revision</code> генерируется случайно: <code class="inl">autogenerate</code> создаёт его сам, поэтому в твоём файле будет другой набор букв и цифр. В курсе показан id эталонного прогона — сверяй структуру миграции и цепочку (<code class="inl">down_revision</code>), а не буквы id.</p>
+      </div>
+
+      <p>Накатываем и проверяем, куда пришла база:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">alembic upgrade head
+alembic current
+alembic history</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> ceb97d74d495, initial schema
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+ceb97d74d495 (head)
+&lt;base&gt; -> ceb97d74d495 (head), initial schema</code></pre>
+      </div>
+
+      <p><code class="inl">current</code> показывает, где база сейчас. <code class="inl">history</code> — цепочку ревизий, стрелками от базы к голове. В psql появились три таблицы и служебная <code class="inl">alembic_version</code> с одной строкой — номером применённой ревизии.</p>
+    </section>
+
+    <section class="section" id="second">
+      <div class="kicker">Вторая</div>
+      <h2 class="h2"><span class="badge">2️⃣</span>Индекс: автогенерация не всё создаёт</h2>
+      <p>Вчерашний поиск по <code class="inl">ILIKE</code> лечился GIN-индексом с <code class="inl">pg_trgm</code>. Опишем индекс в модели — и пусть Alembic сделает миграцию. Но всё это проделаем на <b>копии проекта</b>: <code class="inl">cp -a polka polka-trial</code>, отдельная база <code class="inl">polka_trial</code> и подменённый в <code class="inl">.env</code> копии URL. Так подводные камни видны, а в самой «Полке» не остаётся лишних ревизий.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/orm.py · индекс в модели</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from sqlalchemy import Index
+
+class LinkRow(Base):
+    __tablename__ = "links"
+
+    __table_args__ = (
+        Index(
+            "idx_links_title_trgm",
+            "title",
+            postgresql_using="gin",
+            postgresql_ops={"title": "gin_trgm_ops"},
+        ),
+    )</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">alembic revision --autogenerate -m "search index for title"</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">INFO  [alembic.autogenerate.compare.constraints]
+      Detected added index 'idx_links_title_trgm' on '('title',)'
+Generating /…/alembic/versions/779063e2bab8_search_index_for_title.py ...  done</code></pre>
+      </div>
+
+      <p>В файле появилась строка <code class="inl">op.create_index(..., postgresql_using='gin', postgresql_ops={'title': 'gin_trgm_ops'})</code>. Кажется, всё хорошо. Запускаем:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">alembic upgrade head</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · ошибка</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">sqlalchemy.exc.ProgrammingError: (sqlalchemy.dialects.postgresql.asyncpg.ProgrammingError) operator class "gin_trgm_ops" does not exist for access method "gin"
+[SQL: CREATE INDEX idx_links_title_trgm ON links USING gin (title gin_trgm_ops)]
+(Background on this error at: https://sqlalche.me/e/21/f405)</code></pre>
+      </div>
+
+      <p>Ошибка честная: <code class="inl">gin_trgm_ops</code> — это операторный класс из расширения <code class="inl">pg_trgm</code>, а расширение в базе не установлено. Autogenerate про расширения не знает: он сравнивает таблицы, колонки, индексы и констрейнты, но не «окружение» базы. Правка руками — одна строка перед созданием индекса:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">alembic/versions/779063e2bab8…py · upgrade</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">def upgrade() -> None:
+    # Руками: autogenerate не знает про расширения,
+    # без него gin_trgm_ops не существует
+    op.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
+    op.create_index('idx_links_title_trgm', 'links', ['title'],
+                    unique=False, postgresql_using='gin',
+                    postgresql_ops={'title': 'gin_trgm_ops'})</code></pre>
+      </div>
+
+      <p>После правки <code class="inl">upgrade head</code> проходит. И тут же вылезает вторая особенность: <b>применённую миграцию не редактируют</b>. Если файл уже у коллег, правка создаст у них и у тебя разные схемы. Поэтому правим до первого применения или добавляем новую ревизию.</p>
+    </section>
+
+    <section class="section" id="third">
+      <div class="kicker">Третья</div>
+      <h2 class="h2"><span class="badge">3️⃣</span>Пустая миграция и alembic check</h2>
+      <p>Дальше история поучительная. Второй trgm-индекс — по <code class="inl">url</code> — мы вчера уже создали руками в psql. Добавляем его в модель и запускаем автогенерацию. Ожидаемо увидеть <code class="inl">create_index</code>, но файл получается вот таким:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">alembic/versions/4d42a8b87797…py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">def upgrade() -> None:
+    """Upgrade schema."""
+    # ### commands auto generated by Alembic - please adjust! ###
+    pass
+    # ### end Alembic commands ###</code></pre>
+      </div>
+
+      <p>Почему пусто? Autogenerate сравнивает <b>метаданные с текущей базой</b>. Индекс в базе уже есть (мы создали его руками), в модели теперь тоже — расхождения нет, значит и миграции нет. На чистой базе такая миграция ничего не создаст. Это и есть главный практический вывод: <b>миграция проверяется на пустой базе</b>.</p>
+
+      <p>Правку делаем руками: расширение плюс индекс. Обязательно пишем и <code class="inl">downgrade</code> — иначе откат оставит индекс висеть.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">alembic/versions/4d42a8b87797…py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">def upgrade() -> None:
+    # Автогенерация пустая: индекс уже создан руками в день 32.
+    # На чистой базе без этих строк индекса не будет — правим руками.
+    op.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
+    op.create_index('idx_links_url_trgm', 'links', ['url'],
+                    unique=False, postgresql_using='gin',
+                    postgresql_ops={'url': 'gin_trgm_ops'})
+
+
+def downgrade() -> None:
+    op.drop_index('idx_links_url_trgm', table_name='links',
+                  postgresql_using='gin',
+                  postgresql_ops={'url': 'gin_trgm_ops'})</code></pre>
+      </div>
+
+      <p>Проверяем на чистой базе — это отдельная база, которую мы создаём только для проверки. Строку подключения подменяем переменной окружения, настройки читают её раньше <code class="inl">.env</code>:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">createdb -h 127.0.0.1 -p 5544 -U postgres polka_fresh
+DATABASE_URL="postgresql+asyncpg://postgres@127.0.0.1:5544/polka_fresh" \
+  alembic upgrade head</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> ceb97d74d495, initial schema
+INFO  [alembic.runtime.migration] Running upgrade ceb97d74d495 -> 779063e2bab8, search index for title
+INFO  [alembic.runtime.migration] Running upgrade 779063e2bab8 -> 4d42a8b87797, search index for url</code></pre>
+      </div>
+
+      <p>В копии все три ревизии применились, оба trgm-индекса на месте. Так и проверяется «миграции в git»: берём пустую базу, запускаем <code class="inl">upgrade head</code>, получаем рабочую схему. Если не получается — миграция неполная.</p>
+
+      <p>У Alembic есть и встроенная проверка расхождений: <code class="inl">alembic check</code>. Она отвечает, есть ли в базе и моделях разница, которую не описали миграцией. До того как мы добавили индекс в модель, команда честно ругалась:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal · alembic check</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+…
+INFO  [alembic.autogenerate.compare.constraints] Detected removed index 'idx_links_url_trgm' on 'links'
+ERROR [alembic.util.messaging] New upgrade operations detected: [('remove_index', Index('idx_links_url_trgm', Column('url', TEXT(), table=&lt;links&gt;, nullable=False)))]
+FAILED: New upgrade operations detected: [('remove_index', Index('idx_links_url_trgm', Column('url', TEXT(), table=&lt;links&gt;, nullable=False)))]</code></pre>
+      </div>
+
+      <p>После правки и применения — тишина, на которую можно опереться в CI:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal · alembic check</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+…
+INFO  [alembic.ddl.postgresql] Detected sequence named 'links_id_seq' as owned by integer column 'links(id)', assuming SERIAL and omitting
+INFO  [alembic.ddl.postgresql] Detected sequence named 'tags_id_seq' as owned by integer column 'tags(id)', assuming SERIAL and omitting
+No new upgrade operations detected.</code></pre>
+      </div>
+      <p>Копия своё дело сделала: обе ловушки увидели, а «Полка» осталась на одной ревизии <code class="inl">ceb97d74d495</code>. Теперь переносим вывод в проект — дописываем расширение и индексы прямо в <code class="inl">0001_initial.py</code>. Отдельные файлы ревизий в проекте не нужны: файла ещё нет в git, а новая ревизия только повторяла бы ручной индекс из дня 32.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">alembic/versions/0001_initial.py · индексы</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">def upgrade() -> None:
+    """Upgrade schema."""
+    # ### commands auto generated by Alembic - please adjust! ###
+    # ... три create_table из первой части ...
+
+    # Индексы из дня 32: autogenerate не создаёт расширения,
+    # поэтому расширение и индексы дописаны руками до первого применения.
+    op.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
+    op.create_index('idx_links_title_trgm', 'links', ['title'],
+                    unique=False, postgresql_using='gin',
+                    postgresql_ops={'title': 'gin_trgm_ops'})
+    op.create_index('idx_links_url_trgm', 'links', ['url'],
+                    unique=False, postgresql_using='gin',
+                    postgresql_ops={'url': 'gin_trgm_ops'})
+    op.create_index('idx_links_created', 'links',
+                    [sa.text('created_at DESC'), sa.text('id DESC')],
+                    unique=False)
+    # ### end Alembic commands ###</code></pre>
+      </div>
+
+      <p>Формально мы правим уже накатанную миграцию — и это исключение, которое надо понимать. Файла ещё нет в git, база только наша локальная, на прод ничего не уехало. Поэтому откатываем её до пустой и применяем заново:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">alembic downgrade base
+alembic upgrade head
+alembic current
+alembic history</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running downgrade ceb97d74d495 -> , initial schema
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> ceb97d74d495, initial schema
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+ceb97d74d495 (head)
+&lt;base&gt; -> ceb97d74d495 (head), initial schema</code></pre>
+      </div>
+
+      <p>Одна ревизия вместо трёх, и в ней сразу всё нужное. Проверяем глазами по индексам:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">psql · \di</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">                         List of relations
+ Schema |         Name         | Type  |  Owner   |      Table      
+--------+----------------------+-------+----------+-----------------
+ public | alembic_version_pkc  | index | postgres | alembic_version
+ public | idx_links_created    | index | postgres | links
+ public | idx_links_title_trgm | index | postgres | links
+ public | idx_links_url_trgm   | index | postgres | links
+ public | link_tags_pkey       | index | postgres | link_tags
+ public | links_pkey           | index | postgres | links
+ public | links_url_key        | index | postgres | links
+ public | tags_name_key        | index | postgres | tags
+ public | tags_pkey            | index | postgres | tags
+(9 rows)</code></pre>
+      </div>
+
+      <p>Вот это и уходит в git: один файл, одна строка в <code class="inl">alembic_version</code>, оба GIN-индекса и составной индекс под листинг. Копию <code class="inl">polka-trial</code> можно удалить — она была тренажёром.</p>
+
+    </section>
+
+    <section class="section" id="rollback">
+      <div class="kicker">Откат</div>
+      <h2 class="h2"><span class="badge">↩️</span>downgrade и история</h2>
+      <p>Обратный ход — не роскошь, а страховка. <code class="inl">alembic downgrade -1</code> откатывает последнюю ревизию. У нас она одна, поэтому база возвращается к пустой: таблицы и индексы удаляются, <code class="inl">current</code> молчит, а <code class="inl">history</code> показывает единственную ревизию.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">alembic downgrade -1
+alembic current
+alembic history</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running downgrade ceb97d74d495 -> , initial schema
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+&lt;base&gt; -> ceb97d74d495 (head), initial schema</code></pre>
+      </div>
+
+      <p>Обратно — <code class="inl">upgrade head</code>, и база снова на голове: таблицы и индексы вернулись. Вся эта машинерия полезна ровно потому, что база помнит свою ревизию: <code class="inl">alembic_version</code> — одна строка, одна колонка, и от неё зависит всё.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Правила, которые дешевле соблюдать</div>
+        <p>Миграции коммитятся в git вместе с кодом. Применяем их отдельным шагом деплоя, а не в <code class="inl">lifespan</code>. Уже применённую миграцию не правим — добавляем новую. Единственное исключение — локальная база и файл, который ещё не в git: как с индексами в <code class="inl">0001</code>. Любую миграцию проверяем на чистой базе и смотрим <code class="inl">downgrade</code>. И да: <code class="inl">alembic check</code> в CI ловит модель, изменённую без миграции.</p>
+      </div>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Где миграции ломаются</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ create_all вместо миграций</div>
+          <div class="error-card__row"><b>Причина:</b> новая колонка в модели — старая таблица не меняется, приложение падает на старте.</div>
+          <div class="error-card__row"><b>Лечение:</b> все изменения схемы — только ревизиями; <code class="inl">create_all</code> оставить для одноразовых тестов.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Правка применённой миграции</div>
+          <div class="error-card__row"><b>Причина:</b> у тебя файл уже накатан, у коллеги — нет; базы разъезжаются, <code class="inl">downgrade</code> ломается.</div>
+          <div class="error-card__row"><b>Лечение:</b> применённую миграцию не трогать; новое изменение — новая ревизия.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Пустая autogenerate</div>
+          <div class="error-card__row"><b>Причина:</b> объект уже создан в базе руками, метаданные и база совпали — миграция вышла пустой.</div>
+          <div class="error-card__row"><b>Лечение:</b> проверить на чистой базе; дописать <code class="inl">op.create_index</code>/<code class="inl">op.execute</code> руками.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Нет downgrade</div>
+          <div class="error-card__row"><b>Причина:</b> автогенерация иногда оставляет <code class="inl">pass</code> или пустую функцию — откат не работает.</div>
+          <div class="error-card__row"><b>Лечение:</b> всегда писать обратные операции и проверять <code class="inl">downgrade -1</code> на копии базы.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 35 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Переведи схему «Полки» на Alembic.</b> Инициализируй Alembic с async-шаблоном, подключи URL из настроек и <code class="inl">Base.metadata</code>, сгенерируй начальную миграцию и доведи её до рабочей: расширение <code class="inl">pg_trgm</code>, индексы по <code class="inl">title</code> и <code class="inl">url</code> и составной индекс под листинг должны появляться на чистой базе одной командой <code class="inl">upgrade head</code>. На копии потренируйся с отдельными ревизиями и посмотри, почему миграция бывает пустой. Проверь всё на чистой базе.</p>
+        <ul class="criteria">
+          <li><code class="inl">alembic.ini</code> не содержит строки подключения; URL берётся из <code class="inl">Settings.database_url</code>.</li>
+          <li><code class="inl">env.py</code> импортирует <code class="inl">Base</code> из <code class="inl">app.orm</code>, <code class="inl">target_metadata = Base.metadata</code>.</li>
+          <li>Первая ревизия создаёт <code class="inl">links</code>, <code class="inl">tags</code>, <code class="inl">link_tags</code>; <code class="inl">downgrade</code> удаляет их в обратном порядке.</li>
+          <li>GIN-индексы создаются миграцией вместе с <code class="inl">CREATE EXTENSION IF NOT EXISTS pg_trgm</code>.</li>
+          <li>На чистой базе <code class="inl">alembic upgrade head</code> проходит без ручных шагов; <code class="inl">alembic check</code> молчит.</li>
+          <li><code class="inl">alembic downgrade -1</code> откатывает последнюю ревизию и не оставляет мусора.</li>
+          <li>Все файлы миграций в git; <code class="inl">alembic_version</code> руками не трогаем.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>Пустая база + <code>upgrade head</code></td><td>3 таблицы, 2 GIN-индекса, <code>alembic_version</code> на голове</td></tr>
+              <tr><td>Повторный <code>upgrade head</code></td><td>Вывод: «already up to date», без ошибок</td></tr>
+              <tr><td><code>downgrade -1</code></td><td>Таблицы и индексы удалены, база вернулась к пустой</td></tr>
+              <tr><td><code>alembic check</code></td><td>No new upgrade operations detected</td></tr>
+              <tr><td>Правка модели без миграции</td><td><code>check</code> ругается и падает с ненулевым кодом</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <p>Минимум, который нужен: правки в <code class="inl">env.py</code> и один файл ревизии <code class="inl">0001_initial.py</code>. <code class="inl">env.py</code> — как в разделе установки. Ниже — что дописать в <code class="inl">upgrade</code>: расширение и индексы. Обратный ход удаляет их в обратном порядке.</p>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">alembic/versions/0001_initial.py · индексы</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">revision = "ceb97d74d495"
+down_revision = None
+
+
+def upgrade() -> None:
+    # ... create_table для links, tags, link_tags ...
+
+    op.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
+    op.create_index(
+        "idx_links_title_trgm", "links", ["title"],
+        unique=False, postgresql_using="gin",
+        postgresql_ops={"title": "gin_trgm_ops"},
+    )
+    op.create_index(
+        "idx_links_url_trgm", "links", ["url"],
+        unique=False, postgresql_using="gin",
+        postgresql_ops={"url": "gin_trgm_ops"},
+    )
+    op.create_index(
+        "idx_links_created", "links",
+        [sa.text("created_at DESC"), sa.text("id DESC")],
+        unique=False,
+    )
+
+
+def downgrade() -> None:
+    # ... drop_table в обратном порядке ...
+    op.drop_index("idx_links_created", table_name="links")
+    op.drop_index("idx_links_url_trgm", table_name="links")
+    op.drop_index("idx_links_title_trgm", table_name="links")</code></pre>
+          </div>
+          </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 4 минуты · команды Alembic</div>
+      <p>По памяти: чем миграция отличается от <code class="inl">create_all</code>; что лежит в <code class="inl">alembic_version</code>; какие две правки нужны в <code class="inl">env.py</code>; что делает <code class="inl">revision --autogenerate</code>; почему <code class="inl">upgrade</code> упал на <code class="inl">gin_trgm_ops</code>; почему миграция может получиться пустой; зачем <code class="inl">alembic check</code> и <code class="inl">downgrade -1</code>.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>Миграция — версионированный файл, <code class="inl">create_all</code> — одноразовое создание отсутствующего. <code class="inl">alembic_version</code> хранит номер текущей ревизии. В <code class="inl">env.py</code> — URL из настроек и <code class="inl">target_metadata = Base.metadata</code>. Autogenerate сравнивает метаданные с базой и пишет <code class="inl">upgrade</code>/<code class="inl">downgrade</code>. Ошибка — нет расширения <code class="inl">pg_trgm</code>; лечится <code class="inl">op.execute</code>. Пустая миграция — объект уже есть в базе. Check ловит расхождения, downgrade откатывает.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li><code class="inl">create_all</code> создаёт отсутствующее, но не меняет существующую схему — на проде нужны миграции.</li>
+        <li><code class="inl">alembic init -t async alembic</code>; в <code class="inl">env.py</code> — URL из настроек и <code class="inl">target_metadata</code>.</li>
+        <li>Autogenerate — черновик: расширения, данные и часть констрейнтов он не создаёт; файл проверяем руками.</li>
+        <li>Миграция проверяется на чистой базе: <code class="inl">upgrade head</code> с нуля должна давать рабочую схему.</li>
+        <li><code class="inl">alembic current</code> и <code class="inl">history</code> показывают состояние; <code class="inl">downgrade -1</code> — откат.</li>
+        <li>Миграции живут в git; применённые — не правим; долгие миграции — отдельным шагом деплоя, не в <code class="inl">lifespan</code>.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 34</div>
+        <p>Схема теперь собирается из файлов: у коллеги и на проде будет то же самое. Но схема — это ещё не сохранность данных. Один запрос меняет две таблицы: ссылку и её теги.</p>
+        <p>Завтра — транзакции: что делать, если вставка тегов упала посередине, как откатить половину работы и как поймать <code class="inl">IntegrityError</code>, когда ссылка с таким адресом уже есть.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 33 · «Alembic: миграции»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+</body>
+</html>

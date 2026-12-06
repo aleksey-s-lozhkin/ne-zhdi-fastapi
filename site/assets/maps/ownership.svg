@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 720" width="1000" height="720" role="img" aria-labelledby="t d">
+  <title id="t">Владение ссылкой: чужой id даёт 404, а не 403</title>
+  <desc id="d">У ссылки есть owner_id: строка таблицы links знает пользователя. Запрос чужой ссылки с токеном другого пользователя ищет строку по id и owner_id сразу, ничего не находит и получает 404 — так сервер не подтверждает, что чужая ссылка существует, и IDOR не работает. Внизу таблица кодов: 401 — нет токена или он невалиден, 403 — токен валиден, но прав нет, 404 — объекта нет или он чужой. Публичная ссылка с is_public читается любым.</desc>
+
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#3d2b1f"/>
+    </marker>
+  </defs>
+
+  <!-- заголовок -->
+  <rect x="32" y="22" width="6" height="28" rx="3" fill="#e3530f"/>
+  <text x="52" y="45" font-family="Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#241d16">Приватность: у ссылки есть владелец</text>
+  <text x="52" y="72" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">чужой id не должен работать — и не должен выдавать, что он существует</text>
+
+  <!-- ==================== панель 1: данные ==================== -->
+  <g>
+    <rect x="24" y="108" width="464" height="300" rx="16" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <circle cx="46" cy="131" r="13" fill="#e3530f"/>
+    <text x="46" y="137" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#fffdf7">1</text>
+    <text x="68" y="136" font-family="Inter, Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#241d16">в таблице есть owner_id</text>
+    <text x="46" y="160" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">links.owner_id → users.id</text>
+
+    <text x="44" y="196" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#7a6a58">id</text>
+    <text x="130" y="196" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#7a6a58">owner_id</text>
+    <text x="286" y="196" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#7a6a58">is_public</text>
+    <text x="400" y="196" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#7a6a58">чья</text>
+    <path d="M 44 206 H 464" fill="none" stroke="#e3d7c2" stroke-width="1.5"/>
+
+    <text x="44" y="236" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#241d16">42</text>
+    <text x="130" y="236" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#0f766e">1</text>
+    <text x="286" y="236" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">false</text>
+    <text x="400" y="236" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">Ася</text>
+
+    <text x="44" y="264" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#241d16">43</text>
+    <text x="130" y="264" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#be123c">2</text>
+    <text x="286" y="264" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">false</text>
+    <text x="400" y="264" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">Марк</text>
+
+    <text x="44" y="292" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#241d16">44</text>
+    <text x="130" y="292" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#7a6a58">null</text>
+    <text x="286" y="292" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#15803d">true</text>
+    <text x="400" y="292" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">—</text>
+
+    <text x="44" y="332" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">owner_id = null — старая анонимная ссылка</text>
+    <text x="44" y="358" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">is_public = true — читает любой</text>
+    <text x="44" y="384" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">список /links по умолчанию — только свой</text>
+  </g>
+
+  <!-- ==================== панель 2: запрос чужого ==================== -->
+  <g>
+    <rect x="512" y="108" width="464" height="300" rx="16" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <circle cx="534" cy="131" r="13" fill="#0f766e"/>
+    <text x="534" y="137" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#fffdf7">2</text>
+    <text x="556" y="136" font-family="Inter, Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#241d16">Ася просит ссылку 43</text>
+    <text x="534" y="160" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">в токене sub = 1, у ссылки owner_id = 2</text>
+
+    <rect x="532" y="190" width="424" height="52" rx="10" fill="#fffdf7" stroke="#d8c9ad" stroke-width="1.6"/>
+    <text x="548" y="214" font-family="JetBrains Mono, Menlo, monospace" font-size="16" font-weight="700" fill="#241d16">GET /links/43</text>
+    <text x="548" y="236" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#7a6a58">Authorization: Bearer …</text>
+
+    <path d="M 744 244 L 744 258" fill="none" stroke="#3d2b1f" stroke-width="2.4" marker-end="url(#arr)"/>
+
+    <rect x="532" y="262" width="424" height="52" rx="10" fill="#d9f1ef" stroke="#0f766e" stroke-width="1.8"/>
+    <text x="548" y="286" font-family="JetBrains Mono, Menlo, monospace" font-size="16" font-weight="700" fill="#0f766e">WHERE id = 43</text>
+    <text x="548" y="308" font-family="JetBrains Mono, Menlo, monospace" font-size="16" font-weight="700" fill="#0f766e">AND owner_id = 1</text>
+
+    <path d="M 744 316 L 744 330" fill="none" stroke="#3d2b1f" stroke-width="2.4" marker-end="url(#arr)"/>
+
+    <rect x="532" y="334" width="424" height="56" rx="10" fill="#ffe4e8" stroke="#be123c" stroke-width="2"/>
+    <text x="548" y="358" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#be123c">0 строк → 404 Not Found</text>
+    <text x="548" y="380" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">как будто ссылки 43 не существует</text>
+  </g>
+
+  <!-- ==================== 403 против 404 ==================== -->
+  <g>
+    <rect x="24" y="424" width="464" height="96" rx="12" fill="#ffe4e8" stroke="#be123c" stroke-width="2"/>
+    <text x="44" y="452" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#be123c">403 рассказал бы лишнее</text>
+    <text x="44" y="476" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">«объект есть, но он не твой»</text>
+    <text x="44" y="500" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">значит, можно перебирать id и искать чужие</text>
+
+    <rect x="512" y="424" width="464" height="96" rx="12" fill="#ddf3e4" stroke="#15803d" stroke-width="2"/>
+    <text x="532" y="452" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#15803d">404 молчит</text>
+    <text x="532" y="476" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">чужое и несуществующее — одинаково</text>
+    <text x="532" y="500" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">IDOR: угадал id — всё равно 404</text>
+  </g>
+
+  <!-- ==================== таблица кодов ==================== -->
+  <g>
+    <rect x="24" y="532" width="952" height="164" rx="14" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <text x="44" y="564" font-family="Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#241d16">код</text>
+    <text x="150" y="564" font-family="Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#241d16">когда</text>
+    <text x="640" y="564" font-family="Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#241d16">что видит клиент</text>
+    <path d="M 44 574 H 956" fill="none" stroke="#e3d7c2" stroke-width="1.5"/>
+
+    <text x="44" y="600" font-family="JetBrains Mono, Menlo, monospace" font-size="16" font-weight="700" fill="#a33d0b">401</text>
+    <text x="150" y="600" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">нет токена, он просрочен или битый</text>
+    <text x="640" y="600" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">Not authenticated</text>
+
+    <text x="44" y="626" font-family="JetBrains Mono, Menlo, monospace" font-size="16" font-weight="700" fill="#a33d0b">403</text>
+    <text x="150" y="626" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">токен валиден, но прав нет</text>
+    <text x="640" y="626" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">Not enough permissions</text>
+
+    <text x="44" y="652" font-family="JetBrains Mono, Menlo, monospace" font-size="16" font-weight="700" fill="#a33d0b">404</text>
+    <text x="150" y="652" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">объекта нет — или он чужой</text>
+    <text x="640" y="652" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">Not Found</text>
+
+    <text x="44" y="680" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">существование не подтверждаем: и для чужого, и для удалённого — один и тот же 404</text>
+  </g>
+</svg>

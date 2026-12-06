@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 62. Финал — Не жди</title>
+<meta name="description" content="Финал курса: README и описание API, openapi.json, запуск «Кладовой» одной командой через docker compose, чек-лист «курс закрыт», ретроспектива восьми частей, карта «что дальше» и Петля №7 — устный экзамен из 30 вопросов по всему курсу.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+</head>
+<body data-page="day-62" data-part="8">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🏁</span>
+      <span class="brand__title">Не жди<small>День 62 · финал</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>62</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 62 · Часть VIII. Капстоун</div>
+      <h1>Финал</h1>
+      <p class="dayhead__lead">Код написан, тесты зелёные, ревью пройдено. Но проект, о котором знаешь только ты, — это черновик. Сегодня пишем README, за который не стыдно, отдаём API наружу через <code class="inl">openapi.json</code> и запускаем «Кладовую» одной командой. А потом закрываем курс: чек-лист «что умею», ретроспектива восьми частей, карта «что дальше» и Петля №7 — тридцать вопросов по всему, что было за 62 дня.</p>
+      <div class="meta">
+        <span class="chip">⏱ 40–50 минут · финал</span>
+        <span class="chip">📖 README и OpenAPI</span>
+        <span class="chip">🐳 compose up</span>
+        <span class="chip">🎓 экзамен: 30 вопросов</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Сдачу объекта принимают не по словам «всё работает», а по документации и ключам. Инженер приходит на пустую площадку, открывает папку с инструкцией и запускает всё сам.</p>
+        <p>Сегодня ты пишешь эту инструкцию для «Кладовой» — и заодно для себя, каким ты стал за 62 дня. Последний день курса, и он же первый день твоего собственного проекта.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 5 минут</div>
+      <p class="small">Три вопроса по всему курсу — по одному из частей II, IV и VII. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Почему <code class="inl">gather</code> из десяти запросов по секунде занимает около секунды, а синхронный цикл — десять? <details><summary>Показать ответ</summary><p>Все десять корутин ждут ввод-вывод одновременно: loop переключается между ними, пока каждая спит. Синхронный код ждёт по одной, и ожидания складываются.</p></details></li>
+        <li>Зачем <code class="inl">selectinload</code>, если можно лениво подгрузить связи? <details><summary>Показать ответ</summary><p>В async ленивая загрузка на грязном объекте бросает <code class="inl">MissingGreenlet</code>, а на списке превращается в N+1: один запрос за списком и по запросу за каждую строку. <code class="inl">selectinload</code> грузит связи одним дополнительным запросом.</p></details></li>
+        <li>Почему миграции — отдельный шаг деплоя, а не строка в <code class="inl">lifespan</code>? <details><summary>Показать ответ</summary><p>При нескольких воркерах каждый процесс выполнит миграцию сам, получится гонка. База может быть недоступна секунду — приложение уйдёт в цикл рестартов. Схему приводит к нужной версии деплой, до старта кода.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="readme">
+      <div class="kicker">Разбор</div>
+      <h2 class="h2"><span class="badge">📖</span>README, который читают</h2>
+      <p>README — не украшение репозитория, а первая проверка проекта. Человек, который открыл его впервые, за две минуты должен понять: что это, как запустить, какие переменные окружения нужны и где смотреть API. Если для этого надо читать код — README не справился.</p>
+
+      <div class="term">
+        <div class="term__word">README как контракт запуска</div>
+        <p>Документ, по которому проект воспроизводится с нуля на чистой машине: команды, переменные, миграции, тесты, примеры. Не пересказ кода, а shortest path от клона до работающего сервиса.</p>
+        <p class="term__example">Инструкция к пожарному щиту на стене: не про устройство огнетушителя, а что делать прямо сейчас.</p>
+      </div>
+
+      <p>Порядок разделов простой и всегда один: что это → одна команда запуска → локальная разработка → переменные окружения → миграции → тесты → примеры запросов. Вот сокращённые фрагменты README «Кладовой» — настоящего файла из проекта: порядок разделов сохранён, часть строк опущена.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">README.md · начало</span><span class="codecard__badge">markdown</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text"># Кладовая
+
+API учёта домашних запасов: продукты и вещи с количеством и сроком
+годности, «что скоро испортится», статистика по категориям и выгрузка в CSV.
+
+FastAPI + PostgreSQL + SQLAlchemy 2 + Alembic. Аутентификация — OAuth2
+password flow, JWT (HS256), пароли — argon2id.
+
+## Запуск одной командой
+
+    docker compose up -d --build
+    curl -s localhost:8062/health
+
+## Переменные окружения
+
+| Переменная | Обязательна | Пример | Зачем |
+|---|---|---|---|
+| DATABASE_URL | да | postgresql+asyncpg://... | подключение к БД |
+| JWT_SECRET   | да | 32+ случайных символа | подпись JWT |
+| ACCESS_TOKEN_MINUTES | нет (30) | 30 | срок жизни токена |
+| DEBUG        | нет (false) | false | отладочный режим |</code></pre>
+      </div>
+
+      <p>Таблица переменных — не формальность. В ней колонка «обязательна» отделяет конфиг, без которого приложение не стартует, от настройки по умолчанию. Читатель сразу видит: <code class="inl">JWT_SECRET</code> надо придумать, остальное можно не трогать.</p>
+      <p>Примеры запросов в README должны быть копируемыми: одна переменная <code class="inl">BASE</code>, готовый <code class="inl">curl</code> на регистрацию, вход, создание запаса, список, статистику и CSV. Не «см. тесты» — человек без Python должен проверить сервис из терминала.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">README.md · примеры</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">BASE=http://127.0.0.1:8062
+
+curl -s -X POST $BASE/auth/register \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"anna@example.com","password":"secret-pass"}'
+
+TOKEN=$(curl -s -X POST $BASE/auth/token \
+  -d 'username=anna@example.com&password=secret-pass' \
+  | python -c 'import sys,json;print(json.load(sys.stdin)["access_token"])')
+
+curl -s -X POST $BASE/items -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Рис","category":"крупы","quantity":"2.5","unit":"кг","expires_on":"2027-06-01"}'
+
+curl -s "$BASE/items?expiring_in=7" -H "Authorization: Bearer $TOKEN"
+curl -s $BASE/stats -H "Authorization: Bearer $TOKEN"
+curl -s $BASE/items/export.csv -H "Authorization: Bearer $TOKEN" -o items.csv</code></pre>
+      </div>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Чего в README быть не должно</div>
+        <p>Настоящих секретов — <code class="inl">JWT_SECRET</code>, паролей, строк подключения с паролем. В репозитории живёт <code class="inl">.env.example</code> с заведомо учебными значениями, а рабочий <code class="inl">.env</code> закрыт <code class="inl">.gitignore</code>. И не обещай того, чего нет: «деплой на VPS» без VPS и «CI на GitHub» без репозитория — это не README, а wish-list.</p>
+      </div>
+    </section>
+
+    <section class="section" id="openapi">
+      <div class="kicker">Разбор</div>
+      <h2 class="h2"><span class="badge">🧾</span>Описание API и <code class="inl">openapi.json</code></h2>
+      <p>Второй документ проекта собирается сам. FastAPI читает аннотации, <code class="inl">response_model</code> и коды ответов и отдаёт <code class="inl">openapi.json</code> — машинное описание API. Тот же файл рисует Swagger на <code class="inl">/docs</code> и ReDoc на <code class="inl">/redoc</code>. Вот сокращённый фрагмент реального ответа «Кладовой» — две ручки из восьми, подробные схемы тел опущены:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">openapi.json · фрагмент ответа (сокращённо)</span><span class="codecard__badge">json</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-json">{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Кладовая",
+    "description": "Учёт домашних запасов: продукты и вещи, сроки годности, статистика и CSV.",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/items": {
+      "get": {"summary": "Список запасов", "tags": ["items"]},
+      "post": {"summary": "Создать запас", "tags": ["items"]}
+    },
+    "/items/{id}": {
+      "get": {"summary": "Один запас", "tags": ["items"]},
+      "patch": {"summary": "Изменить запас", "tags": ["items"]},
+      "delete": {"summary": "Удалить запас", "tags": ["items"]}
+    }
+  }
+}</code></pre>
+      </div>
+
+      <p>В настоящем ответе <code class="inl">paths</code> — объект, а не массив: ключ — путь, значение — операции по HTTP-методам. Восемь таких ключей покрывают все десять операций из спеки дня 59. Это и есть первая автоматическая проверка контракта: если ручка потерялась или переименовалась, дифф <code class="inl">openapi.json</code> покажет это раньше, чем пользователь.</p>
+
+      <div class="term">
+        <div class="term__word">OpenAPI</div>
+        <p>Стандарт описания HTTP API: пути, методы, параметры, схемы тел, коды ответов и схемы безопасности. Из него генерируют клиентов, документацию и тесты; он же нужен фронтенду, чтобы не спрашивать «а что тут в ответе».</p>
+        <p class="term__example">Чертёж детали: по нему токарь точит без звонков конструктору.</p>
+      </div>
+
+      <p>Проверь свой <code class="inl">openapi.json</code> на три вещи. Первая: у защищённых путей есть замок и схема <code class="inl">OAuth2PasswordBearer</code> — значит, <code class="inl">Depends(get_current_user)</code> действительно на месте. Вторая: у ответов видны <code class="inl">response_model</code>-схемы, а не «any». Третья: коды <code class="inl">201</code>, <code class="inl">204</code> и <code class="inl">422</code> совпадают со спекой. Если документация врёт, виноват не Swagger, а аннотации.</p>
+      <p>Описание API — часть README: ссылка на <code class="inl">/docs</code> рядом с командой запуска экономит читателю полчаса. И не забудь <code class="inl">description</code> и <code class="inl">version</code>: это первые поля, которые видит человек в Swagger. Версия в примере — <code class="inl">0.1.0</code>, как в дне 60; <code class="inl">1.0.0</code> ставят к первому настоящему релизу, а не к учебному проекту.</p>
+    </section>
+
+    <section class="section" id="onecommand">
+      <div class="kicker">Разбор</div>
+      <h2 class="h2"><span class="badge">🐳</span>Запуск одной командой</h2>
+      <p>«Одна команда» — это не про магию, а про порядок. В «Кладовой» три сервиса: база, одноразовая миграция и приложение. Compose поднимает базу, ждёт её healthcheck, запускает <code class="inl">alembic upgrade head</code> и только после успешного выхода миграции стартует <code class="inl">app</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">compose.yaml · порядок запуска</span><span class="codecard__badge">yaml</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-yaml">services:
+  db:
+    image: postgres:16-alpine
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kladovaya -d kladovaya"]
+
+  migrate:
+    build: .
+    command: alembic upgrade head
+    depends_on:
+      db: { condition: service_healthy }
+
+  app:
+    build: .
+    ports: ["8062:8000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      db: { condition: service_healthy }</code></pre>
+      </div>
+
+      <p>Два условия <code class="inl">depends_on</code> — <code class="inl">service_healthy</code> и <code class="inl">service_completed_successfully</code> — заменяют самодельные <code class="inl">sleep 5</code>. База говорит «готова» через <code class="inl">pg_isready</code>, миграция завершается с кодом 0, и только тогда приложение занимает порт. Если миграция упала, <code class="inl">app</code> не стартует вовсе — это и нужно.</p>
+
+      <p>Проверено на этой машине: образы собраны, стек поднялся, <code class="inl">curl</code> через контейнер отвечает.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">$ docker compose up -d --build</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">Container kladovaya-db-1      Started
+Container kladovaya-db-1      Waiting
+Container kladovaya-db-1      Healthy
+Container kladovaya-migrate-1 Started
+Container kladovaya-migrate-1 Exited
+Container kladovaya-app-1     Started
+
+$ docker compose ps
+SERVICE   STATUS
+app       Up 4 seconds (health: starting)
+db        Up 8 seconds (healthy)
+
+$ curl -s -w '\nHTTP %{http_code}\n' localhost:8062/health
+{"status":"ok"}
+HTTP 200</code></pre>
+      </div>
+
+      <p>Первая миграция видна в логе отдельного контейнера: <code class="inl">Running upgrade -&gt; 59d6a1ec8ef0, users and items</code>. При повторном запуске она не выполнится — Alembic помнит версию в <code class="inl">alembic_version</code>. Данные при этом в томе и переживают <code class="inl">docker compose down</code>; удалить их можно только явно: <code class="inl">down -v</code>.</p>
+
+      <div class="tip">
+        <div class="callout__title">💡 Два пути в README</div>
+        <p>Compose — для «посмотреть быстро». Локальный venv — для разработки с <code class="inl">--reload</code>. В README должны быть оба, и оба проверены с чистой машины. Makefile с целями <code class="inl">make up</code>, <code class="inl">make test</code>, <code class="inl">make lint</code> — удобная обёртка, но не замена инструкции: <code class="inl">make</code> может не оказаться там, где читают README.</p>
+      </div>
+    </section>
+
+    <section class="section" id="checklist">
+      <div class="kicker">Итог</div>
+      <h2 class="h2"><span class="badge">🎓</span>Чек-лист «курс закрыт»</h2>
+      <p>Отмечай то, что можешь показать в репозитории или объяснить вслух. Незакрытый пункт — конкретный день на повторение.</p>
+      <div class="checklist">
+        <label class="check"><input type="checkbox" data-check="c1"><span>Объясняю, как устроен HTTP-запрос и чем 401 отличается от 403, а 404 — от 422.</span></label>
+        <label class="check"><input type="checkbox" data-check="c2"><span>Понимаю event loop: корутины, задачи, <code class="inl">gather</code>, таймауты, отмену, лимиты.</span></label>
+        <label class="check"><input type="checkbox" data-check="c3"><span>Знаю, когда <code class="inl">def</code>, а когда <code class="inl">async def</code>, и где блокирующий вызов убивает сервер.</span></label>
+        <label class="check"><input type="checkbox" data-check="c4"><span>Пишу FastAPI-приложение: роутеры, <code class="inl">Depends</code>, Pydantic-схемы, <code class="inl">response_model</code>, коды ответов.</span></label>
+        <label class="check"><input type="checkbox" data-check="c5"><span>Работаю с PostgreSQL через SQLAlchemy 2: сессии, транзакции, связи, <code class="inl">selectinload</code> и N+1.</span></label>
+        <label class="check"><input type="checkbox" data-check="c6"><span>Веду схему миграциями Alembic и умею накатить её на пустую базу.</span></label>
+        <label class="check"><input type="checkbox" data-check="c7"><span>Строю аутентификацию: argon2id, JWT, OAuth2 password flow, <code class="inl">get_current_user</code>, refresh и выход.</span></label>
+        <label class="check"><input type="checkbox" data-check="c8"><span>Закрываю IDOR: владелец из токена, чужой id → 404, права проверены парой пользователей.</span></label>
+        <label class="check"><input type="checkbox" data-check="c9"><span>Пишу тесты API: фикстуры, тестовая база, <code class="inl">ASGITransport</code>, права, пагинация, ошибки.</span></label>
+        <label class="check"><input type="checkbox" data-check="c10"><span>Держу <code class="inl">ruff</code> и <code class="inl">mypy</code> зелёными, знаю, что такое pre-commit и CI.</span></label>
+        <label class="check"><input type="checkbox" data-check="c11"><span>Собираю Dockerfile и compose: multi-stage, non-root, healthcheck, миграция отдельным сервисом.</span></label>
+        <label class="check"><input type="checkbox" data-check="c12"><span>Настраиваю прод-запуск: воркеры, graceful shutdown, конфиг из env, бэкап, логи с <code class="inl">request_id</code>, <code class="inl">/metrics</code>.</span></label>
+        <label class="check"><input type="checkbox" data-check="c13"><span>Сдал капстоун: «Кладовая» запускается одной командой, README и OpenAPI на месте, тесты и линтеры зелёные.</span></label>
+        <label class="check"><input type="checkbox" data-check="c14"><span>Могу объяснить любое решение в своём проекте: почему так, какие были альтернативы.</span></label>
+      </div>
+      <p>Если пунктов закрыто больше половины — курс отработал. Если меньше — вернись к двум-трём слабым частям, а не перечитывай всё подряд: у курса есть оглавление, а у тебя теперь есть свой проект, на котором видно, где тонко.</p>
+    </section>
+
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">45 минут · сдача «Кладовой»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Сдай проект так, будто его принимает незнакомый человек.</b> Не «покажи код», а отдай репозиторий, из которого всё запускается и проверяется без тебя.</p>
+        <ul class="criteria">
+          <li>README: что это, одна команда запуска, переменные, миграции, тесты, примеры <code>curl</code>.</li>
+          <li><code class="inl">openapi.json</code> отдаёт все ручки из спеки; у защищённых путей есть схема безопасности.</li>
+          <li><code class="inl">docker compose up -d --build</code> поднимает базу, миграцию и приложение; <code class="inl">/health</code> отвечает <code class="inl">200</code>.</li>
+          <li><code class="inl">pytest</code>, <code class="inl">ruff check app tests</code>, <code class="inl">mypy app</code> — зелёные; команды записаны в README.</li>
+          <li>Секретов в репозитории нет: только <code class="inl">.env.example</code>, рабочий <code class="inl">.env</code> в <code class="inl">.gitignore</code>.</li>
+          <li>Замечания ревью из дня 61 закрыты, повторный прогон в <code class="inl">notes/review-01.md</code>.</li>
+        </ul>
+        <p><b>Тест-кейсы сдачи:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>чистая машина: <code class="inl">docker compose up -d --build</code></td><td>три сервиса, <code class="inl">/health</code> → <code class="inl">200</code></td></tr>
+              <tr><td>перезапуск стека (<code class="inl">down</code> и снова <code class="inl">up</code>)</td><td>данные на месте, миграция не выполняется повторно</td></tr>
+              <tr><td><code class="inl">GET /openapi.json</code></td><td>все десять операций из спеки, схема <code class="inl">OAuth2PasswordBearer</code></td></tr>
+              <tr><td>запрос чужого <code class="inl">id</code> по инструкции из README</td><td><code class="inl">404</code>, формат <code class="inl">{"error": {...}}</code></td></tr>
+              <tr><td>человек запускает проект по README, не задавая вопросов</td><td>запустилось с первого раза</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <section class="section" id="retro">
+      <div class="kicker">Ретро</div>
+      <h2 class="h2"><span class="badge">🪞</span>Ретроспектива: восемь частей</h2>
+      <p>Честная ретроспектива — не «я всё понял», а «вот это было трудно, а это до сих пор не до конца». Ниже — типичный маршрут, по которому прошёл курс. Сверь со своим.</p>
+      <div class="table-wrap">
+        <table class="cases">
+          <thead><tr><th>Часть</th><th>Что понял</th><th>Что было трудно</th></tr></thead>
+          <tbody>
+            <tr><td>I. Веб и инструменты</td><td>Запрос — это метод, путь, заголовки и тело; клиент ждёт ответа и тратит время.</td><td>Первый venv и git: казалось, что ошибка в коде, а дело было в окружении.</td></tr>
+            <tr><td>II. Асинхронность</td><td>Корутина — объект; <code class="inl">await</code> отдаёт управление; <code class="inl">gather</code> не ускоряет CPU, а прячет ожидание.</td><td>Привыкнуть, что <code class="inl">time.sleep</code> в async останавливает весь сервер; отмена и <code class="inl">CancelledError</code>.</td></tr>
+            <tr><td>III. FastAPI с нуля</td><td>Маршрут — это функция с аннотациями; <code class="inl">Depends</code> — параметр, который готовит фреймворк.</td><td>Разница между <code class="inl">def</code> и <code class="inl">async def</code> на практике, а не на словах.</td></tr>
+            <tr><td>IV. Данные</td><td>Модель — схема таблицы, Pydantic-схема — контракт API; миграция — артефакт деплоя.</td><td>Связи и N+1; ленивая загрузка в async падает, нужен <code class="inl">selectinload</code>.</td></tr>
+            <tr><td>V. Настоящая асинхронность</td><td>Внешние API, кэш, лимиты, очереди, SSE/WebSocket — разные инструменты для разных ожиданий.</td><td>Держать единый формат ошибок и не тащить в async блокирующие вызовы.</td></tr>
+            <tr><td>VI. Аутентификация</td><td>Пароль — только хеш; JWT проверяют, а не читают; чужой id — это 404.</td><td>Refresh, cookie, отзыв токена: тут легко поверить, что «и так сойдёт».</td></tr>
+            <tr><td>VII. Качество и прод</td><td>Тесты, линтеры, Docker и наблюдаемость — не бюрократия, а способ спать ночью.</td><td>Уложить всё в одну команду; научиться читать логи и метрики, а не гадать.</td></tr>
+            <tr><td>VIII. Капстоун</td><td>Проект с нуля: сначала контракт, потом код, потом проверки. И README — часть проекта.</td><td>Соблазн скопировать «Полку»; решения приходилось принимать самому.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="next">
+      <div class="kicker">Карта</div>
+      <h2 class="h2"><span class="badge">🧭</span>Что дальше</h2>
+      <p>Курс закончился, но не закончился путь. Технологий вокруг FastAPI много, и учить их все сразу не нужно. Выбирай по задаче: что нужно твоему проекту в следующие две недели.</p>
+      <div class="table-wrap">
+        <table class="cases">
+          <thead><tr><th>Направление</th><th>Зачем</th><th>С чего начать</th></tr></thead>
+          <tbody>
+            <tr><td>SQLModel</td><td>Одна модель вместо пары «ORM + Pydantic»: меньше дублирования в небольших сервисах.</td><td>Переписать «Кладовую» на SQLModel и сравнить объём кода.</td></tr>
+            <tr><td>Django / DRF</td><td>Батарейки: админка, ORM, готовые представления. Другая культура — полезно увидеть.</td><td>Тот же CRUD на Django: что далось бесплатно, а что пришлось писать.</td></tr>
+            <tr><td>Go</td><td>Другой взгляд на конкурентность: горутины вместо event loop, статическая типизация.</td><td>HTTP-сервис с CRUD на Go: сравнить с FastAPI по объёму и скорости старта.</td></tr>
+            <tr><td>Observability</td><td>Метрики, трейсы, алерты: в проде нужно видеть не «работает», а «как именно».</td><td>Prometheus + Grafana на «Кладовую», OpenTelemetry для трейсов.</td></tr>
+            <tr><td>Очереди</td><td>Долгие задачи не должны жить в HTTP-запросе: arq, Celery, Kafka.</td><td>Отправка писем и отчётов через arq — вынести из запроса.</td></tr>
+            <tr><td>Kubernetes</td><td>Оркестрация контейнеров: когда одного compose уже мало.</td><td>minikube или k3s: задеплоить «Кладовую» с Deployment и Service.</td></tr>
+            <tr><td>Безопасность</td><td>CSRF, CORS, OWASP, управление секретами: цена ошибки выше, чем кажется.</td><td>Пройти OWASP Top 10 и сверить с «Кладовой» каждый пункт.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Один совет дороже списка: не начинай новый курс с нуля. Возьми «Кладовую», выбери одну тему и доведи проект до неё — навык даёт только свой проект.</p>
+    </section>
+
+    <section class="section" id="loop">
+      <div class="kicker">Петля №7</div>
+      <h2 class="h2"><span class="badge">🔄</span>Петля №7: финальный экзамен</h2>
+      <p>Тридцать вопросов по всем частям. Отвечай вслух, своими словами, не подглядывая. Спойлер открывай после своей версии: если формулировка рассыпается, это не пробел в памяти, а место, куда стоит вернуться. На всю петлю — 25–30 минут.</p>
+      <ol class="questions">
+        <li>Чем GET отличается от POST с точки зрения сервера? <details><summary>Показать ответ</summary><p>GET читает и должен быть безопасным и идемпотентным; POST меняет состояние и не обязан быть идемпотентным. Для кэша и ретраев это принципиально.</p></details></li>
+        <li>Что такое корутина и чем вызов отличается от выполнения? <details><summary>Показать ответ</summary><p><code class="inl">async def</code> создаёт объект-корутину, тело не запускается. Выполнение начинается на <code class="inl">await</code> или на <code class="inl">asyncio.run</code>.</p></details></li>
+        <li>Почему <code class="inl">time.sleep(1)</code> в async-обработчике хуже, чем <code class="inl">asyncio.sleep(1)</code>? <details><summary>Показать ответ</summary><p>Первый блокирует поток и event loop на секунду: все задачи стоят. Второй отдаёт управление и остальные корутины продолжают работу.</p></details></li>
+        <li>Что делает <code class="inl">gather</code> и в каком порядке отдаёт результаты? <details><summary>Показать ответ</summary><p>Запускает задачи конкурентно и ждёт все. Результаты — в порядке аргументов, а не в порядке завершения.</p></details></li>
+        <li>Как отменить задачу и почему <code class="inl">CancelledError</code> нельзя глотать? <details><summary>Показать ответ</summary><p><code class="inl">task.cancel()</code> бросает <code class="inl">CancelledError</code> внутрь корутины. Это сигнал остановиться, а не ошибка; проглотив его, задача продолжит работать после отмены.</p></details></li>
+        <li>Зачем <code class="inl">Semaphore</code>, если можно просто <code class="inl">gather</code>? <details><summary>Показать ответ</summary><p><code class="inl">gather</code> запускает всё сразу: тысяча запросов положит и клиент, и сервер. Семафор ограничивает число одновременных операций.</p></details></li>
+        <li>Что такое ASGI и зачем <code class="inl">uvicorn</code>? <details><summary>Показать ответ</summary><p>ASGI — протокол общения сервера приложений с async-приложением. Uvicorn — сервер, который принимает HTTP и вызывает приложение.</p></details></li>
+        <li>Куда FastAPI положит параметр — в путь, query или тело? <details><summary>Показать ответ</summary><p>Если имя есть в шаблоне пути — в путь. Если параметр простого типа — в query. Если Pydantic-модель — в тело.</p></details></li>
+        <li>Зачем <code class="inl">response_model</code>, если можно вернуть словарь? <details><summary>Показать ответ</summary><p>Он валидирует ответ и отсекает лишние поля: <code class="inl">password_hash</code> не уедет наружу, даже если объект его содержит. Плюс схема попадает в OpenAPI.</p></details></li>
+        <li>Чем <code class="inl">def</code>-обработчик отличается от <code class="inl">async def</code> в FastAPI? <details><summary>Показать ответ</summary><p><code class="inl">def</code> выполняется в threadpool: блокирующий вызов не остановит loop. <code class="inl">async def</code> выполняется в loop: блокирующий вызов остановит всё.</p></details></li>
+        <li>Зачем <code class="inl">Depends</code> и что такое yield-зависимость? <details><summary>Показать ответ</summary><p><code class="inl">Depends</code> готовит параметр до вызова обработчика. Yield-зависимость после <code class="inl">yield</code> закрывает ресурс, когда запрос закончился.</p></details></li>
+        <li>Почему сессия — на запрос, а не глобальная? <details><summary>Показать ответ</summary><p>Сессия SQLAlchemy не потокобезопасна и держит соединение; глобальная приведёт к гонкам и утечкам соединений. Одна сессия на запрос через <code class="inl">Depends</code>.</p></details></li>
+        <li>Что такое N+1 и как его лечить? <details><summary>Показать ответ</summary><p>Один запрос за списком и ещё по запросу за каждую связь. Лечится <code class="inl">selectinload</code>/<code class="inl">joinedload</code> — заранее загрузить связи.</p></details></li>
+        <li>Чем модель SQLAlchemy отличается от Pydantic-схемы? <details><summary>Показать ответ</summary><p>Модель описывает таблицу и живёт в сессии. Схема описывает контракт API и не знает о базе. Это разные ответственности.</p></details></li>
+        <li>Зачем миграции, если можно создать таблицы из метаданных? <details><summary>Показать ответ</summary><p><code class="inl">create_all</code> не меняет существующие таблицы и не хранит историю. Миграция — версионируемое изменение схемы, применимое на проде без потери данных.</p></details></li>
+        <li>Почему пароль хранят в виде хеша и почему не sha256? <details><summary>Показать ответ</summary><p>Хеш необратим. Sha256 слишком быстрый: миллионы вариантов в секунду. Нужен медленный хеш с солью — argon2id.</p></details></li>
+        <li>Что проверяет сервер в JWT и что в нём нельзя хранить? <details><summary>Показать ответ</summary><p>Проверяет подпись и <code class="inl">exp</code>. Payload не зашифрован — секреты, пароли и персональные данные там держать нельзя.</p></details></li>
+        <li>Почему <code class="inl">algorithms=["HS256"]</code> обязателен? <details><summary>Показать ответ</summary><p>Без списка можно подсунуть <code class="inl">none</code> или чужой алгоритм. Явный список закрывает подмену.</p></details></li>
+        <li>Почему чужой объект отвечает 404, а не 403? <details><summary>Показать ответ</summary><p>403 подтверждает существование записи и помогает перебирать id — это IDOR. 404 не раскрывает ничего.</p></details></li>
+        <li>Зачем refresh-токен и где его хранить? <details><summary>Показать ответ</summary><p>Access короткий, refresh долгий и отзываемый. Хранить в HttpOnly-cookie, в базе — только хеш.</p></details></li>
+        <li>Что такое IDOR и как его закрыть? <details><summary>Показать ответ</summary><p>Доступ к чужому объекту по угаданному id. Закрывается проверкой владельца из токена и ответом 404 на чужое.</p></details></li>
+        <li>Зачем тестовая база и подмена <code class="inl">get_session</code>? <details><summary>Показать ответ</summary><p>Чтобы тесты не трогали рабочую базу и были воспроизводимы. Клиент идёт через <code class="inl">ASGITransport</code>, зависимость подменяется на тестовую сессию.</p></details></li>
+        <li>Чем плох тест без <code class="inl">assert</code>? <details><summary>Показать ответ</summary><p>Он зелёный всегда, даже когда ручка вернула 500. Проверка, которая не может упасть, ничего не проверяет.</p></details></li>
+        <li>Почему тесты не должны зависеть от порядка запуска? <details><summary>Показать ответ</summary><p>Иначе набор flaky: один упавший тест тянет за собой соседей. Чистка состояния перед каждым тестом делает их независимыми.</p></details></li>
+        <li>Что проверяют <code class="inl">ruff</code> и <code class="inl">mypy</code> и зачем оба? <details><summary>Показать ответ</summary><p><code class="inl">ruff</code> — стиль и типовые ошибки кода; <code class="inl">mypy</code> — согласованность типов. Первый ловит мусор, второй — несовместимые вызовы.</p></details></li>
+        <li>Зачем multi-stage Dockerfile и non-root пользователь? <details><summary>Показать ответ</summary><p>Multi-stage оставляет в образе только рантайм без компиляторов — образ меньше и безопаснее. Non-root ограничивает ущерб при взломе контейнера.</p></details></li>
+        <li>Зачем healthcheck и <code class="inl">depends_on: service_healthy</code>? <details><summary>Показать ответ</summary><p>«Контейнер запущен» не значит «сервис готов». Healthcheck проверяет готовность, и зависимый сервис ждёт её, а не фиксированный <code class="inl">sleep</code>.</p></details></li>
+        <li>Почему конфиг читают из окружения, а не из кода? <details><summary>Показать ответ</summary><p>Один образ для dev и прода; секреты не попадают в git. Обязательные поля без дефолтов роняют приложение на старте, а не в первом запросе.</p></details></li>
+        <li>Что такое <code class="inl">request_id</code> и зачем он в ответе об ошибке? <details><summary>Показать ответ</summary><p>Идентификатор запроса, один на все строки лога. Клиент называет его поддержке, и по нему находится ровно этот запрос.</p></details></li>
+        <li>Что бы ты изменил в «Кладовой», если бы завтра к ней пришли пользователи? <details><summary>Показать ответ</summary><p>Например: rate limiting, индексы под фильтры, фоновые задачи для CSV, метрики и алерты, бэкапы, HTTPS и CI. Главное — назвать причину, а не список модных слов.</p></details></li>
+      </ol>
+    </section>
+
+    <section class="section" id="final">
+      <div class="kicker">Итог</div>
+      <h2 class="h2"><span class="badge">🏁</span>Честный итог и напутствие</h2>
+      <p>Что дал курс: ты умеешь собрать API от первого запроса до контейнера, знаешь, где у него слабые места, и можешь проверить их тестами. Это уровень, с которым берут на junior-задачи и с которым не страшно открыть чужой проект.</p>
+      <p>Чего курс не дал, и это честно. Здесь не было настоящего прода с живыми пользователями, ночных инцидентов, ревью в команде и деплоя на реальный VPS. Не было задач с чужим легаси, где «так исторически сложилось». Ни один курс этого не даёт — это добирается работой.</p>
+      <p>Три вещи, которые стоит сделать в первую неделю после финала. Первая: запусти «Кладовую» на чистой машине или в контейнере — так, будто ты новый разработчик. Найденные шероховатости README — твой первый баг-репорт. Вторая: добавь одну функцию, которой не было в спеке, и проведи её через все шаги — контракт, код, миграция, тесты. Третья: покажи проект человеку и попроси запустить по README, не подсказывая. Это лучшее ревью, какое можно устроить самому себе.</p>
+      <p>Дальше — свой проект. Не учебный, не «как в курсе», а тот, которым хочется пользоваться. Курс дал карту и инструменты; дорогу дальше выбираешь ты.</p>
+    </section>
+
+    <div class="errors">
+      <div class="error-card">
+        <div class="error-card__title">❌ README без команды запуска</div>
+        <div class="error-card__row"><b>Причина:</b> описан стек и структура папок, но не написано, что набрать. Читатель уходит читать код.</div>
+        <div class="error-card__row"><b>Лечение:</b> одна команда запуска в первом экране README, проверенная на чистой машине; ниже — переменные и миграции.</div>
+      </div>
+      <div class="error-card">
+        <div class="error-card__title">❌ Секреты в README и в git</div>
+        <div class="error-card__row"><b>Причина:</b> скопирован рабочий <code class="inl">.env</code> с ключом. История git помнит всё, даже после удаления строки.</div>
+        <div class="error-card__row"><b>Лечение:</b> в репозитории только <code class="inl">.env.example</code> с заведомо учебными значениями; <code class="inl">.env</code> в <code class="inl">.gitignore</code>; ключ при утечке меняется.</div>
+      </div>
+      <div class="error-card">
+        <div class="error-card__title">❌ Compose без миграций и healthcheck</div>
+        <div class="error-card__row"><b>Причина:</b> приложение стартует раньше базы или на немигрированной схеме — 500 на первом же запросе.</div>
+        <div class="error-card__row"><b>Лечение:</b> healthcheck у БД, отдельный сервис <code class="inl">migrate</code>, <code class="inl">depends_on</code> с условиями.</div>
+      </div>
+      <div class="error-card">
+        <div class="error-card__title">❌ «Работает у меня» без версий</div>
+        <div class="error-card__row"><b>Причина:</b> в README нет версий Python и зависимостей, у читателя другой Python — и проект не запускается.</div>
+        <div class="error-card__row"><b>Лечение:</b> <code class="inl">requirements.txt</code> с точными версиями, версия Python в README и в Dockerfile.</div>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 3 минуты · что произойдёт</div>
+      <p>Ответь коротко: (1) пришли к проекту без README — что ты сделаешь первым делом; (2) миграция упала при <code class="inl">compose up</code> — стартует ли <code class="inl">app</code>; (3) <code class="inl">docker compose down</code> — исчезнут ли данные; (4) <code class="inl">openapi.json</code> без <code class="inl">/items</code> — где искать причину; (5) через месяц понадобилась ручка — с чего начнёшь: с кода или с контракта?</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>(1) запускать по README и чинить его; (2) нет, <code class="inl">service_completed_successfully</code> не выполнится; (3) нет, данные в томе, удаляет только <code class="inl">down -v</code>; (4) в роутере: не подключён или неверный префикс; (5) с контракта — спека, коды, схема, тесты, потом код.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>README — контракт запуска: что это, одна команда, переменные, миграции, тесты, примеры curl.</li>
+        <li><code class="inl">openapi.json</code> и Swagger собираются из аннотаций: они документируют ровно то, что написано в коде.</li>
+        <li>Одна команда — это порядок: база готова → миграция прошла → приложение стартовало.</li>
+        <li>Чек-лист «курс закрыт» — четырнадцать умений, которые видно в проекте, а не в конспекте.</li>
+        <li>Ретроспектива честна, когда в ней есть «было трудно», а не только «всё понял».</li>
+        <li>Что дальше — по задаче, а не по хайпу: SQLModel, Django, Go, observability, очереди, K8s, безопасность.</li>
+        <li>Петля №7: тридцать вопросов по всем частям — проверка не памяти, а формулировок.</li>
+        <li>Курс закончен. Дальше — свой проект и свой опыт.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Курс закрыт</div>
+        <p>Шестьдесят два дня, два проекта, восемь частей и одна «Кладовая», которую ты собрал сам. Больше мне тебя учить нечему — дальше ты сам.</p>
+        <p>Вернуться всегда можно: <a href="index.html">главная</a> — все 62 дня, <a href="roadmap.html">карта курса</a> — что и когда проходили, <a href="diagnostic.html">диагностика</a> — 12 вопросов, чтобы найти слабое место. Иди пиши свой проект. Не жди.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить курс пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 62 · «Финал»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+</body>
+</html>

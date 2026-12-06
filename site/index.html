@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Не жди — FastAPI от первого запроса до прода</title>
+<meta name="description" content="Курс по FastAPI: 62 дня по 30–40 минут урока (сборки — до часа), сквозной проект «Полка», асинхронность с нуля, PostgreSQL, тесты, Docker и деплой. Маскот — осьминог Ося.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+</head>
+<body data-page="index" data-nopager="1">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>FastAPI от первого запроса до прода</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+
+  <header class="cover-hero">
+    <div class="cover-hero__grid">
+      <div>
+        <div class="hero__eyebrow">Курс · 62 дня · 30–40 минут урока</div>
+        <h1>Не жди<span class="line2">FastAPI от первого запроса до прода</span></h1>
+        <p class="cover-hero__lead">Сервер, который не блокируется: пока один запрос ждёт базу или чужой API, остальные обслуживаются. Собираем «Полку» — каталог ссылок — и проходим путь от <code class="inl">hello</code> до Docker и деплоя.</p>
+        <div class="meta meta--top">
+          <span class="chip">🐙 с маскотом Осей</span>
+          <span class="chip">🧱 сквозной проект</span>
+          <span class="chip">🎯 задачи с приёмкой</span>
+          <span class="chip">📴 работает офлайн</span>
+        </div>
+        <a class="continue-card" id="continue" hidden href="day-01.html"></a>
+      </div>
+      <div class="cover-hero__art">
+        <figure class="art" style="margin:0">
+          <img src="assets/img/osya-hero.webp" alt="Ося — осьминог-диспетчер: голова как event loop, восемь щупалец как задачи" width="900" height="900" style="border:1px solid var(--line);background:var(--card);border-radius:26px;box-shadow:var(--shadow-lg)">
+          <figcaption>Ося — осьминог-диспетчер. Одна голова — event loop, восемь щупалец — задачи.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </header>
+
+  <div class="narrow">
+
+    <div class="note">
+      <div class="callout__title">📲 Хочешь читать офлайн?</div>
+      <p>Курс ставится как приложение: иконка на телефоне или компьютере, все 62 дня в кэше, интернет не нужен. <a href="install.html">Инструкция для Android, iOS и компьютера →</a></p>
+    </div>
+
+    <section class="section" id="what">
+      <div class="kicker">Что это</div>
+      <h2 class="h2"><span class="badge">🐙</span>Курс, который не торопится и не блокируется</h2>
+      <p>Это не справочник и не набор конспектов. Это <b>маршрут из 62 дней</b>: каждый день — одна страница урока на 30–40 минут и одна задача с критериями приёмки. Задача — <b>отдельный заход</b> на 15–40 минут: её можно сделать сразу после урока, а можно начать с неё следующий день, когда голова свежая. Семь дней-сборок устроены иначе: там проект собирается целиком, поэтому на них уйдёт 45–60 минут — их удобно проходить за два подхода. Пропустил день — вернулся, где остановился; календарь ни к чему не привязан.</p>
+      <p>Асинхронность здесь объясняется до механики: что такое event loop, что происходит с корутиной на <code class="inl">await</code>, почему <code class="inl">time.sleep</code> внутри <code class="inl">async def</code> останавливает <b>весь сервер</b> — и как это увидеть замером, а не поверить на слово.</p>
+
+      <div class="course-progress">
+        <div class="course-progress__top">
+          <span class="course-progress__label">Ваш прогресс</span>
+          <span class="course-progress__num"><b data-progress-num>0</b> из 62 дней</span>
+        </div>
+        <div class="course-progress__bar"><span></span></div>
+      </div>
+    </section>
+
+    <section class="section" id="day">
+      <div class="kicker">Как устроен день</div>
+      <h2 class="h2"><span class="badge">⏳</span>Сорок минут урока, задача — отдельно</h2>
+      <div class="principles">
+        <div class="principle">
+          <div class="principle__icon">🔁</div>
+          <h3>Разминка · 3 мин</h3>
+          <p>Три вопроса из прошлого: вчера, три дня назад, неделю назад. Сначала вспомни — потом сверься.</p>
+        </div>
+        <div class="principle">
+          <div class="principle__icon">🧠</div>
+          <h3>Теория и схема · 15 мин</h3>
+          <p>Метафора → механика → схема → код с выводом. Новое слово — карточка «Слово», а не сноска.</p>
+        </div>
+        <div class="principle">
+          <div class="principle__icon">🧪</div>
+          <h3>Лаборатория · 7–15 мин</h3>
+          <p>Пример запускается у тебя, и у него есть результат: вывод, замер или ошибка, которую надо прочитать. 7 минут — если код готов, 15 — если печатаешь сам.</p>
+        </div>
+        <div class="principle">
+          <div class="principle__icon">🎯</div>
+          <h3>Задача дня · отдельный заход</h3>
+          <p>15–40 минут, расширяет «Полку». Критерии приёмки и тест-кейсы — на странице, решение — под спойлером. В шапке дня время задачи указано отдельно: это не часть сорока минут.</p>
+        </div>
+        <div class="principle">
+          <div class="principle__icon">⌨️</div>
+          <h3>Дрилл · 3 мин</h3>
+          <p>Пять строк синтаксиса на скорость: <code class="inl">Annotated</code>, <code class="inl">Depends</code>, <code class="inl">select</code>, <code class="inl">model_dump</code>.</p>
+        </div>
+        <div class="principle">
+          <div class="principle__icon">🌉</div>
+          <h3>Мост · 2 мин</h3>
+          <p>«Запомни» из пяти пунктов и одна фраза о том, что будет завтра и зачем.</p>
+        </div>
+      </div>
+      <p>Почему так: сорок минут — это урок (разминка, теория, схема, лаборатория, дрилл, мост), и он всегда укладывается в бюджет. Задача требует рук и времени, поэтому она вынесена в отдельный заход: если сегодня есть только полчаса — сделай урок, а задачу начни завтра. В семи днях-сборках и в финале добавляется сборка проекта и «петля» — там 45–60 минут, и это нормально: сборку можно растянуть на два подхода.</p>
+    </section>
+
+    <section class="section" id="parts">
+      <div class="kicker">Маршрут</div>
+      <h2 class="h2"><span class="badge">🗺️</span>Восемь частей</h2>
+      <p>Каждая часть заканчивается сборкой: проект получает новый слой и проходит проверку. Каждые десять дней — «петля»: объяснить вслух то, что уже сделано руками.</p>
+
+      <div class="partcards">
+        <a class="stop-card" data-color="blue" href="roadmap.html#p1"><span class="stop-card__num">Часть I · 1–5</span><span class="stop-card__emoji">🌐</span><span class="stop-card__title">Веб и инструменты</span><span class="stop-card__desc">HTTP, curl, requests и боль синхронного кода.</span></a>
+        <a class="stop-card" data-color="teal" href="roadmap.html#p2"><span class="stop-card__num">Часть II · 6–14</span><span class="stop-card__emoji">🌀</span><span class="stop-card__title">Асинхронность</span><span class="stop-card__desc">Event loop, задачи, лимиты, блокирующий код.</span></a>
+        <a class="stop-card" data-color="orange" href="roadmap.html#p3"><span class="stop-card__num">Часть III · 15–25</span><span class="stop-card__emoji">🚀</span><span class="stop-card__title">FastAPI с нуля</span><span class="stop-card__desc">Маршруты, Pydantic, ответы, Depends, роутеры.</span></a>
+        <a class="stop-card" data-color="violet" href="roadmap.html#p4"><span class="stop-card__num">Часть IV · 26–36</span><span class="stop-card__emoji">🐘</span><span class="stop-card__title">Данные</span><span class="stop-card__desc">Postgres, SQLAlchemy 2.0, связи, Alembic.</span></a>
+        <a class="stop-card" data-color="sky" href="roadmap.html#p5"><span class="stop-card__num">Часть V · 37–45</span><span class="stop-card__emoji">🛰️</span><span class="stop-card__title">Настоящая асинхронность</span><span class="stop-card__desc">Фон, очереди, кэш, лимиты, SSE.</span></a>
+        <a class="stop-card" data-color="rose" href="roadmap.html#p6"><span class="stop-card__num">Часть VI · 46–51</span><span class="stop-card__emoji">🔑</span><span class="stop-card__title">Аутентификация</span><span class="stop-card__desc">Пароли, JWT, /token, роли, refresh.</span></a>
+        <a class="stop-card" data-color="amber" href="roadmap.html#p7"><span class="stop-card__num">Часть VII · 52–58</span><span class="stop-card__emoji">🚢</span><span class="stop-card__title">Качество и прод</span><span class="stop-card__desc">Тесты, CI, Docker, деплой, метрики.</span></a>
+        <a class="stop-card" data-color="green" href="roadmap.html#p8"><span class="stop-card__num">Часть VIII · 59–62</span><span class="stop-card__emoji">🏁</span><span class="stop-card__title">Капстоун</span><span class="stop-card__desc">Свой API с нуля: спека, код, тесты, финал.</span></a>
+      </div>
+
+      <div class="note">
+        <div class="callout__title">🧭 Как читать</div>
+        <p>Начни с <a href="diagnostic.html">диагностики</a> — она покажет, какие дни можно пролистать быстрее. Дальше иди по порядку: каждый день опирается на предыдущий. Полная карта — в <a href="roadmap.html">маршруте</a>.</p>
+      </div>
+    </section>
+
+    <section class="section" id="project">
+      <div class="kicker">Сквозной проект</div>
+      <h2 class="h2"><span class="badge">📚</span>«Полка»: каталог ссылок</h2>
+      <p>Всё, что мы пишем, живёт в одном проекте. Сохранил ссылку — сервер асинхронно достаёт заголовок, описание и фавиконку; теги, коллекции, поиск, публичные подборки. Проект растёт каждый день и остаётся рабочим после курса.</p>
+
+      <div class="principles">
+        <div class="principle">
+          <div class="principle__icon">🪄</div>
+          <h3>Асинхронность настоящая</h3>
+          <p>Сервер ходит в чужие API, кэширует ответы и обрабатывает ссылки в фоне — не «на бумаге».</p>
+        </div>
+        <div class="principle">
+          <div class="principle__icon">🧩</div>
+          <h3>Слои настоящие</h3>
+          <p>Роутеры, схемы, сервисы, репозитории, миграции — как в проекте, который пойдёт в прод.</p>
+        </div>
+        <div class="principle">
+          <div class="principle__icon">🎓</div>
+          <h3>Приёмка настоящая</h3>
+          <p>У каждой задачи есть критерии и тест-кейсы. «Работает» — это когда проверки зелёные.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="rules">
+      <div class="kicker">Правила игры</div>
+      <h2 class="h2"><span class="badge">🎮</span>Четыре правила</h2>
+      <div class="principles principles--2x2">
+        <div class="principle">
+          <div class="principle__icon">⌨️</div>
+          <h3>Запускай, а не читай</h3>
+          <p>Прочитать пример и «понять» — не то же самое, что запустить. Набирай сам, меняй числа, смотри на ошибки.</p>
+        </div>
+        <div class="principle">
+          <div class="principle__icon">🩹</div>
+          <h3>Ошибка — это данные</h3>
+          <p>Красный текст значит «компьютер не понял». Читаем последнюю строку, ищем причину, чиним.</p>
+        </div>
+        <div class="principle">
+          <div class="principle__icon">📏</div>
+          <h3>Верь замерам</h3>
+          <p>«Быстрее» подтверждается секундомером. В курсе есть замеры до и после — их надо повторить у себя.</p>
+        </div>
+        <div class="principle">
+          <div class="principle__icon">🚫</div>
+          <h3>Не копируй решение сразу</h3>
+          <p>Спойлер открывается после попытки. Иначе получится «прочитал» вместо «умею».</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="start">
+      <div class="kicker">Старт</div>
+      <h2 class="h2"><span class="badge">🏁</span>С чего начать</h2>
+      <p>Сначала — <a href="diagnostic.html">диагностика</a>: двенадцать утверждений, по которым видно, что можно пропустить. Потом — первый день: он объясняет, что вообще происходит между браузером и сервером, и заканчивается первым работающим запросом.</p>
+
+      <a class="big-cta" href="roadmap.html">
+        <span>
+          <span class="big-cta__title">Посмотреть карту курса</span>
+          <span class="big-cta__sub">62 дня, восемь частей, сквозной проект</span>
+        </span>
+        <span class="big-cta__arrow" aria-hidden="true">→</span>
+      </a>
+
+      <a class="big-cta" href="day-01.html">
+        <span>
+          <span class="big-cta__title">День 1 — как работает веб</span>
+          <span class="big-cta__sub">Клиент, сервер, HTTP, JSON и первый запрос</span>
+        </span>
+        <span class="big-cta__arrow" aria-hidden="true">→</span>
+      </a>
+    </section>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>Курс «Не жди» · FastAPI от первого запроса до прода</span>
+      <span><a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a> · <a href="day-01.html">День 1</a></span>
+    </footer>
+  </div>
+</main>
+</body>
+</html>

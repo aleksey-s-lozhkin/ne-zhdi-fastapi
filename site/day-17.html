@@ -1,0 +1,686 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 17. Pydantic v2 — Не жди</title>
+<meta name="description" content="Модели Pydantic v2 в FastAPI: типы, Field, HttpUrl, вложенность, default_factory, extra=forbid, ошибка 422 и разбор detail с loc/msg/type.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<meta name="theme-color" content="#faf5ea">
+</head>
+<body data-page="day-17" data-part="3">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num">НЖ</span>
+      <span class="brand__title">Не жди<small>День 17 · Pydantic</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>17</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 17 · Часть III. FastAPI с нуля</div>
+      <h1>Pydantic v2</h1>
+      <p class="dayhead__lead">Вчера обработчик принимал тело как <code class="inl">dict</code> и радовался любому JSON. Сегодня ставим контракт: модель Pydantic с типами, ограничениями и вложенностью. FastAPI проверяет тело до вызова обработчика, а на плохие данные отвечает <code class="inl">422</code> с подробным разбором.</p>
+      <div class="meta">
+        <span class="chip">⏱ 35–40 минут · урок</span>
+        <span class="chip">🧱 модели и Field</span>
+        <span class="chip">🧪 лаборатория 422</span>
+        <span class="chip">🎯 задача: модели «Полки»</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Вчера тело запроса было мешком: что прислали, то и сохранили. Прислали <code class="inl">"color": "red"</code> — лежит в мешке, никто не против.</p>
+        <p>Сегодня на входе будет фейс-контроль. Модель Pydantic — это список требований к телу: какие поля, каких типов, какой длины. Не прошёл — получай <code class="inl">422</code> с точным адресом проблемы.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Три вопроса из вчерашнего дня. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Как FastAPI понимает, что <code class="inl">link_id</code> берётся из пути, а <code class="inl">limit</code> — из строки запроса? <details><summary>Показать ответ</summary><p>По сигнатуре и шаблону маршрута: имя параметра есть в <code class="inl">"/links/{link_id}"</code> — берём из пути; имя есть только в функции и имеет дефолт — берём из query.</p></details></li>
+        <li>Что ответит <code class="inl">/links?limit=abc</code>, если <code class="inl">limit: int = 10</code>? <details><summary>Показать ответ</summary><p><code class="inl">422</code> с <code class="inl">loc: ["query", "limit"]</code> и типом <code class="inl">int_parsing</code>: FastAPI проверяет не только тело, но и путь с query.</p></details></li>
+        <li>Почему <code class="inl">/links/{link_id}</code>, объявленный раньше <code class="inl">/links/me</code>, мешает второму? <details><summary>Показать ответ</summary><p>Маршруты проверяются по порядку. <code class="inl">/{link_id}</code> перехватит <code class="inl">"me"</code> и попытается превратить в число. Конкретные пути объявляют выше параметрических.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="dict">
+      <div class="kicker">Вчера</div>
+      <h2 class="h2"><span class="badge">📦</span>Тело как <code class="inl">dict</code>: приняли что угодно</h2>
+      <p>Вчерашний обработчик выглядел так:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py — вчера</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@app.post("/links", status_code=201)
+async def create_link(payload: dict) -&gt; dict:
+    link = {"id": next_id(), **payload}
+    LINKS.append(link)
+    return link</code></pre>
+      </div>
+
+      <p>Отправляем мусор — и получаем <code class="inl">201</code> с мусором в ответе и в базе:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -s -X POST http://127.0.0.1:8000/links \
+  -H 'content-type: application/json' \
+  -d '{"url": "не ссылка", "title": "a", "color": "red"}'</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">{
+    "id": 1,
+    "url": "не ссылка",
+    "title": "a",
+    "color": "red"
+}</code></pre>
+      </div>
+
+      <p>URL не URL, заголовок из одной буквы, лишнее поле <code class="inl">color</code> — всё принято. В базе лежит строка, которую нельзя открыть; <code class="inl">/docs</code> про тело ничего внятного не рассказывает. Такую схему придётся проверять руками в каждом обработчике.</p>
+    </section>
+
+    <section class="section" id="contract">
+      <div class="kicker">Контракт</div>
+      <h2 class="h2"><span class="badge">🧱</span>Модель вместо мешка</h2>
+      <p>Модель Pydantic — обычный класс с аннотациями. Она описывает тело запроса: поля, типы, ограничения. Создай <code class="inl">app/models.py</code> и положи туда первую схему «Полки».</p>
+
+      <div class="term">
+        <div class="term__word">Валидация</div>
+        <p>Проверка данных по описанию: подходит ли значение под тип, проходит ли ограничения, есть ли обязательные поля. Валидация происходит на границе приложения — до того, как данные попадут в код обработчика.</p>
+        <p class="term__example">Фейс-контроль на входе: пока документы не в порядке, внутрь не пускают.</p>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/models.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from pydantic import BaseModel, ConfigDict, Field, HttpUrl
+
+
+class LinkCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    url: HttpUrl
+    title: str = Field(min_length=3, max_length=120)
+    description: str | None = Field(default=None, max_length=500)
+    tags: list[str] = Field(default_factory=list)
+    is_public: bool = False</code></pre>
+      </div>
+
+      <p>В обработчике меняется одна строка: вместо <code class="inl">dict</code> — <code class="inl">LinkCreate</code>. Список <code class="inl">LINKS</code> и <code class="inl">next_id</code> берём из <code class="inl">app/links.py</code>, как в дне 16, а <code class="inl">created_at</code> ставим в момент создания. Дальше FastAPI работает сам: читает JSON, проверяет по схеме, создаёт объект и передаёт его в функцию. Если JSON не подошёл — обработчик не вызовется вообще.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from datetime import datetime, timezone
+
+from fastapi import FastAPI
+
+from app.links import LINKS, next_id
+from app.models import LinkCreate
+
+app = FastAPI(title="Полка")
+
+
+@app.post("/links", status_code=201)
+async def create_link(payload: LinkCreate) -&gt; dict:
+    link = {
+        "id": next_id(),
+        **payload.model_dump(mode="json"),
+        "created_at": datetime.now(timezone.utc),
+    }
+    LINKS.append(link)
+    return link</code></pre>
+      </div>
+
+      <p>Тот же запрос с валидным телом:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">{
+    "id": 3,
+    "url": "https://example.com/article",
+    "title": "Про asyncio",
+    "description": "Коротко о цикле событий",
+    "tags": ["python", "async"],
+    "is_public": true,
+    "created_at": "2026-12-05T22:42:47.031471Z"
+}</code></pre>
+      </div>
+
+      <p>А мусорный запрос из начала дня теперь получает <code class="inl">422</code>. Разберём его позже, а сначала — что именно проверяет модель.</p>
+    </section>
+
+    <section class="section" id="types">
+      <div class="kicker">Типы</div>
+      <h2 class="h2"><span class="badge">🔤</span>Аннотация — это и валидатор, и документация</h2>
+      <p>Каждая аннотация в модели делает три дела: проверяет значение, приводит его к нужному типу и попадает в OpenAPI. Открой <code class="inl">/openapi.json</code> — схема <code class="inl">LinkCreate</code> собрана из аннотаций:</p>
+
+      <figure class="art">
+        <img src="assets/maps/pydantic-validation.svg" alt="Схема: сырой JSON как dict проходит проверку по аннотациям, Field и вложенности и превращается в объект LinkCreate; битое тело получает 422 с loc, msg и type" width="1000" height="720" loading="lazy">
+        <figcaption>Путь тела запроса: сырой JSON (обычный <code class="inl">dict</code>) → валидация по аннотациям и <code class="inl">Field</code> → объект <code class="inl">LinkCreate</code> в обработчике. Не прошло — <code class="inl">422</code> с адресом ошибки.</figcaption>
+      </figure>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">/openapi.json — фрагмент</span><span class="codecard__badge">json</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-json">"LinkCreate": {
+  "properties": {
+    "url": {"type": "string", "maxLength": 2083, "minLength": 1, "format": "uri"},
+    "title": {"type": "string", "maxLength": 120, "minLength": 3},
+    "description": {"anyOf": [{"type": "string", "maxLength": 500}, {"type": "null"}]},
+    "tags": {"items": {"type": "string"}, "type": "array"},
+    "is_public": {"type": "boolean", "default": false}
+  },
+  "additionalProperties": false,
+  "required": ["url", "title"]
+}</code></pre>
+      </div>
+
+      <p>В <code class="inl">/docs</code> у поля «title» появится форма с ограничением длины, а <code class="inl">additionalProperties: false</code> скажет: лишние поля запрещены. Документация и проверка больше не расходятся — они из одного источника.</p>
+
+      <p>Отдельно про <code class="inl">HttpUrl</code>. На проводе это строка, внутри модели — объект <code class="inl">HttpUrl</code>. Он сам проверяет схему и хост: <code class="inl">"не ссылка"</code> не пройдёт, <code class="inl">"example.com"</code> тоже — нужна схема.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from pydantic import BaseModel, HttpUrl
+
+
+class LinkIn(BaseModel):
+    url: HttpUrl
+    title: str
+
+
+link = LinkIn(url="https://example.com/article", title="Заметка")
+print("тип поля:", type(link.url).__name__)
+print("str(url):", str(link.url))
+print("model_dump():", link.model_dump())
+print("model_dump(mode='json'):", link.model_dump(mode="json"))</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">тип поля: HttpUrl
+str(url): https://example.com/article
+model_dump(): {'url': HttpUrl('https://example.com/article'), 'title': 'Заметка'}
+model_dump(mode='json'): {'url': 'https://example.com/article', 'title': 'Заметка'}</code></pre>
+      </div>
+
+      <div class="term">
+        <div class="term__word">Схема Pydantic</div>
+        <p>Класс-наследник <code class="inl">BaseModel</code>, который описывает данные: поля, типы, ограничения, значения по умолчанию. В FastAPI схема тела запроса и ответа — это одна и та же идея с разными классами.</p>
+        <p class="term__example">Бланк с полями: пока не заполнил обязательные и не поставил галочки — заявление не принимают.</p>
+      </div>
+    </section>
+
+    <section class="section" id="field">
+      <div class="kicker">Ограничения</div>
+      <h2 class="h2"><span class="badge">📏</span>Field: длина, диапазон, шаблон</h2>
+      <p>Тип отвечает на вопрос «что это». <code class="inl">Field</code> — на вопрос «какое именно». Длина строки, границы числа, регулярное выражение — всё это живёт прямо в аннотации.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from pydantic import BaseModel, Field, ValidationError
+
+
+class Review(BaseModel):
+    score: int = Field(ge=1, le=5)
+    slug: str = Field(pattern=r"^[a-z0-9-]+$")
+    comment: str = Field(min_length=10, max_length=200)
+
+
+try:
+    Review(score=7, slug="Python 3", comment="ok")
+except ValidationError as exc:
+    print("ошибок:", exc.error_count())
+    for error in exc.errors():
+        print(error["type"], error["loc"], "|", error["msg"])</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">ошибок: 3
+less_than_equal ('score',) | Input should be less than or equal to 5
+string_pattern_mismatch ('slug',) | String should match pattern '^[a-z0-9-]+$'
+string_too_short ('comment',) | String should have at least 10 characters</code></pre>
+      </div>
+
+      <p>В «Полке» из тех же кирпичей собраны <code class="inl">title</code> (от 3 до 120 символов) и <code class="inl">description</code> (не длиннее 500). <code class="inl">ge</code>/<code class="inl">le</code> пригодятся, когда появится рейтинг или лимит страницы.</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Параметр Field</th><th>Для чего</th><th>Пример</th></tr></thead>
+          <tbody>
+            <tr><td><code>min_length</code>, <code>max_length</code></td><td>длина строки или списка</td><td><code>title: str = Field(min_length=3)</code></td></tr>
+            <tr><td><code>ge</code>, <code>le</code></td><td>нижняя и верхняя граница числа</td><td><code>score: int = Field(ge=1, le=5)</code></td></tr>
+            <tr><td><code>pattern</code></td><td>строка по регулярному выражению</td><td><code>slug: str = Field(pattern=...)</code></td></tr>
+            <tr><td><code>default_factory</code></td><td>вычислять значение при создании</td><td><code>tags: list[str] = Field(default_factory=list)</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="defaults">
+      <div class="kicker">Дефолты</div>
+      <h2 class="h2"><span class="badge">♻️</span>default_factory: значение на каждый экземпляр</h2>
+      <p>Дефолт в аннотации вычисляется один раз, при создании класса. Если значение меняется во времени, все экземпляры получат одно и то же. Проверим:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from datetime import datetime, timezone
+from time import sleep
+
+from pydantic import BaseModel, Field
+
+
+class Once(BaseModel):
+    created_at: datetime = datetime.now(timezone.utc)
+
+
+class Each(BaseModel):
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+first, second = Once(), Once()
+sleep(0.05)
+third, fourth = Each(), Each()
+print("дефолт один раз:", first.created_at == second.created_at)
+print("default_factory:", third.created_at == fourth.created_at)</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">дефолт один раз: True
+default_factory: False</code></pre>
+      </div>
+
+      <p>В «Полке» <code class="inl">tags: list[str] = Field(default_factory=list)</code>. Списком дефолт был бы и так: Pydantic v2 копирует изменяемые значения по умолчанию, поэтому каждый экземпляр получает свой список. <code class="inl">default_factory</code> надёжнее и честнее — он прямо говорит «у каждого свой».</p>
+
+      <div class="tip">
+        <div class="callout__title">💡 Проверка на копию</div>
+        <p>Возьми две схемы, добавь тег в <code class="inl">tags</code> первой и посмотри на вторую. Если списки разные — Pydantic отработал копирование. Если одинаковые — пора менять дефолт на фабрику.</p>
+      </div>
+    </section>
+
+    <section class="section" id="nested">
+      <div class="kicker">Вложенность</div>
+      <h2 class="h2"><span class="badge">🪆</span>Модель внутри модели</h2>
+      <p>Поля не обязаны быть плоскими. Модель может содержать другую модель или список моделей — и проверка спустится на нужную глубину.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from pydantic import BaseModel, Field
+
+
+class Author(BaseModel):
+    name: str = Field(min_length=2)
+    email: str
+
+
+class Book(BaseModel):
+    title: str
+    author: Author
+
+
+book = Book(title="Pydantic", author={"name": "Ася", "email": "asya@example.com"})
+print(book.author.name, "|", book.author.email)</code></pre>
+      </div>
+
+      <p>FastAPI принимает вложенный словарь, создаёт <code class="inl">Author</code> и кладёт его в <code class="inl">Book</code>. А если во вложенном объекте ошибка, <code class="inl">loc</code> покажет путь:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">{
+  "detail": [
+    {
+      "type": "string_too_short",
+      "loc": ["body", "author", "name"],
+      "msg": "String should have at least 2 characters",
+      "input": "A"
+    },
+    {
+      "type": "string_type",
+      "loc": ["body", "author", "email"],
+      "msg": "Input should be a valid string",
+      "input": 42
+    }
+  ]
+}</code></pre>
+      </div>
+
+      <p>Читается как адрес: тело → поле <code class="inl">author</code> → поле <code class="inl">name</code>. Так же будет с телефоном, адресом и любой другой структурой, которую ты добавишь в «Полку» позже.</p>
+    </section>
+
+    <section class="section" id="extra">
+      <div class="kicker">Лишнее</div>
+      <h2 class="h2"><span class="badge">🚫</span>extra=&quot;forbid&quot;: лишние поля не проходят</h2>
+      <p>По умолчанию Pydantic лишние поля молча выбрасывает. Проверим на модели без настройки:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from pydantic import BaseModel, Field, HttpUrl
+
+
+class LinkCreate(BaseModel):
+    url: HttpUrl
+    title: str = Field(min_length=3, max_length=120)
+
+
+payload = {"url": "https://example.com", "title": "Заметка", "color": "red"}
+link = LinkCreate.model_validate(payload)
+print("поля:", link.model_dump(mode="json"))
+print("color в модели:", hasattr(link, "color"))</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">поля: {'url': 'https://example.com/', 'title': 'Заметка'}
+color в модели: False</code></pre>
+      </div>
+
+      <p>Тишина — плохой ответ клиенту: он думал, что передал цвет, а тот испарился. Настройка <code class="inl">model_config = ConfigDict(extra="forbid")</code> превращает лишнее поле в ошибку <code class="inl">extra_forbidden</code>. В «Полке» стоит именно <code class="inl">forbid</code>: если клиент прислал <code class="inl">color</code>, лучше сразу сказать, чем хранить ссылку без цвета и не говорить об этом.</p>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Сменил схему — сменил контракт</div>
+        <p><code class="inl">extra="forbid"</code> ломает старых клиентов, которые присылали лишнее. Это нормальная цена: контракт должен быть явным. <code class="inl">ignore</code> оставляют, когда тело приходит из внешней системы с кучей служебных полей.</p>
+      </div>
+    </section>
+
+    <section class="section" id="e422">
+      <div class="kicker">Ответ на ошибку</div>
+      <h2 class="h2"><span class="badge">🧾</span>422: как читать detail</h2>
+      <p>Тело <code class="inl">422</code> — JSON с единственным ключом <code class="inl">detail</code>. Внутри — список всех найденных проблем сразу. Вот полный ответ на мусорный запрос из начала дня:</p>
+
+      <div class="term">
+        <div class="term__word">422 Unprocessable Content</div>
+        <p>Код ответа «тело поняли, но обработать не можем». FastAPI отдаёт его на любую ошибку проверки тела, пути, query или заголовков. Формат фиксирован: <code class="inl">{"detail": [ ... ]}</code>.</p>
+        <p class="term__example">Посылка дошла, но в ней битые документы: курьер не уезжает, а возвращает с описью, что именно не так.</p>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">json</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-json">{
+  "detail": [
+    {
+      "type": "url_parsing",
+      "loc": ["body", "url"],
+      "msg": "Input should be a valid URL, relative URL without a base",
+      "input": "не ссылка",
+      "ctx": {"error": "relative URL without a base"}
+    },
+    {
+      "type": "string_too_short",
+      "loc": ["body", "title"],
+      "msg": "String should have at least 3 characters",
+      "input": "a",
+      "ctx": {"min_length": 3}
+    },
+    {
+      "type": "extra_forbidden",
+      "loc": ["body", "color"],
+      "msg": "Extra inputs are not permitted",
+      "input": "red"
+    }
+  ]
+}</code></pre>
+      </div>
+
+      <p>Три ошибки в одном ответе. У каждой четыре главных поля: <code class="inl">loc</code> — где, <code class="inl">msg</code> — что не так по-человечески, <code class="inl">type</code> — машинный код проблемы, <code class="inl">input</code> — что именно пришло.</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>type</th><th>Когда бывает</th></tr></thead>
+          <tbody>
+            <tr><td><code>url_parsing</code></td><td>строка не похожа на URL</td></tr>
+            <tr><td><code>missing</code></td><td>обязательного поля нет</td></tr>
+            <tr><td><code>string_too_short</code> / <code>string_too_long</code></td><td>нарушены границы длины</td></tr>
+            <tr><td><code>extra_forbidden</code></td><td>пришло поле, которого нет в модели</td></tr>
+            <tr><td><code>list_type</code> / <code>string_type</code></td><td>не тот тип контейнера или значения</td></tr>
+            <tr><td><code>bool_parsing</code></td><td>строка не превращается в <code>true</code>/<code>false</code></td></tr>
+            <tr><td><code>json_invalid</code></td><td>тело вообще не JSON; <code>loc</code> = <code>["body", позиция]</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Первый элемент <code class="inl">loc</code> говорит, откуда пришли данные: <code class="inl">body</code>, <code class="inl">query</code>, <code class="inl">path</code> или <code class="inl">header</code>. Дальше — путь до поля. Клиенту полезно показывать <code class="inl">msg</code>, а <code class="inl">type</code> удобно искать в документации Pydantic и в тестах (день 24).</p>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Руками</div>
+      <h2 class="h2"><span class="badge">🧪</span>Лаборатория: поймать 422 и прочитать</h2>
+      <p>Запусти приложение и прогони четыре запроса. Цель — научиться по <code class="inl">loc</code> и <code class="inl">type</code> понимать, что не так, не открывая код.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">cd ~/Documents/polka
+source .venv/bin/activate
+uvicorn app.main:app --reload
+
+# 1. валидное тело
+curl -s -X POST http://127.0.0.1:8000/links \
+  -H 'content-type: application/json' \
+  -d '{"url": "https://example.com", "title": "Заметка"}'
+
+# 2. нет title
+curl -s -X POST http://127.0.0.1:8000/links \
+  -H 'content-type: application/json' \
+  -d '{"url": "https://example.com"}'
+
+# 3. tags строкой вместо списка
+curl -s -X POST http://127.0.0.1:8000/links \
+  -H 'content-type: application/json' \
+  -d '{"url": "https://example.com", "title": "Заметка", "tags": "python"}'</code></pre>
+      </div>
+
+      <p>Ответ на второй запрос:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">json</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-json">{
+  "detail": [
+    {
+      "type": "missing",
+      "loc": ["body", "title"],
+      "msg": "Field required",
+      "input": {"url": "https://example.com"}
+    }
+  ]
+}</code></pre>
+      </div>
+
+      <p>Ответ на третий:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">json</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-json">{
+  "detail": [
+    {
+      "type": "list_type",
+      "loc": ["body", "tags"],
+      "msg": "Input should be a valid list",
+      "input": "python"
+    }
+  ]
+}</code></pre>
+      </div>
+
+      <p>А теперь добавь в четвёртый запрос поле <code class="inl">"color": "red"</code> — и убедись, что <code class="inl">extra="forbid"</code> отвечает <code class="inl">extra_forbidden</code>, а не молчит.</p>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что ломается на входе</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ 200 вместо 422: поле прошло молча</div>
+          <div class="error-card__row"><b>Причина:</b> в модели не стоит <code class="inl">extra="forbid"</code>, лишнее поле выброшено, клиент уверен, что оно сохранилось.</div>
+          <div class="error-card__row"><b>Лечение:</b> <code class="inl">model_config = ConfigDict(extra="forbid")</code> и явная схема полей.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ url_parsing на «нормальной» ссылке</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">HttpUrl</code> требует схему. <code class="inl">"example.com/article"</code> — относительный путь, и Pydantic честно пишет <code>relative URL without a base</code>.</div>
+          <div class="error-card__row"><b>Лечение:</b> слать полный URL со схемой <code>https://</code>. <code>str</code> вместо <code>HttpUrl</code> эту проверку отключает.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ list_type: тег прислали строкой</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">tags: list[str]</code> ждёт массив, а в теле строка <code class="inl">"python"</code>.</div>
+          <div class="error-card__row"><b>Лечение:</b> клиенту — <code class="inl">["python"]</code>; серверу — понимать, что <code>loc</code> указывает на поле <code>tags</code>, а не на его содержимое.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ TypeError: Object of type HttpUrl is not JSON serializable</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">model_dump()</code> без <code class="inl">mode="json"</code> оставляет объекты <code>HttpUrl</code>; <code>json.dumps</code> их не знает.</div>
+          <div class="error-card__row"><b>Лечение:</b> <code class="inl">model_dump(mode="json")</code> либо <code class="inl">model_dump_json()</code>. В ответе FastAPI этого не видно — он сам сериализует модели.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 25 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Контракт для «Полки».</b> Создай <code class="inl">app/models.py</code> со схемой <code class="inl">LinkCreate</code> из канона и подключи её к <code class="inl">POST /links</code> вместо <code class="inl">dict</code>. Старый код с <code class="inl">payload: dict</code> замени полностью: мешок больше не нужен.</p>
+        <ul class="criteria">
+          <li><code class="inl">LinkCreate</code>: <code>url: HttpUrl</code>; <code>title: str</code>, длина 3–120; <code>description: str | None = None</code> не длиннее 500; <code>tags: list[str]</code> через <code>default_factory</code>; <code>is_public: bool = False</code>.</li>
+          <li><code class="inl">model_config = ConfigDict(extra="forbid")</code>.</li>
+          <li>Обработчик принимает <code class="inl">payload: LinkCreate</code>, кладёт запись в <code class="inl">LINKS</code> из <code class="inl">app/links.py</code> и отвечает <code class="inl">201</code>.</li>
+          <li>Четыре проверки руками: валидное тело → <code>201</code>; нет <code>title</code> → <code>422 missing</code>; <code>tags</code> строкой → <code>422 list_type</code>; лишнее поле → <code>422 extra_forbidden</code>.</li>
+          <li>В <code>notes/</code> — короткая заметка с четырьмя <code>loc</code>, которые ты увидел.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Тело</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td><code>{"url": "https://example.com", "title": "Заметка"}</code></td><td><code>201</code>, <code>tags: []</code>, <code>description: null</code></td></tr>
+              <tr><td>без <code>title</code></td><td><code>422</code>, <code>loc: ["body", "title"]</code></td></tr>
+              <tr><td><code>"tags": "python"</code></td><td><code>422</code>, <code>list_type</code></td></tr>
+              <tr><td>лишнее <code>"color": "red"</code></td><td><code>422</code>, <code>extra_forbidden</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/models.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">from pydantic import BaseModel, ConfigDict, Field, HttpUrl
+
+
+class LinkCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    url: HttpUrl
+    title: str = Field(min_length=3, max_length=120)
+    description: str | None = Field(default=None, max_length=500)
+    tags: list[str] = Field(default_factory=list)
+    is_public: bool = False</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/main.py — фрагмент</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">from datetime import datetime, timezone
+
+from app.links import LINKS, next_id
+from app.models import LinkCreate
+
+
+@app.post("/links", status_code=201)
+async def create_link(payload: LinkCreate) -&gt; dict:
+    link = {
+        "id": next_id(),
+        **payload.model_dump(mode="json"),
+        "created_at": datetime.now(timezone.utc),
+    }
+    LINKS.append(link)
+    return link</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Вывод — валидное тело</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text">{
+    "id": 3,
+    "url": "https://example.com/",
+    "title": "Заметка",
+    "description": null,
+    "tags": [],
+    "is_public": false,
+    "created_at": "2026-12-05T22:42:47.031471Z"
+}</code></pre>
+          </div>
+          <p>Обрати внимание: <code class="inl">"https://example.com"</code> превратилось в <code class="inl">"https://example.com/"</code>. Это <code class="inl">HttpUrl</code> привёл адрес к канонической форме — ещё одна мелочь, которую больше не надо делать руками.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 3 минуты · Field</div>
+      <p>По памяти расшифруй: <code class="inl">Field(min_length=3, max_length=120)</code>, <code class="inl">Field(ge=1, le=5)</code>, <code class="inl">Field(pattern=r"^[a-z0-9-]+$")</code>, <code class="inl">Field(default_factory=list)</code>, <code class="inl">ConfigDict(extra="forbid")</code>.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>Длина 3–120; число от 1 до 5; строка из строчных букв, цифр и дефиса; новый список на каждый экземпляр; лишние поля считаются ошибкой.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>Модель Pydantic — контракт тела: типы, ограничения, дефолты, вложенность.</li>
+        <li>FastAPI проверяет тело до обработчика; плохое тело до функции не доходит.</li>
+        <li><code class="inl">Field</code> добавляет ограничения, <code class="inl">HttpUrl</code> — проверку адреса со схемой.</li>
+        <li><code class="inl">default_factory</code> — значение на каждый экземпляр; вычисляемые дефолты без него «замерзают».</li>
+        <li><code class="inl">extra="forbid"</code> превращает лишнее поле в <code class="inl">422 extra_forbidden</code>.</li>
+        <li><code class="inl">status_code=201</code> — «создано»: успешный POST отвечает не <code>200</code>, а <code>201</code>; так он и останется до конца курса.</li>
+        <li><code class="inl">422</code> отдаёт список ошибок: <code class="inl">loc</code> — где, <code class="inl">type</code> — что, <code class="inl">msg</code> — по-человечески.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 18</div>
+        <p>Вход мы закрыли контрактом. Но обработчик по-прежнему отдаёт наружу всё, что вернул: служебные поля, лишние детали, что угодно.</p>
+        <p>Завтра займёмся выходом: <code class="inl">response_model</code> отсечёт лишнее, а <code class="inl">HTTPException</code> скажет «не найдено». И всё это попадёт в документацию.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 17 · «Pydantic v2»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+</body>
+</html>

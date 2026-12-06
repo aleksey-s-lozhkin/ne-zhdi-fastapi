@@ -1,0 +1,544 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 6. Корутины и await — Не жди</title>
+<meta name="description" content="async def возвращает корутину, await выполняет её до паузы, asyncio.run запускает цикл. Замер: два await asyncio.sleep(1) — 2.002 секунды. Обёртка синхронной функции в async def: 4.75 против 4.90 — без ускорения.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+</head>
+<body data-page="day-06" data-part="2">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 6 · корутины</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>6</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 6 · Часть II. Асинхронность</div>
+      <h1>Корутины и await</h1>
+      <p class="dayhead__lead">Вчерашний сканер ждал каждую ссылку по очереди и потратил 16 секунд. Сегодня разберём механику, которая позволяет ждать иначе: объявим первую корутину, запустим её, поставим на паузу и измерим, сколько секунд она на самом деле стоит. Ускорения пока не будет — сначала нужно понять механизм.</p>
+      <div class="meta">
+        <span class="chip">⏱ 35–40 минут · урок</span>
+        <span class="chip">🌀 async/await</span>
+        <span class="chip">🧪 замер двух sleep</span>
+        <span class="chip">🎯 задача: обёртка</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Мой помощник умеет ждать, но только если ему сказать «жди здесь». Пока он ждёт одного гостя, остальные стоят и смотрят.</p>
+        <p>Сегодня дам ему новую инструкцию: не выполнять сразу, а объявить ожидание. И посмотрим, почему от одной новой инструкции быстрее не стало.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Три вопроса из дней 3–5. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Сканер из дня 5 проверил десять медленных ссылок за 16.31 с. Почему общее время равно сумме времён, а не самому долгому запросу? <details><summary>Показать ответ</summary><p>Запросы шли по очереди: пока один висит, следующий не начинается. Поэтому секунды складываются.</p></details></li>
+        <li>Что делает <code class="inl">timeout=5</code> в <code class="inl">requests.get</code>? <details><summary>Показать ответ</summary><p>Ограничивает ожидание пятью секундами. Если ответа нет — <code class="inl">Timeout</code>, а не вечное стояние. Это предохранитель, а не ускоритель.</p></details></li>
+        <li>Чем <code class="inl">GET</code> отличается от <code class="inl">POST</code>? <details><summary>Показать ответ</summary><p><code class="inl">GET</code> передаёт параметры в адресе и ничего не меняет. <code class="inl">POST</code> отправляет тело и обычно создаёт или меняет данные.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="why">
+      <div class="kicker">Проблема</div>
+      <h2 class="h2"><span class="badge">🌀</span>Почему ожидание дорого</h2>
+      <p>Сканер из «Полки» работает правильно: прошёл по списку, записал код и время каждой ссылки. Но пока один запрос висит в сети, процессор свободен. Программа не считает, не читает диск, не рисует экран — она ждёт пакеты.</p>
+      <p>Такие задачи называют задачами, ограниченными вводом-выводом. Быстрее считать их не нужно: нужно не стоять, пока данные идут по сети.</p>
+
+      <div class="term">
+        <div class="term__word">I/O-bound</div>
+        <p>Задача, у которой почти всё время уходит на ожидание ввода-вывода: сети, диска, базы. Процессор при этом простаивает. Десять HTTP-запросов подряд — типичный пример.</p>
+        <p class="term__example">Курьер, который стоит в пробке: машина работает, но поездка всё равно длится час.</p>
+      </div>
+
+      <p>Асинхронность меняет правило: пока одна операция ждёт, поток может заняться другой. Не «делать несколько дел одновременно», а «не простаивать, пока ждёшь».</p>
+
+      <div class="term">
+        <div class="term__word">Асинхронность</div>
+        <p>Способ выполнять несколько ожиданий в одном потоке: корутина доходит до места, где нужно ждать, уступает управление, а поток берёт другую готовую работу.</p>
+        <p class="term__example">Один официант на зал: принял заказ, отдал на кухню, пошёл к следующему столику, пока первый готовится.</p>
+      </div>
+
+      <div class="note">
+        <div class="callout__title">💡 Важно с самого начала</div>
+        <p>Асинхронность не ускоряет вычисления. Она убирает простой на ожидании. Если код считает число или перебирает массив — он будет считать его ровно с той же скоростью. Это ещё пригодится в дне 10.</p>
+      </div>
+
+      <p>Другие способы решить ту же боль — потоки и процессы. Потоки дешевле процессов, но их всё равно сотни на тысячу запросов, а переключение между ними операционная система делает сама и не всегда вовремя. Асинхронный подход держит всё в одном потоке и переключается только там, где программист поставил <code class="inl">await</code>. Поэтому корутин может быть тысячи без тысячи потоков.</p>
+      <p>Но у этого удобства есть цена: переключение добровольное. Если внутри корутины код надолго занял процессор и ни разу не встретил <code class="inl">await</code>, весь цикл ждёт. Пока запомни главное: async-код должен уступать управление сам.</p>
+    </section>
+
+    <section class="section" id="coroutine">
+      <div class="kicker">Механика</div>
+      <h2 class="h2"><span class="badge">🌱</span>Вызов не равен выполнению</h2>
+      <p>Добавим в функцию слово <code class="inl">async</code>. Снаружи она выглядит как обычная, но ведёт себя иначе: вызов не выполняет тело, а возвращает объект-корутину.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/order.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+
+
+def sync_work() -&gt; None:
+    print("sync: тело выполнилось")
+
+
+async def async_work() -&gt; None:
+    print("async: тело выполнилось")
+
+
+print("вызываю sync_work()")
+sync_work()
+
+print("вызываю async_work()")
+coro = async_work()
+print("после вызова async_work: тело ещё не выполнялось")
+
+asyncio.run(coro)</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">вызываю sync_work()
+sync: тело выполнилось
+вызываю async_work()
+после вызова async_work: тело ещё не выполнялось
+async: тело выполнилось</code></pre>
+      </div>
+
+      <p>Разница видна в порядке строк. Обычная функция выполнилась в момент вызова. Асинхронная — только когда её запустили через <code class="inl">asyncio.run</code>.</p>
+
+      <p>Проверим, что именно вернул вызов:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/coro.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+import inspect
+
+
+def ordinary() -&gt; str:
+    return "обычная"
+
+
+async def greet(name: str) -&gt; str:
+    print("тело корутины выполняется")
+    return f"Привет, {name}"
+
+
+print("обычная функция:", inspect.iscoroutinefunction(ordinary))
+print("async def:", inspect.iscoroutinefunction(greet))
+
+coro = greet("Полка")
+print("вызов:", coro)
+print("iscoroutine:", inspect.iscoroutine(coro))
+print("тело ещё не выполнялось")
+print("asyncio.run:", asyncio.run(coro))</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">обычная функция: False
+async def: True
+вызов: &lt;coroutine object greet at 0x105328d40&gt;
+iscoroutine: True
+тело ещё не выполнялось
+тело корутины выполняется
+asyncio.run: Привет, Полка</code></pre>
+      </div>
+
+      <div class="term">
+        <div class="term__word">Корутина</div>
+        <p>Объект, который умеет выполнять код частями: дойти до <code class="inl">await</code>, приостановиться и продолжить позже. Вызов <code class="inl">async def</code> создаёт корутину, но не запускает её.</p>
+        <p class="term__example">Сценарий, написанный заранее: пока его не запустили, ничего не происходит.</p>
+      </div>
+
+      <p>Адрес в фигурных скобках у тебя будет другим, и это нормально: это адрес объекта в памяти. Печатать корутину бессмысленно, а вот запустить — обязательно. Если не запустить, интерпретатор в конце работы выдаст предупреждение — о нём в граблях.</p>
+      <p>Внутри корутина хранит своё состояние: место, до которого дошла, и локальные переменные. Поэтому её можно приостановить и через секунду продолжить с того же места — как книгу с закладкой. Это отличие от обычной функции, которую нельзя поставить на паузу и потом дописать.</p>
+    </section>
+
+    <section class="section" id="await">
+      <div class="kicker">Механика</div>
+      <h2 class="h2"><span class="badge">⏸</span>await и asyncio.run</h2>
+      <p>Внутри корутины слово <code class="inl">await</code> ставится перед операцией, которая может ждать. Оно означает «здесь можно подождать»: поток на время освобождается, а когда результат готов — вернётся сюда же.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/chain.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+
+
+async def level3() -&gt; int:
+    print("  level3: старт")
+    await asyncio.sleep(0.1)
+    print("  level3: финиш")
+    return 3
+
+
+async def level2() -&gt; int:
+    print(" level2: до await")
+    value = await level3()
+    print(" level2: получил", value)
+    return value + 1
+
+
+async def level1() -&gt; int:
+    print("level1: до await")
+    value = await level2()
+    print("level1: получил", value)
+    return value + 1
+
+
+print("результат:", asyncio.run(level1()))</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">level1: до await
+ level2: до await
+  level3: старт
+  level3: финиш
+ level2: получил 3
+level1: получил 4
+результат: 5</code></pre>
+      </div>
+
+      <p>Цепочка <code class="inl">await</code> работает как обычный вызов, только с паузами. Каждая функция возвращает значение наверх, как и синхронная.</p>
+
+      <div class="term">
+        <div class="term__word">await</div>
+        <p>Место внутри <code class="inl">async def</code>, где корутина останавливается и уступает управление. Пока операция ждёт, поток может выполнять другие корутины.</p>
+        <p class="term__example">«Жди здесь»: курьер оставил посылку и поехал к следующему адресу, вернётся, когда подойдёт очередь.</p>
+      </div>
+
+      <p>Запускает корутину <code class="inl">asyncio.run</code>. Он создаёт цикл событий, выполняет корутину до конца и возвращает результат. Цикл появится в следующем дне, пока важно: точка входа одна, и вызывается она на верхнем уровне программы.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/run.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+
+
+async def greet(name: str) -&gt; str:
+    print("тело корутины выполняется")
+    return f"Привет, {name}"
+
+
+coro = greet("Полка")
+print("до asyncio.run")
+result = asyncio.run(coro)
+print("результат:", result)</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">до asyncio.run
+тело корутины выполняется
+результат: Привет, Полка</code></pre>
+      </div>
+
+      <div class="term">
+        <div class="term__word">asyncio.run</div>
+        <p>Функция, которая запускает корутину и доводит её до конца: создаёт цикл событий, исполняет, возвращает значение и закрывает цикл.</p>
+        <p class="term__example">Старт забега: без него бегуны на дистанции не выйдут.</p>
+      </div>
+
+      <p>Есть ограничение: <code class="inl">await</code> разрешён только внутри <code class="inl">async def</code>. На верхнем уровне файла это не пауза, а синтаксическая ошибка.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/top_level.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+
+await asyncio.sleep(1)</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">  File ".../polka/app/top_level.py", line 3
+    await asyncio.sleep(1)
+    ^^^^^^^^^^^^^^^^^^^^^^
+SyntaxError: 'await' outside function</code></pre>
+      </div>
+
+      <div class="note">
+        <div class="callout__title">💡 Путь в сообщении — твой</div>
+        <p>Трассы ошибок показывают полный путь к файлу на твоей машине. В примерах он сокращён до полки проекта, но у тебя будет свой.</p>
+      </div>
+    </section>
+
+    <section class="section" id="measure">
+      <div class="kicker">Замер</div>
+      <h2 class="h2"><span class="badge">⏱</span>Два сна подряд — две секунды</h2>
+      <p>Самый простой способ почувствовать механику — замерить ожидания. Сделаем две паузы по секунде через <code class="inl">asyncio.sleep</code> и посмотрим на время.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/sleep_probe.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+import time
+
+
+async def main() -&gt; None:
+    start = time.perf_counter()
+    await asyncio.sleep(1)
+    await asyncio.sleep(1)
+    print(f"два await asyncio.sleep(1): {time.perf_counter() - start:.3f} с")
+
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">два await asyncio.sleep(1): 2.002 с</code></pre>
+      </div>
+
+      <p>Ровно две секунды. Это ожидаемо: первый <code class="inl">await</code> ждёт свою секунду, второй — свою. Мы поставили два ожидания подряд, поэтому время сложилось.</p>
+      <p>Обрати внимание: цикл в это время был свободен. Но мы не дали ему второй работы — стояли в одном <code class="inl">await</code>, потом в другом. Как запустить две паузы одновременно, разберём в дне 7.</p>
+      <p>Секунда сна — это не работа. Цикл вслепую ждёт таймер, и за эти две секунды можно было бы отправить ещё десять запросов. Именно поэтому синхронный сканер тратит время, а не проверяет ссылки: он спит на каждом ответе.</p>
+
+      <div class="tip">
+        <div class="callout__title">🧪 Проверь на себе</div>
+        <p>Уменьши оба сна до <code class="inl">0.5</code> — получится <b>1.001 с</b>. Увеличь до двух секунд — <b>4.00 с</b>. Время всегда равно сумме, пока ожидания идут одно за другим.</p>
+      </div>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Лаборатория</div>
+      <h2 class="h2"><span class="badge">🧪</span>Замер 2 × sleep(1)</h2>
+      <p>Собери файл из замера выше и запусти его три раза подряд. Три запуска на этой машине дали одно и то же число: <b>2.002 с</b>.</p>
+      <p>Что проверить руками:</p>
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Опыт</th><th>Что ждёшь</th><th>Что проверяет</th></tr></thead>
+          <tbody>
+            <tr><td>Два сна по 1 с</td><td>≈ 2.00 с</td><td>ожидания складываются</td></tr>
+            <tr><td>Два сна по 0.5 с</td><td>≈ 1.00 с</td><td>время равно сумме, а не максимуму</td></tr>
+            <tr><td>Убрать второй <code>await</code></td><td>≈ 1.00 с и предупреждение</td><td>работает только то ожидание, которое дождались</td></tr>
+            <tr><td>Заменить на <code>time.sleep</code></td><td>≈ 2.00 с</td><td>пауза есть, но цикл стоит</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Если получилось 1.00 с вместо 2.00 — скорее всего, второй <code class="inl">await</code> потерялся или заменился на обычный вызов. Проверь каждый <code class="inl">asyncio.sleep</code>: перед каждым должен стоять <code class="inl">await</code>.</p>
+      <p>Запиши оба числа в <code class="inl">notes/async-notes.md</code> и добавь одну строку вывода: почему два ожидания дают сумму. Это пригодится в задаче дня.</p>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Пять способов сломать async</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ RuntimeWarning: coroutine 'greet' was never awaited</div>
+          <div class="error-card__row"><b>Причина:</b> корутину создали, но не запустили: забыли <code class="inl">await</code> или <code class="inl">asyncio.run</code>. Тело не выполнилось.</div>
+          <div class="error-card__row"><b>Лечение:</b> запускать каждую корутину: <code class="inl">await greet(...)</code> внутри другой корутины или <code class="inl">asyncio.run(greet(...))</code> на верхнем уровне.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ RuntimeError: cannot reuse already awaited coroutine</div>
+          <div class="error-card__row"><b>Причина:</b> ту же самую корутину передали в <code class="inl">asyncio.run</code> дважды. Она уже выполнена и закрыта.</div>
+          <div class="error-card__row"><b>Лечение:</b> создавать новую корутину на каждый запуск: <code class="inl">asyncio.run(main())</code> — и не хранить её в переменной между запусками.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ RuntimeError: asyncio.run() cannot be called from a running event loop</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">asyncio.run</code> вызвали внутри уже работающей корутины. Вложенному циклу негде работать.</div>
+          <div class="error-card__row"><b>Лечение:</b> внутри корутины только <code class="inl">await</code>. <code class="inl">asyncio.run</code> — один раз на верхнем уровне программы.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ SyntaxError: 'await' outside function</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">await</code> поставили в обычной функции или на верхнем уровне файла.</div>
+          <div class="error-card__row"><b>Лечение:</b> обернуть код в <code class="inl">async def</code> и запустить через <code class="inl">asyncio.run</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Два time.sleep(1) дали 2.004 с — цикл стоял</div>
+          <div class="error-card__row"><b>Причина:</b> внутри <code class="inl">async def</code> остался <code class="inl">time.sleep(1)</code>. Это блокирующая пауза: два вызова дали <b>2.004 с</b>, как у обычной функции, и всё это время цикл не мог работать.</div>
+          <div class="error-card__row"><b>Лечение:</b> для паузы в async-коде — <code class="inl">await asyncio.sleep(1)</code>. Блокирующие вызовы разберём в дне 10.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 20 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Оберни синхронную функцию из «Полки» в async def.</b> В дне 4 ты написал <code class="inl">probe(url)</code> в <code class="inl">polka/probe.py</code>: она делает <code class="inl">requests.get</code> и возвращает код и время. Создай <code class="inl">polka/async_probe.py</code> с <code class="inl">async def probe(url)</code>, которая выполняет эту синхронную функцию в отдельном потоке через <code class="inl">asyncio.to_thread</code>, и запусти три ссылки с задержкой в секунду одновременно через <code class="inl">asyncio.gather</code>.</p>
+        <ul class="criteria">
+          <li>Создан <code class="inl">polka/async_probe.py</code>: <code class="inl">async def probe(url)</code> выполняет синхронную <code class="inl">probe(url)</code> из <code class="inl">polka/probe.py</code> через <code class="inl">await asyncio.to_thread(...)</code>.</li>
+          <li>Есть <code class="inl">async def main()</code>: <code class="inl">asyncio.gather</code> по трём ссылкам, печатает коды ответов и общее время через <code class="inl">time.perf_counter</code>.</li>
+          <li>Запуск из папки <code class="inl">~/Documents</code> (там, где лежит <code class="inl">polka/</code>) командой <code class="inl">python -m polka.async_probe</code> отрабатывает без ошибок.</li>
+          <li>В <code class="inl">notes/async-notes.md</code> записаны два числа: синхронный цикл и async-обёртка.</li>
+          <li>Там же — вывод: что именно дало ускорение (поток, а не сам <code class="inl">async def</code>).</li>
+          <li>Результат закоммичен.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>Три ссылки с задержкой 1 с</td><td>Синхронный цикл ≈ 5 с, async-обёртка ≈ 1.7 с</td></tr>
+              <tr><td>Забыл <code>await</code> перед <code>probe(...)</code></td><td>Предупреждение в конце, тело не выполнилось</td></tr>
+              <tr><td>Добавил второй <code>asyncio.run</code></td><td>RuntimeError про повторный запуск корутины</td></tr>
+              <tr><td>Заменил <code>requests</code> на <code>await asyncio.sleep(1)</code> внутри <code>probe</code></td><td>Три запроса ≈ 1 с: три ожидания идут одновременно</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">polka/async_probe.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">import asyncio
+import time
+
+from polka.probe import probe as probe_sync
+
+URLS = [
+    "https://httpbin.org/delay/1",
+    "https://httpbin.org/delay/1",
+    "https://httpbin.org/delay/1",
+]
+
+
+async def probe(url: str) -&gt; tuple[int, float]:
+    start = time.perf_counter()
+    status, _ = await asyncio.to_thread(probe_sync, url)
+    return status, time.perf_counter() - start
+
+
+async def main() -&gt; None:
+    started = time.perf_counter()
+    results = await asyncio.gather(*(probe(url) for url in URLS))
+    for status, elapsed in results:
+        print(f"{status}  {elapsed:5.2f} с")
+    total = time.perf_counter() - started
+    print(f"всего: {total:.2f} с на {len(URLS)} ссылки")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())</code></pre>
+          </div>
+          <p>Запуск из папки <code class="inl">~/Documents</code> — там, где лежит <code class="inl">polka/</code>: <code class="inl">python -m polka.async_probe</code>. Модуль называется <code class="inl">polka.async_probe</code>, поэтому команда ищет папку <code class="inl">polka</code> внутри текущей. Из корня проекта (когда <code class="inl">ls</code> показывает <code class="inl">app/</code>, <code class="inl">probe.py</code>, <code class="inl">scan.py</code>) Python такую папку не найдёт — запускай на уровень выше.</p>
+
+      <p>Синхронный вариант для сравнения — тот же цикл без <code class="inl">async</code>:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">start = time.perf_counter()
+for url in URLS:
+    status, elapsed = probe_sync(url)
+    print(f"{status}  {elapsed:5.2f} с")
+print(f"синхронный цикл: {time.perf_counter() - start:.2f} с")</code></pre>
+      </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text">200   1.78 с
+200   1.78 с
+200   1.76 с
+всего: 1.78 с на 3 ссылки</code></pre>
+          </div>
+          <p>Синхронный цикл на тех же ссылках дал <b>5.05 с</b> (1.69 + 1.67 + 1.69), даже чуть больше суммы задержек. Async-обёртка — <b>1.78 с</b>: три запроса ушли в три потока и ждали одновременно. Ускорение даёт не <code class="inl">async def</code> сам по себе — внутри всё тот же блокирующий <code class="inl">requests</code>. Ускорение даёт <code class="inl">asyncio.to_thread</code>: он выполняет блокирующий вызов в отдельном потоке, а цикл тем временем занят другими задачами. Подробно про потоки — в дне 10.</p>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">notes/async-notes.md · фрагмент</span><span class="codecard__badge">markdown</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text">## Замер: async def вокруг синхронной функции
+
+Три ссылки https://httpbin.org/delay/1 (задержка 1 с):
+
+- синхронный цикл probe(url): 5.05 с
+- та же функция в async def + asyncio.to_thread: 1.78 с
+
+Вывод: async def сам по себе не ускоряет — пока внутри синхронный
+requests, корутина ждёт так же, как обычная функция. Ускорение даёт
+to_thread: блокирующий запрос уходит в поток, и три ожидания идут
+одновременно. Асинхронный клиент и gather — дни 8–9.</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-bash">git add async_probe.py notes/async-notes.md
+git commit -m "День 6: async-обёртка синхронной функции"</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text">[main 9a2f592] День 6: async-обёртка синхронной функции
+ 2 files changed, 38 insertions(+)
+ create mode 100644 async_probe.py
+ create mode 100644 notes/async-notes.md</code></pre>
+          </div>
+          <p>Хеш коммита у тебя будет другим: он зависит от содержимого и времени.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 4 минуты · async вслух</div>
+      <p>Напиши по памяти пять строк: объявить корутину, запустить её, дождаться внутри другой корутины, вернуть значение, поставить паузу на секунду. Потом назови две ошибки, которые ловят новичка в async.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>Объявление — <code class="inl">async def work() -&gt; int:</code>. Запуск — <code class="inl">asyncio.run(work())</code>. Дождаться внутри — <code class="inl">await work()</code>. Возврат — обычный <code class="inl">return 42</code>. Пауза — <code class="inl">await asyncio.sleep(1)</code>. Ошибки: забытый <code class="inl">await</code> (RuntimeWarning) и <code class="inl">asyncio.run</code> внутри корутины (RuntimeError).</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li><code class="inl">async def</code> возвращает корутину: вызов не выполняет тело.</li>
+        <li>Тело запускает <code class="inl">await</code> внутри другой корутины или <code class="inl">asyncio.run</code> на верхнем уровне.</li>
+        <li><code class="inl">await</code> — место, где корутина уступает управление; только внутри <code class="inl">async def</code>.</li>
+        <li>Два <code class="inl">await asyncio.sleep(1)</code> подряд — <b>2.002 с</b>: ожидания складываются.</li>
+        <li>Голый <code class="inl">async def</code> вокруг блокирующего вызова не ускоряет; <code class="inl">asyncio.to_thread</code> уводит вызов в поток — <b>5.05 → 1.78 с</b> на трёх ссылках.</li>
+        <li><code class="inl">time.sleep</code> внутри <code class="inl">async def</code> блокирует цикл — это тизер дня 10.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 7</div>
+        <p>Мы научились ставить паузу и даже измерили её: две секунды за два сна. Но так и не поняли, кто именно в это время решает, что делать дальше.</p>
+        <p>Завтра заглянем внутрь: увидим очередь готовых, селектор и то, как одна корутина уступает дорогу другой. И получим <b>1.00 с</b> там, где было 2.00.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 6 · «Корутины и await»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+</body>
+</html>

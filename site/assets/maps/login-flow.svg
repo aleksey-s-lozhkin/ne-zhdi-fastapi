@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 720" width="1000" height="720" role="img" aria-labelledby="t d">
+  <title id="t">Путь входа: пароль, argon2, JWT и Bearer-токен</title>
+  <desc id="d">Слева вход: POST /auth/token принимает форму username и password, находит пользователя по email, проверяет пароль через argon2, создаёт access-токен JWT на 15 минут и refresh-токен, в базе хранится только хеш refresh, в ответ уходит Token. Справа каждый следующий запрос: клиент присылает Authorization Bearer, OAuth2PasswordBearer достаёт токен, сервер проверяет подпись и exp, get_current_user находит пользователя по sub и отдаёт его обработчику.</desc>
+
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#3d2b1f"/>
+    </marker>
+    <marker id="arr-orange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#e3530f"/>
+    </marker>
+  </defs>
+
+  <!-- заголовок -->
+  <rect x="32" y="22" width="6" height="28" rx="3" fill="#e3530f"/>
+  <text x="52" y="45" font-family="Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#241d16">Путь входа: пароль → токен → пользователь</text>
+  <text x="52" y="72" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">слева — один раз при входе, справа — каждый следующий запрос</text>
+
+  <!-- ==================== панель 1: вход ==================== -->
+  <g>
+    <rect x="24" y="108" width="464" height="456" rx="16" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <circle cx="46" cy="131" r="13" fill="#e3530f"/>
+    <text x="46" y="137" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#fffdf7">1</text>
+    <text x="68" y="136" font-family="Inter, Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#241d16">Вход: POST /auth/token</text>
+    <text x="46" y="160" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">форма username/password</text>
+
+    <rect x="44" y="172" width="424" height="60" rx="10" fill="#fffdf7" stroke="#d8c9ad" stroke-width="1.6"/>
+    <text x="60" y="196" font-family="JetBrains Mono, Menlo, monospace" font-size="16" font-weight="700" fill="#241d16">POST /auth/token</text>
+    <text x="60" y="218" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">form-urlencoded: username, password</text>
+
+    <path d="M 256 234 L 256 246" fill="none" stroke="#3d2b1f" stroke-width="2.4" marker-end="url(#arr)"/>
+
+    <rect x="44" y="250" width="424" height="60" rx="10" fill="#fffdf7" stroke="#d8c9ad" stroke-width="1.6"/>
+    <text x="60" y="274" font-family="JetBrains Mono, Menlo, monospace" font-size="16" font-weight="700" fill="#241d16">SELECT … FROM users</text>
+    <text x="60" y="296" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">WHERE email = $1 — ищем по email из формы</text>
+
+    <path d="M 256 312 L 256 324" fill="none" stroke="#3d2b1f" stroke-width="2.4" marker-end="url(#arr)"/>
+
+    <rect x="44" y="328" width="424" height="60" rx="10" fill="#d9f1ef" stroke="#0f766e" stroke-width="1.8"/>
+    <text x="60" y="352" font-family="JetBrains Mono, Menlo, monospace" font-size="16" font-weight="700" fill="#0f766e">password_hash.verify(...)</text>
+    <text x="60" y="374" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">argon2id: соль внутри хеша, сравнение константное</text>
+
+    <path d="M 256 390 L 256 402" fill="none" stroke="#3d2b1f" stroke-width="2.4" marker-end="url(#arr)"/>
+
+    <rect x="44" y="406" width="424" height="60" rx="10" fill="#fde7d8" stroke="#e3530f" stroke-width="1.8"/>
+    <text x="60" y="430" font-family="JetBrains Mono, Menlo, monospace" font-size="16" font-weight="700" fill="#a33d0b">create_access_token(...)</text>
+    <text x="60" y="452" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">JWT exp 15 мин; refresh → sha256 → в БД</text>
+
+    <path d="M 256 468 L 256 480" fill="none" stroke="#3d2b1f" stroke-width="2.4" marker-end="url(#arr)"/>
+
+    <rect x="44" y="484" width="424" height="60" rx="10" fill="#fffdf7" stroke="#d8c9ad" stroke-width="1.6"/>
+    <text x="60" y="508" font-family="JetBrains Mono, Menlo, monospace" font-size="16" font-weight="700" fill="#241d16">Token(...)</text>
+    <text x="60" y="530" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">token_type=bearer · expires_in=900 · refresh_token</text>
+  </g>
+
+  <!-- ==================== панель 2: запрос с токеном ==================== -->
+  <g>
+    <rect x="512" y="108" width="464" height="456" rx="16" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <circle cx="534" cy="131" r="13" fill="#0f766e"/>
+    <text x="534" y="137" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#fffdf7">2</text>
+    <text x="556" y="136" font-family="Inter, Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#241d16">Дальше: Authorization</text>
+    <text x="534" y="160" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">каждый запрос к /links</text>
+
+    <rect x="532" y="172" width="424" height="60" rx="10" fill="#fffdf7" stroke="#d8c9ad" stroke-width="1.6"/>
+    <text x="548" y="196" font-family="JetBrains Mono, Menlo, monospace" font-size="16" font-weight="700" fill="#241d16">Authorization: Bearer …</text>
+    <text x="548" y="218" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">клиент шлёт access на каждый запрос</text>
+
+    <path d="M 744 234 L 744 246" fill="none" stroke="#3d2b1f" stroke-width="2.4" marker-end="url(#arr)"/>
+
+    <rect x="532" y="250" width="424" height="60" rx="10" fill="#fffdf7" stroke="#d8c9ad" stroke-width="1.6"/>
+    <text x="548" y="274" font-family="JetBrains Mono, Menlo, monospace" font-size="16" font-weight="700" fill="#241d16">OAuth2PasswordBearer</text>
+    <text x="548" y="296" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">нет токена → 401 + WWW-Authenticate: Bearer</text>
+
+    <path d="M 744 312 L 744 324" fill="none" stroke="#3d2b1f" stroke-width="2.4" marker-end="url(#arr)"/>
+
+    <rect x="532" y="328" width="424" height="60" rx="10" fill="#d9f1ef" stroke="#0f766e" stroke-width="1.8"/>
+    <text x="548" y="352" font-family="JetBrains Mono, Menlo, monospace" font-size="16" font-weight="700" fill="#0f766e">decode + verify</text>
+    <text x="548" y="374" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">подпись HS256, exp, sub — иначе 401</text>
+
+    <path d="M 744 390 L 744 402" fill="none" stroke="#3d2b1f" stroke-width="2.4" marker-end="url(#arr)"/>
+
+    <rect x="532" y="406" width="424" height="60" rx="10" fill="#fffdf7" stroke="#d8c9ad" stroke-width="1.6"/>
+    <text x="548" y="430" font-family="JetBrains Mono, Menlo, monospace" font-size="16" font-weight="700" fill="#241d16">get_current_user</text>
+    <text x="548" y="452" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">по sub находит user в БД (или 401)</text>
+
+    <path d="M 744 468 L 744 480" fill="none" stroke="#3d2b1f" stroke-width="2.4" marker-end="url(#arr)"/>
+
+    <rect x="532" y="484" width="424" height="60" rx="10" fill="#ddf3e4" stroke="#15803d" stroke-width="1.8"/>
+    <text x="548" y="508" font-family="JetBrains Mono, Menlo, monospace" font-size="16" font-weight="700" fill="#15803d">обработчик</text>
+    <text x="548" y="530" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">получает user: UserRead и работает с его данными</text>
+  </g>
+
+  <!-- ==================== итог ==================== -->
+  <g>
+    <rect x="24" y="580" width="952" height="116" rx="16" fill="#fde7d8" stroke="#e3530f" stroke-width="2"/>
+    <text x="44" y="610" font-family="Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#a33d0b">что важно в этом пути</text>
+
+    <text x="44" y="638" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#3d3328">пароль не хранится</text>
+    <text x="44" y="662" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">в БД — argon2id-хеш с солью</text>
+
+    <text x="380" y="638" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#3d3328">access живёт 15 минут</text>
+    <text x="380" y="662" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">refresh — 7 дней, в БД только хеш</text>
+
+    <text x="720" y="638" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#3d3328">ошибка входа — один 401</text>
+    <text x="720" y="662" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">не раскрываем, есть ли email</text>
+  </g>
+</svg>

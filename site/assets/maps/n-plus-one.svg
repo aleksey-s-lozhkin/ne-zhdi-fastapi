@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 720" width="1000" height="720" role="img" aria-labelledby="t d">
+  <title id="t">N+1: lazy против selectinload</title>
+  <desc id="d">Слева ленивая загрузка связи: один запрос за списком ссылок и ещё отдельный запрос за тегами каждой ссылки, итого 1 + N запросов. Справа selectinload: два запроса — список ссылок и все теги одним запросом. Результат одинаковый, разная только нагрузка на базу.</desc>
+
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#3d2b1f"/>
+    </marker>
+  </defs>
+
+  <!-- заголовок -->
+  <rect x="32" y="22" width="6" height="28" rx="3" fill="#e3530f"/>
+  <text x="52" y="45" font-family="Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#241d16">N+1: одна ленивая связь — сто запросов</text>
+  <text x="52" y="72" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">слева lazy — запрос на каждую ссылку, справа selectinload — один запрос на все; результат тот же</text>
+
+  <!-- ==================== lazy ==================== -->
+  <g>
+    <rect x="24" y="112" width="466" height="392" rx="16" fill="#ffe4e8" stroke="#be123c" stroke-width="2"/>
+    <text x="44" y="152" font-family="Inter, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#be123c">lazy: по запросу на связь</text>
+    <text x="470" y="152" text-anchor="end" font-family="JetBrains Mono, Menlo, monospace" font-size="22" font-weight="700" fill="#be123c">1 + N</text>
+    <text x="44" y="178" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">каждая ссылка тянет теги сама</text>
+
+    <rect x="44" y="196" width="426" height="112" rx="10" fill="#fffdf7" stroke="#d8c9ad" stroke-width="1.6"/>
+    <text x="60" y="222" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#241d16">links = await session.execute(</text>
+    <text x="76" y="246" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#241d16">select(LinkRow))</text>
+    <text x="60" y="270" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#241d16">for link in links.scalars():</text>
+    <text x="76" y="294" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#be123c">link.tags  # отдельный SELECT</text>
+
+    <text x="44" y="336" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#3d3328">журнал SQL</text>
+
+    <text x="52" y="361" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#7a6a58">#1</text>
+    <rect x="100" y="346" width="210" height="20" rx="6" fill="#0f766e"/>
+    <text x="110" y="361" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#fffdf7">SELECT links</text>
+
+    <text x="52" y="387" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#7a6a58">#2</text>
+    <rect x="100" y="372" width="70" height="20" rx="6" fill="#be123c"/>
+    <text x="182" y="387" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">SELECT tags</text>
+
+    <text x="52" y="413" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#7a6a58">#3</text>
+    <rect x="100" y="398" width="70" height="20" rx="6" fill="#be123c"/>
+    <text x="182" y="413" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">SELECT tags</text>
+
+    <text x="52" y="439" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#7a6a58">#4</text>
+    <rect x="100" y="424" width="70" height="20" rx="6" fill="#be123c"/>
+    <text x="182" y="439" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">SELECT tags</text>
+
+    <text x="100" y="462" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">… ещё N − 3 таких же</text>
+
+    <text x="44" y="490" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#be123c">при 100 ссылках — 101 запрос</text>
+  </g>
+
+  <!-- ==================== selectinload ==================== -->
+  <g>
+    <rect x="510" y="112" width="466" height="392" rx="16" fill="#ddf3e4" stroke="#15803d" stroke-width="2"/>
+    <text x="530" y="152" font-family="Inter, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#15803d">selectinload: два запроса</text>
+    <text x="956" y="152" text-anchor="end" font-family="JetBrains Mono, Menlo, monospace" font-size="22" font-weight="700" fill="#15803d">2</text>
+    <text x="530" y="178" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">связи грузятся одним SELECT</text>
+
+    <rect x="530" y="196" width="426" height="112" rx="10" fill="#fffdf7" stroke="#d8c9ad" stroke-width="1.6"/>
+    <text x="546" y="222" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#241d16">links = await session.execute(</text>
+    <text x="562" y="246" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#241d16">select(LinkRow).options(</text>
+    <text x="578" y="270" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#15803d">selectinload(LinkRow.tags)))</text>
+    <text x="546" y="294" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#7a6a58"># 2 SELECT, и всё</text>
+
+    <text x="530" y="336" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#3d3328">журнал SQL</text>
+
+    <text x="538" y="361" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#7a6a58">#1</text>
+    <rect x="586" y="346" width="210" height="20" rx="6" fill="#0f766e"/>
+    <text x="596" y="361" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#fffdf7">SELECT links</text>
+
+    <text x="538" y="387" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#7a6a58">#2</text>
+    <rect x="586" y="372" width="280" height="20" rx="6" fill="#15803d"/>
+    <text x="596" y="387" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#fffdf7">SELECT tags для всех links</text>
+
+    <text x="586" y="413" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#7a6a58">WHERE link_id IN (…)</text>
+
+    <text x="586" y="462" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">и никаких запросов в цикле</text>
+
+    <text x="530" y="490" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#15803d">при 100 ссылках — 2 запроса</text>
+  </g>
+
+  <!-- ==================== итог ==================== -->
+  <g>
+    <rect x="24" y="520" width="952" height="152" rx="16" fill="#fde7d8" stroke="#e3530f" stroke-width="2"/>
+    <text x="44" y="552" font-family="Inter, Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#a33d0b">результат одинаковый — разная цена</text>
+
+    <text x="44" y="584" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#3d3328">что получает клиент</text>
+    <text x="44" y="608" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">те же N ссылок с тегами</text>
+    <text x="44" y="632" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">в обоих случаях</text>
+
+    <text x="330" y="584" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#3d3328">сколько стоят запросы</text>
+    <text x="330" y="608" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">1 + N round-trip к базе</text>
+    <text x="330" y="632" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">против 2 — и N не растёт</text>
+
+    <text x="630" y="584" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#3d3328">как лечить</text>
+    <text x="630" y="608" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">selectinload (или joinedload)</text>
+    <text x="630" y="632" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">в options() запроса</text>
+
+    <text x="44" y="656" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">симптом: список отвечает медленно, а SQL в логе растёт вместе с числом строк</text>
+  </g>
+</svg>

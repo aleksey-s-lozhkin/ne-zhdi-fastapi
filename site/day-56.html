@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 56. Прод-запуск — Не жди</title>
+<meta name="description" content="Прод-запуск «Полки»: uvicorn с двумя воркерами, один общий порт, graceful shutdown по SIGTERM с реальным логом, --proxy-headers и X-Forwarded-For, Caddy как reverse proxy с TLS, healthcheck после выкладки и чек-лист «что ломается при нескольких воркерах».">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+</head>
+<body data-page="day-56" data-part="7">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🖥️</span>
+      <span class="brand__title">Не жди<small>День 56 · прод-запуск</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>56</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 56 · Часть VII. Качество и прод</div>
+      <h1>Прод-запуск</h1>
+      <p class="dayhead__lead">Прод — это не другая программа, а другой способ её запустить. Сегодня поднимаем «Полку» так, как её запускают на сервере: два воркера за одним портом, корректное завершение по <code class="inl">SIGTERM</code>, настоящий IP клиента из-за прокси и HTTPS через Caddy. Облака и VPS у нас нет — репетиция на <code class="inl">127.0.0.1</code>, но команды те же, что на сервере.</p>
+      <div class="meta">
+        <span class="chip">⏱ 35–40 минут · урок</span>
+        <span class="chip">🖥️ uvicorn --workers</span>
+        <span class="chip">🔒 Caddy и TLS</span>
+        <span class="chip">🎯 задача: репетиция деплоя</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Перед концертом оркестр не играет громче — он играет собраннее. Ноты те же, что на репетиции, но теперь важно, чтобы дирижёр мог остановить всех одновременно.</p>
+        <p>Прод — дисциплина запуска: кто держит дверь, кто читает пропуска и что делать, если свет выключили посреди фразы.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 4 минуты</div>
+      <p class="small">Три вопроса из дней 54–55. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Что прогоняет CI на каждый пуш и почему локально мы запускаем те же команды? <details><summary>Показать ответ</summary><p><code class="inl">ruff</code>, <code class="inl">mypy</code> и <code class="inl">pytest</code> — тот же набор, что вручную. CI — чужая машина с чистыми зависимостями: она ловит «у меня работает», но локальный прогон перед пушем не отменяет.</p></details></li>
+        <li>Что даёт multi-stage <code class="inl">Dockerfile</code> и зачем в нём <code class="inl">USER</code> не <code class="inl">root</code>? <details><summary>Показать ответ</summary><p>Сборка идёт в тяжёлом builder-слое, а в финальный образ копируются только зависимости и код — образ меньше. Отдельный пользователь ограничивает ущерб, если процесс взломают: он не сможет писать в системные файлы.</p></details></li>
+        <li>Зачем в compose <code class="inl">depends_on</code> с <code class="inl">condition: service_healthy</code>, если контейнеры всё равно стартуют по очереди? <details><summary>Показать ответ</summary><p>«Запущен» не значит «готов принимать запросы»: Postgres поднимается секунды. Healthy-условие ждёт готовности, иначе приложение падает на первом соединении.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="workers">
+      <div class="kicker">Разбор</div>
+      <h2 class="h2"><span class="badge">🖥️</span>Зачем несколько воркеров и как они делят порт</h2>
+      <p>Один процесс <code class="inl">uvicorn</code> — один event loop. Асинхронность перекрывает ожидание сети и диска, но не вычисления: пока воркер проверяет <code class="inl">argon2</code>-хеш, loop стоит и остальные запросы процесса ждут. Второе ядро это время перекрывает.</p>
+      <p>Второй аргумент — живучесть: один процесс — одна точка отказа. И нагрузка: у этой машины 10 ядер, одно простаивает. В контейнере держат один-два воркера, а масштабируют репликами.</p>
+
+      <div class="term">
+        <div class="term__word">Воркер</div>
+        <p>Отдельный процесс приложения, который запускает мастер-процесс uvicorn. У каждого свой event loop, своя память и свои импорты — воркеры не делят между собой переменные Python. Это важно дальше, когда речь пойдёт о том, что ломается.</p>
+        <p class="term__example">Две одинаковые кассы в магазине: очередь общая, но каждая касса считает свою смену отдельно.</p>
+      </div>
+
+      <p>Порт один: мастер создаёт сокет до порождения детей, дети наследуют дескриптор. Проверяется одной командой:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal · кто слушает порт</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">lsof -nP -iTCP:8010 -sTCP:LISTEN | awk '{print $1, $2, $4, $9}'</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">COMMAND PID FD NAME
+Python 47175 3u 127.0.0.1:8010
+Python 47177 3u 127.0.0.1:8010
+Python 47178 3u 127.0.0.1:8010</code></pre>
+      </div>
+
+      <p>Три процесса на одном сокете: 47175 — мастер, 47177 и 47178 — воркеры. Дальше ядро само решает, кто из принимающих процессов возьмёт соединение. Round-robin тут нет: шесть последовательных запросов подряд ушли в один и тот же воркер, а сорок параллельных разделились 10 и 30. Это нормально — важно, что под нагрузкой работают оба.</p>
+    </section>
+
+    <section class="section" id="start">
+      <div class="kicker">Руками</div>
+      <h2 class="h2"><span class="badge">▶️</span>Запуск: команда и реальный лог двух процессов</h2>
+      <p>В песочнице приложение лежало в <code class="inl">/tmp/polka56/app.py</code> и называлось <code class="inl">app:app</code>; у «Полки» точка входа <code class="inl">app.main:app</code>, флаги те же. Вот команда и её вывод целиком, без сокращений:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">uvicorn app:app --host 127.0.0.1 --port 8010 --workers 2</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Реальный лог</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">INFO:     Uvicorn running on http://127.0.0.1:8010 (Press CTRL+C to quit)
+INFO:     Started parent process [47175]
+INFO:     Started server process [47177]
+INFO:     Waiting for application startup.
+[pid 47177] lifespan: startup
+INFO:     Application startup complete.
+INFO:     Started server process [47178]
+INFO:     Waiting for application startup.
+[pid 47178] lifespan: startup
+INFO:     Application startup complete.</code></pre>
+      </div>
+
+      <p>Мастер 47175 печатает <code class="inl">Uvicorn running</code> и порождает двух детей. Каждый отдельно проходит <code class="inl">lifespan</code> — строк <code class="inl">lifespan: startup</code> две. Если в <code class="inl">lifespan</code> открыть соединение с базой или прогреть кэш, это выполнится <b>в каждом воркере</b>. Первая ловушка, о которой ниже.</p>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ --reload и --workers несовместимы</div>
+        <p>Проверено: <code class="inl">uvicorn --reload --workers 2</code> печатает <code class="inl">WARNING: "workers" flag is ignored when reloading is enabled</code> и запускает один процесс. <code class="inl">--reload</code> — только для разработки; с ним прод-настройки не проверяются.</p>
+      </div>
+    </section>
+
+    <section class="section" id="shutdown">
+      <div class="kicker">Разбор</div>
+      <h2 class="h2"><span class="badge">🛑</span>Остановка: SIGTERM и graceful shutdown</h2>
+      <p>Контейнер останавливают через <code class="inl">docker stop</code> — приложение получает <code class="inl">SIGTERM</code>. Если за 10 секунд процесс не вышел, Docker добивает его <code class="inl">SIGKILL</code>: соединения обрываются, запросы теряются.</p>
+
+      <div class="term">
+        <div class="term__word">Graceful shutdown</div>
+        <p>Корректное завершение: сервер перестаёт принимать новые соединения, доигрывает уже начатые запросы, выполняет <code class="inl">lifespan</code>-очистку (закрыть пул соединений, дописать логи) и выходит сам, с кодом 0.</p>
+        <p class="term__example">Магазин повесил табличку «закрыто», но покупателей внутри досчитывает — никого не выставляет за дверь с неоплаченным товаром.</p>
+      </div>
+
+      <p>Проверка честная: я запустил медленный запрос <code class="inl">GET /slow?seconds=3</code>, через секунду послал мастеру <code class="inl">SIGTERM</code> и смотрел, доживёт ли запрос до ответа.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Реальный лог остановки</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">INFO:     Received SIGTERM, exiting.
+INFO:     Terminated child process [47177]
+INFO:     Terminated child process [47178]
+INFO:     Waiting for child process [47177]
+INFO:     Shutting down
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+[pid 47177] lifespan: shutdown start
+INFO:     Waiting for connections to close. (CTRL+C to force quit)
+[pid 47177] lifespan: shutdown done
+INFO:     Application shutdown complete.
+INFO:     Finished server process [47177]
+INFO:     Waiting for child process [47178]
+INFO:     127.0.0.1:62332 - "GET /slow?seconds=3 HTTP/1.1" 200 OK
+INFO:     Waiting for application shutdown.
+[pid 47178] lifespan: shutdown start
+[pid 47178] lifespan: shutdown done
+INFO:     Application shutdown complete.
+INFO:     Finished server process [47178]
+INFO:     Stopping parent process [47175]</code></pre>
+      </div>
+
+      <p>Ключевые строки: <code class="inl">Shutting down</code> появляется у каждого воркера, <code class="inl">Waiting for connections to close</code> означает «новые не берём, текущие доигрываем», и только после этого идёт <code class="inl">Application shutdown complete</code>. Медленный запрос завершился с <code class="inl">200</code> за <code class="inl">3.002609</code> секунды — то есть пережил сигнал и получил ответ, а не оборвался.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Два таймера, которые надо согласовать</div>
+        <p>У uvicorn есть <code class="inl">--timeout-graceful-shutdown N</code> — сколько секунд максимум ждать. У Docker — <code class="inl">stop_grace_period</code>, по умолчанию 10 секунд. С долгими запросами, SSE или WebSocket поднимите <code class="inl">stop_grace_period</code> в compose, иначе <code class="inl">SIGKILL</code> оборвёт работу.</p>
+      </div>
+    </section>
+
+    <section class="section" id="proxy">
+      <div class="kicker">Разбор</div>
+      <h2 class="h2"><span class="badge">🌐</span>Настоящий IP: --proxy-headers</h2>
+      <p>Когда перед приложением стоит прокси, TCP-соединение к uvicorn приходит не от клиента, а от прокси. Без дополнительной информации приложение видит <code class="inl">client.host = 127.0.0.1</code> и в логах, лимитах и аудите у всех посетителей один адрес. Прокси решает это заголовком <code class="inl">X-Forwarded-For</code>.</p>
+
+      <div class="term">
+        <div class="term__word">X-Forwarded-For</div>
+        <p>Заголовок, в который reverse proxy дописывает IP клиента (и цепочку прокси). Приложение верит ему только от доверенных адресов: иначе клиент подделает заголовок и притворится кем угодно.</p>
+        <p class="term__example">Курьер оставляет на посылке адрес отправителя. Верим мы ему, только если курьер — свой.</p>
+      </div>
+
+      <p>Проверял на мини-прокси на <code class="inl">httpx</code>, который подставлял <code class="inl">X-Forwarded-For: 203.0.113.7</code>. Три запуска — три разных ответа:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">A · прокси, но --no-proxy-headers</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">$ curl -s http://127.0.0.1:8020/health
+{"status":"ok","pid":40826,"client":"127.0.0.1","x_forwarded_for":"203.0.113.7"}
+
+INFO:     127.0.0.1:57833 - "GET /health HTTP/1.1" 200 OK</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">B · --proxy-headers --forwarded-allow-ips=127.0.0.1</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">$ curl -s http://127.0.0.1:8020/health
+{"status":"ok","pid":40929,"client":"203.0.113.7","x_forwarded_for":"203.0.113.7"}
+
+INFO:     203.0.113.7:0 - "GET /health HTTP/1.1" 200 OK</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">C · подделка заголовка напрямую</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">$ curl -s -H "X-Forwarded-For: 8.8.8.8" http://127.0.0.1:8010/health
+{"status":"ok","pid":40929,"client":"8.8.8.8","x_forwarded_for":"8.8.8.8"}
+
+INFO:     8.8.8.8:0 - "GET /health HTTP/1.1" 200 OK</code></pre>
+      </div>
+
+      <p>В первом случае заголовок есть, но приложение его игнорирует. Во втором — верит, и настоящий IP появляется в ответе и в access-логе. В третьем я отправил заголовок напрямую, и приложение поверило подделке. Поэтому <code class="inl">--forwarded-allow-ips</code> — список адресов, которым можно верить, а не кнопка «включить настоящий IP».</p>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Дефолт опаснее, чем кажется</div>
+        <p>По <code class="inl">uvicorn --help</code> умолчание — <code class="inl">$FORWARDED_ALLOW_IPS</code>, а если переменной нет, то <code class="inl">127.0.0.1,::1</code>. На ноутбуке этого достаточно, в контейнере — нет: адрес прокси другой. И никогда не ставьте <code class="inl">*</code> на публичном порту: <code class="inl">*</code> значит «верю любому», а это лимиты по IP и логи, которые обходятся одним заголовком.</p>
+      </div>
+    </section>
+
+    <section class="section" id="caddy">
+      <div class="kicker">Разбор</div>
+      <h2 class="h2"><span class="badge">🔒</span>Caddy: HTTPS и обратный прокси</h2>
+      <p>Uvicorn слушает <code class="inl">http</code>, наружу нужен <code class="inl">https</code>, сертификаты — не забота приложения. Прокси принимает TLS, расшифровывает и передаёт запрос приложению по локальной сети.</p>
+
+      <div class="term">
+        <div class="term__word">Reverse proxy</div>
+        <p>Сервер, который стоит перед приложением: принимает запросы из интернета, терминирует TLS, добавляет заголовки, отдаёт статику и передаёт запрос приложению на внутренний порт. Клиент с приложением напрямую не общается.</p>
+        <p class="term__example">Администратор на входе: проверяет пропуска и провожает до нужного кабинета. Сам он не лечит, но без него в здание не попасть.</p>
+      </div>
+
+      <p>Caddy сам получает и обновляет сертификаты Let's Encrypt по домену. У нас домена и VPS нет, поэтому берём его внутренний CA — режим <code class="inl">local_certs</code>. Бинарник официальный, <code class="inl">caddy v2.10.2</code> (brew-пакета не было). Конфиг:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Caddyfile · локальная репетиция</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">{
+	https_port 8443
+	local_certs
+}
+
+127.0.0.1:8443 {
+	tls internal
+	encode gzip
+	reverse_proxy 127.0.0.1:8010
+	log {
+		output stdout
+	}
+}</code></pre>
+      </div>
+
+      <p>Запуск и лог получения сертификата (сокращённо):</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">XDG_DATA_HOME=/tmp/caddy56/data XDG_CONFIG_HOME=/tmp/caddy56/config \
+  caddy run --config Caddyfile</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Лог Caddy</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">{"level":"info","msg":"enabling HTTP/3 listener","addr":":8443"}
+{"level":"info","logger":"tls.obtain","msg":"certificate obtained successfully","identifier":"127.0.0.1","issuer":"local"}</code></pre>
+      </div>
+
+      <p>Сертификат выпущен внутренним центром Caddy. Приложение за прокси отвечает, а <code class="inl">curl</code> без флага проверки — нет: корневой сертификат центра не в системном хранилище.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Проверка HTTPS</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">$ curl -sS https://127.0.0.1:8443/health
+curl: (60) SSL certificate problem: unable to get local issuer certificate
+
+$ curl -sk https://127.0.0.1:8443/health
+{"status":"ok","pid":42602,"client":"127.0.0.1","x_forwarded_for":"127.0.0.1"}
+
+$ curl -s --cacert /tmp/caddy56/data/caddy/pki/authorities/local/root.crt https://127.0.0.1:8443/health
+{"status":"ok","pid":42602,"client":"127.0.0.1","x_forwarded_for":"127.0.0.1"}</code></pre>
+      </div>
+
+      <p>TLS — <code class="inl">TLSv1.3 / AEAD-CHACHA20-POLY1305-SHA256</code>, issuer — <code class="inl">CN=Caddy Local Authority - ECC Intermediate</code>, согласован <code class="inl">h2</code>. В access-логе Caddy: <code class="inl">"proto": "HTTP/2.0"</code>, <code class="inl">"status": 200</code>, <code class="inl">"duration": 0.003074916</code>, в ответе — <code class="inl">via: 1.1 Caddy</code>.</p>
+
+      <p>На настоящем домене Caddyfile становится короче, а TLS — автоматическим: Caddy сам сходит за сертификатом, если домен указывает на сервер, а порты 80 и 443 открыты. Проверить это без VPS нельзя, поэтому честно: конфиг для сервера — три строки (<code class="inl">домен</code>, <code class="inl">encode gzip</code>, <code class="inl">reverse_proxy app:8000</code>), но живьём здесь работал только локальный CA.</p>
+
+
+      <div class="note">
+        <div class="callout__title">💡 caddy trust и sudo</div>
+        <p>Чтобы curl доверял локальному CA без флагов, нужен <code class="inl">caddy trust</code> — он ставит корневой сертификат в системное хранилище и просит пароль администратора. Здесь этого не делали, проверяли с <code class="inl">--cacert</code> и <code class="inl">-k</code>; на сервере с настоящим доменом шаг не нужен.</p>
+      </div>
+    </section>
+
+    <section class="section" id="health">
+      <div class="kicker">Руками</div>
+      <h2 class="h2"><span class="badge">❤️</span>Healthcheck после выкладки</h2>
+      <p>Выкладка не заканчивается словом «запустилось». Первое, что делают после деплоя, — дёргают healthcheck. Флаг <code class="inl">-f</code> заставляет <code class="inl">curl</code> вернуть ошибку на любом коде <code class="inl">4xx</code>/<code class="inl">5xx</code>, поэтому такая команда годится для скрипта:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -fsS --cacert /tmp/caddy56/data/caddy/pki/authorities/local/root.crt \
+  https://127.0.0.1:8443/health -w ' &lt;- HTTP %{http_code}\n'</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · приложение живо и приложение остановлено</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">{"status":"ok","pid":42602,...} &lt;- HTTP 200
+
+# приложение остановили, Caddy остался
+HTTP 502</code></pre>
+      </div>
+
+      <p>Два вывода — два смысла. <code class="inl">200</code>: запрос дошёл до приложения и вернулся. <code class="inl">502</code> от Caddy: прокси жив, приложение за ним не отвечает — частый итог неудачного деплоя. Хороший healthcheck проверяет готовность: базу и миграции.</p>
+
+      <div class="error-card">
+        <div class="error-card__title">❌ Мониторинг дёргает HEAD, а endpoint — только GET</div>
+        <div class="error-card__row"><b>Причина:</b> <code class="inl">curl -I</code> по <code class="inl">/health</code> вернул <code class="inl">HTTP/2 405</code> и <code class="inl">allow: GET</code> — маршрут объявлен только для GET.</div>
+        <div class="error-card__row"><b>Лечение:</b> либо healthcheck ходит GET-ом, либо объявляйте маршрут через <code class="inl">@app.api_route("/health", methods=["GET", "HEAD"])</code>. Проверьте это до того, как мониторинг начнёт сыпать ложными тревогами.</div>
+      </div>
+    </section>
+
+    <section class="section" id="split">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">🧩</span>Что ломается при нескольких воркерах</h2>
+      <p>Пока воркер один, всё в памяти процесса работает. С двумя воркерами память делится на две независимые копии. Проверка: десять параллельных <code class="inl">POST /links</code> разошлись по пять, каждый вернул свой счётчик 1..5, а <code class="inl">GET /links</code> в воркере 47178 показал только его пять ссылок.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Реальный вывод · сокращённо</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">$ seq 10 | xargs -P 10 -I{} curl -s -X POST \
+    "http://127.0.0.1:8010/links?url=https://e{}"
+{"pid":47177,"count":1} {"pid":47178,"count":1} {"pid":47177,"count":2} ...
+# по 5 ответов от каждого воркера, в каждом счётчик 1..5
+
+$ curl -s http://127.0.0.1:8010/links
+{"pid":47178,"count":5,"links":[{"url":"https://e1","pid":47178}, ...]}</code></pre>
+      </div>
+
+      <p>Это свойство процесса, а не баг uvicorn. Общее состояние живёт в Postgres или Redis — потому в части V мы и добавляли Redis.</p>
+
+      <div class="table-wrap">
+        <table class="cases">
+          <thead><tr><th>Что в приложении</th><th>При 2 воркерах</th><th>Что делать</th></tr></thead>
+          <tbody>
+            <tr><td>WS-хаб из дня 43 (набор клиентов в памяти)</td><td>событие из воркера A не видят клиенты воркера B</td><td>Redis pub/sub или отдельный брокер</td></tr>
+            <tr><td><code>BackgroundTasks</code></td><td>задача выполняется в том процессе, что принял запрос, и умирает вместе с ним</td><td>очередь (arq в Redis), отдельный воркер</td></tr>
+            <tr><td>Кэш и лимитер в памяти</td><td>у каждого своя копия: лимит N превращается в N×воркеры</td><td>Redis с general-счётчиками</td></tr>
+            <tr><td>Прогрев в <code>lifespan</code></td><td>выполняется столько раз, сколько воркеров</td><td>идемпотентные операции или отдельный шаг деплоя</td></tr>
+            <tr><td>Postgres, Redis, файлы на томе</td><td>общие, работают как раньше</td><td>ничего, только транзакции</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <figure class="art">
+        <img src="assets/maps/prod-topology.svg" alt="Прод-топология: клиент идёт по HTTPS на порт 443, Caddy терминирует TLS и как reverse proxy передаёт запрос на app:8000; два воркера uvicorn в одном контейнере делят порт, каждый держит свой event loop и видит реальный IP клиента благодаря --proxy-headers; оба воркера ходят в общую базу Postgres и общий Redis, отдельный процесс arq worker забирает задачи из Redis; справа наблюдаемость — request_id в логах и /metrics; внизу graceful shutdown: SIGTERM от docker stop, новые запросы не принимаются, активные доигрываются, соединения закрываются, процесс выходит с кодом 0" width="1000" height="720" loading="lazy">
+        <figcaption>Вся картина прода: TLS на Caddy, общий порт у воркеров, общие Postgres и Redis. Память процессов — не общая, поэтому WS-хаб и фоновые задачи уезжают в брокер.</figcaption>
+      </figure>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Четыре ошибки запуска</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ WS-хаб остался в памяти</div>
+          <div class="error-card__row"><b>Причина:</b> воркер A разослал событие своим клиентам, воркер B о нём не знает. Часть пользователей «не получает обновления».</div>
+          <div class="error-card__row"><b>Лечение:</b> клиентов и рассылку — в Redis pub/sub; каждый воркер подписан на канал и рассылает своим.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ --forwarded-allow-ips='*'</div>
+          <div class="error-card__row"><b>Причина:</b> любому клиенту разрешено подделать <code class="inl">X-Forwarded-For</code>; лимиты по IP и аудит ломаются одним заголовком.</div>
+          <div class="error-card__row"><b>Лечение:</b> перечислять только адреса прокси; в контейнере — подсеть compose-сети.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Ждут, что воркеры сами договорятся</div>
+          <div class="error-card__row"><b>Причина:</b> «пусть второй воркер подхватит фон» — без общей очереди никто не знает о задачах другого процесса.</div>
+          <div class="error-card__row"><b>Лечение:</b> фон и очередь — в arq/Redis (часть V), воркеры остаются stateless.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Нет healthcheck или он проверяет только порт</div>
+          <div class="error-card__row"><b>Причина:</b> порт открыт, а приложение не отвечает (упало после миграции) — трафик идёт в мёртвый процесс.</div>
+          <div class="error-card__row"><b>Лечение:</b> HTTP-healthcheck через прокси и compose, проверка готовности базы, а не только «процесс жив».</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 35 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Проведи репетицию деплоя.</b> Подними «Полку» в двух воркерах, поставь перед ней Caddy с HTTPS, проверь graceful shutdown и healthcheck, зафиксируй, что из состояния в памяти сломается.</p>
+
+        <ul class="criteria">
+          <li>В логе запуска один <code class="inl">Started parent process</code> и два <code class="inl">Started server process</code>; оба pid видны в ответах <code class="inl">/health</code>.</li>
+          <li>Caddy отвечает по HTTPS, healthcheck через прокси даёт <code class="inl">200</code>, после остановки приложения — <code class="inl">502</code>.</li>
+          <li>По <code class="inl">SIGTERM</code> активный запрос завершается <code class="inl">200</code>, в логе есть <code class="inl">Shutting down</code> и <code class="inl">Application shutdown complete</code>.</li>
+          <li>В <code class="inl">notes/deploy-rehearsal.md</code> записано, что из состояния в памяти ломается при двух воркерах.</li>
+        </ul>
+
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>в логе запуска</td><td>один <code>Started parent process</code> и два <code>Started server process</code></td></tr>
+              <tr><td>параллельные <code>/health</code></td><td>в ответах встречаются оба pid воркеров</td></tr>
+              <tr><td>SIGTERM при активном запросе</td><td><code>200</code> клиенту, затем <code>Application shutdown complete</code></td></tr>
+              <tr><td>HTTPS через Caddy</td><td><code>200</code>; без <code>-k</code> — ошибка проверки сертификата</td></tr>
+              <tr><td>healthcheck после остановки app</td><td><code>502</code> от Caddy, не таймаут и не пустой ответ</td></tr>
+              <tr><td>WS-хаб при двух воркерах</td><td>клиент получает событие только от своего воркера — зафиксировать как известное ограничение</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <p>Порядок такой: приложение → проверка воркеров → Caddy → TLS → остановка → выводы.</p>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Terminal · запуск и проверка</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-bash">uvicorn app.main:app --host 127.0.0.1 --port 8010 --workers 2 \
+  --proxy-headers --forwarded-allow-ips=127.0.0.1
+
+# в отдельном окне
+for i in 1 2 3 4 5 6; do curl -s http://127.0.0.1:8010/health; echo; done
+seq 40 | xargs -P 8 -I{} curl -s http://127.0.0.1:8010/health \
+  | grep -o '"pid":[0-9]*' | sort | uniq -c</code></pre>
+          </div>
+          <p>В моём прогоне шесть последовательных запросов ушли в один воркер, а сорок параллельных разделились на 10 и 30 — значит, воркеров действительно два, и ядро распределяет нагрузку, когда оба свободны.</p>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Terminal · HTTPS через Caddy</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-bash">XDG_DATA_HOME=/tmp/caddy56/data XDG_CONFIG_HOME=/tmp/caddy56/config \
+  caddy run --config Caddyfile
+
+curl -sk https://127.0.0.1:8443/health
+curl -s --cacert /tmp/caddy56/data/caddy/pki/authorities/local/root.crt \
+  https://127.0.0.1:8443/health</code></pre>
+          </div>
+          <p>Ожидаемый результат: <code class="inl">{"status":"ok","pid":...,"client":"127.0.0.1","x_forwarded_for":"127.0.0.1"}</code> и <code class="inl">200</code>. После остановки приложения тот же адрес отдаёт <code class="inl">502</code> — это и есть проверка «прокси жив, приложение нет».</p>
+          <p>Всё перечисленное запиши в <code class="inl">notes/deploy-rehearsal.md</code>: команду запуска, pids, вывод shutdown и что именно сломалось из состояния в памяти.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 3 минуты · что вернётся</div>
+      <p>Определи ответ: (1) <code class="inl">--workers 2</code> — сколько процессов в <code class="inl">lsof</code> на порту; (2) <code class="inl">--reload --workers 2</code> — сколько воркеров реально; (3) <code class="inl">curl -I</code> по GET-овому <code class="inl">/health</code>; (4) приложение упало за Caddy — какой код у клиента; (5) что делает <code class="inl">--forwarded-allow-ips=*</code>?</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>(1) три: мастер и два воркера; (2) один — с предупреждением, что <code class="inl">workers</code> игнорируется при reload; (3) <code class="inl">405</code> с <code class="inl">allow: GET</code>; (4) <code class="inl">502</code> от прокси; (5) разрешает верить заголовку <code class="inl">X-Forwarded-For</code> от любого адреса — IP клиента подделывается.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li><code class="inl">--workers N</code> — мастер плюс N процессов; у каждого свой event loop, память и <code class="inl">lifespan</code>.</li>
+        <li>По <code class="inl">SIGTERM</code> новые соединения не принимаются, активные доигрываются, ресурсы закрываются — graceful shutdown.</li>
+        <li>Порт один: сокет создаёт мастер, воркеры наследуют дескриптор; распределение неравномерное, но под нагрузкой работают оба.</li>
+        <li><code class="inl">--proxy-headers</code> работает только с <code class="inl">--forwarded-allow-ips</code>; доверять можно лишь адресу прокси.</li>
+        <li>Caddy терминирует TLS и проксирует на приложение; локально — внутренний CA, на домене — автоматический Let's Encrypt.</li>
+        <li>После деплоя проверяй <code class="inl">/health</code> через прокси: <code class="inl">200</code> — живо, <code class="inl">502</code> — приложение лежит.</li>
+        <li>Всё, что было в памяти — WS-хаб, задачи, кэш, лимитер, — при нескольких воркерах ломается: общее состояние уезжает в Redis и Postgres.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 57</div>
+        <p>Запускать двумя воркерами мы научились. Но конфиг пока разбросан по флагам и <code class="inl">.env</code>, миграции применяются «как-нибудь», а про поведение сервера мы узнаём из <code class="inl">tail -f</code>.</p>
+        <p>Завтра — конфиг и наблюдаемость: обязательные переменные окружения, падение на старте вместо странных <code class="inl">500</code>, миграции отдельным шагом деплоя, бэкап и восстановление Postgres, структурные логи с <code class="inl">request_id</code> и <code class="inl">/metrics</code> с реальными цифрами.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 56 · «Прод-запуск»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+</body>
+</html>

@@ -1,0 +1,670 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 19. async def или def — Не жди</title>
+<meta name="description" content="Как FastAPI исполняет def и async def: threadpool AnyIO, event loop, правило выбора. Реальный замер двух параллельных запросов: time.sleep в async def — 2.02 с, в def — 1.02 с; предел пула, дебаг-режим и лечение.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+</head>
+<body data-page="day-19" data-part="3">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 19 · обработчик и поток</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>19</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 19 · Часть III. FastAPI с нуля</div>
+      <h1>async def или def</h1>
+      <p class="dayhead__lead">У каждого обработчика в FastAPI есть подпись, и от неё зависит, где он будет выполняться: в единственном event loop или в отдельном потоке. Выбор не про стиль. Под нагрузкой он решает, ответит сервис двум клиентам за секунду или за две.</p>
+      <div class="meta">
+        <span class="chip">⏱ 35–40 минут · урок</span>
+        <span class="chip">🧶 loop или пул потоков</span>
+        <span class="chip">📏 замер 2 с против 1 с</span>
+        <span class="chip">🔍 дебаг-режим</span>
+        <span class="chip">🎯 задача «Полки»</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>У меня в зале две должности. За стойкой сижу я: принимаю заказы, слежу за очередью и не отхожу. И есть бригада грузчиков: им можно поручить поход в подвал за коробкой, пока я продолжаю работать.</p>
+        <p>Обработчик <code class="inl">async def</code> — это моя работа за стойкой. Обработчик <code class="inl">def</code> — работа грузчика. Сегодня разберём, что отдавать бригаде, а что брать себе.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Три вопроса из части II и дней 15–17. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Что делает <code class="inl">asyncio.to_thread</code>? <details><summary>Показать ответ</summary><p>Уводит синхронную функцию в поток из пула и позволяет ждать её результат через <code class="inl">await</code>. Event loop при этом свободен.</p></details></li>
+        <li>Почему <code class="inl">async def</code> с <code class="inl">requests</code> внутри не ускоряет сканер? <details><summary>Показать ответ</summary><p><code class="inl">requests</code> — блокирующий вызов: он держит поток, а event loop работает в этом же потоке. Пока идёт запрос, другие корутины не двигаются.</p></details></li>
+        <li>Что делает uvicorn, когда получает <code class="inl">app.main:app</code>? <details><summary>Показать ответ</summary><p>Импортирует модуль <code class="inl">app.main</code>, берёт объект <code class="inl">app</code> и передаёт ему запросы по ASGI. Маршруты к этому моменту уже зарегистрированы декораторами.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="who">
+      <div class="kicker">Кто исполняет</div>
+      <h2 class="h2"><span class="badge">🧶</span>Два способа вызвать обработчик</h2>
+      <p>Когда запрос дошёл до обработчика, FastAPI смотрит на саму функцию, а не на её тело. Если это корутина — то есть объявлена через <code class="inl">async def</code>, — фреймворк делает <code class="inl">await</code> прямо в event loop. Тот же поток, что слушает сеть, исполняет и твой код. Пока ты не отдал управление, очередь запросов стоит.</p>
+      <p>Если функция обычная, через <code class="inl">def</code>, FastAPI не может её «подождать»: она выполняется до конца, как любой синхронный вызов. Поэтому фреймворк уводит её в рабочий поток из пула и ждёт результата, не занимая event loop. Для тебя это выглядит так же: пришёл запрос, вернулся ответ. Разница видна только под конкуренцией.</p>
+
+      <div class="term">
+        <div class="term__word">Threadpool (пул потоков)</div>
+        <p>Набор рабочих потоков, которые AnyIO создаёт для синхронных обработчиков и синхронных зависимостей. FastAPI передаёт вызов туда, а event loop продолжает принимать запросы. По умолчанию в пуле 40 потоков.</p>
+        <p class="term__example">Бригада грузчиков в подсобке: пока один несёт коробку, остальные могут взять следующие. Но если грузчиков сорок, а коробок сто, часть заказов ждёт свободного человека.</p>
+      </div>
+
+      <figure class="art">
+        <img src="assets/maps/request-path.svg" alt="Схема пути запроса через FastAPI: клиент, uvicorn, middleware, APIRouter, Depends, Pydantic и обработчик; отмечено, что async def исполняется в loop, а def — в threadpool" width="1000" height="720" loading="lazy">
+        <figcaption>Обработчик — шестой шаг на пути запроса. Именно здесь решается, где будет выполняться код: в loop или в пуле потоков. Зависимости (<code class="inl">Depends</code>) готовятся перед ним, и для них действует то же правило.</figcaption>
+      </figure>
+
+      <p>Синхронный обработчик — не «устаревший» и не «медленный по определению». Переключение в поток стоит доли миллисекунды. Он существует именно для того, чтобы синхронные библиотеки не залепляли event loop.</p>
+    </section>
+
+    <section class="section" id="measure">
+      <div class="kicker">Замер</div>
+      <h2 class="h2"><span class="badge">📏</span>Два запроса, четыре обработчика</h2>
+      <p>Проверим на сервере с четырьмя «медленными» эндпоинтами. Каждый спит секунду, разница только в том, как он объявлен и что внутри. Плюс лёгкий <code class="inl">/health</code>, чтобы посмотреть, страдают ли посторонние запросы.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">slow_app.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+import time
+
+from fastapi import FastAPI
+
+app = FastAPI()
+
+
+@app.get("/health")
+async def health():
+    return {"status": "ok"}
+
+
+@app.get("/slow-async")
+async def slow_async():
+    time.sleep(1)
+    return {"mode": "async def + time.sleep"}
+
+
+@app.get("/slow-def")
+def slow_def():
+    time.sleep(1)
+    return {"mode": "def + time.sleep"}
+
+
+@app.get("/slow-to-thread")
+async def slow_to_thread():
+    await asyncio.to_thread(time.sleep, 1)
+    return {"mode": "async def + to_thread"}
+
+
+@app.get("/slow-await")
+async def slow_await():
+    await asyncio.sleep(1)
+    return {"mode": "async def + asyncio.sleep"}</code></pre>
+      </div>
+
+      <p>Запускаем uvicorn и отправляем по два параллельных запроса на каждый эндпоинт. Клиент — httpx, запросы стартуют одновременно через <code class="inl">asyncio.gather</code>, время каждого меряем от старта до ответа.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">measure_slow.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+import time
+
+import httpx
+
+BASE = "http://127.0.0.1:8000"
+
+
+async def hit(client, path):
+    started = time.perf_counter()
+    response = await client.get(BASE + path)
+    return path, response.status_code, time.perf_counter() - started
+
+
+async def pair(client, first, second):
+    started = time.perf_counter()
+    results = await asyncio.gather(hit(client, first), hit(client, second))
+    total = time.perf_counter() - started
+    for path, status, elapsed in results:
+        print(f"  {path:<16} {status}  {elapsed:5.2f} с")
+    print(f"  {'итого':<16}     {total:5.2f} с")
+    print()
+
+
+async def main():
+    async with httpx.AsyncClient(timeout=10) as client:
+        print("два параллельных запроса к /slow-async (time.sleep в async def):")
+        await pair(client, "/slow-async", "/slow-async")
+        print("два параллельных запроса к /slow-def (time.sleep в def):")
+        await pair(client, "/slow-def", "/slow-def")
+        print("два параллельных запроса к /slow-to-thread (to_thread):")
+        await pair(client, "/slow-to-thread", "/slow-to-thread")
+        print("два параллельных запроса к /slow-await (asyncio.sleep):")
+        await pair(client, "/slow-await", "/slow-await")
+        print("блокирующий /slow-async рядом с лёгким /health:")
+        await pair(client, "/slow-async", "/health")
+        print("синхронный /slow-def рядом с лёгким /health:")
+        await pair(client, "/slow-def", "/health")
+
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">два параллельных запроса к /slow-async (time.sleep в async def):
+  /slow-async      200   1.02 с
+  /slow-async      200   2.01 с
+  итого                 2.02 с
+
+два параллельных запроса к /slow-def (time.sleep в def):
+  /slow-def        200   1.02 с
+  /slow-def        200   1.01 с
+  итого                 1.02 с
+
+два параллельных запроса к /slow-to-thread (to_thread):
+  /slow-to-thread  200   1.01 с
+  /slow-to-thread  200   1.01 с
+  итого                 1.01 с
+
+два параллельных запроса к /slow-await (asyncio.sleep):
+  /slow-await      200   1.00 с
+  /slow-await      200   1.00 с
+  итого                 1.00 с
+
+блокирующий /slow-async рядом с лёгким /health:
+  /slow-async      200   1.01 с
+  /health          200   1.01 с
+  итого                 1.01 с
+
+синхронный /slow-def рядом с лёгким /health:
+  /slow-def        200   1.01 с
+  /health          200   0.00 с
+  итого                 1.01 с</code></pre>
+      </div>
+
+      <p>Разбираем таблицу. Два запроса к <code class="inl">async def</code> с <code class="inl">time.sleep</code> заняли <b>2.02 с</b>: второй начал работу только после первого, потому что loop был занят сном. Два запроса к <code class="inl">def</code> — <b>1.02 с</b>: каждый спал в своём потоке, и они шли одновременно.</p>
+      <p>Самый честный контроль — <code class="inl">/slow-to-thread</code>: тот же <code class="inl">time.sleep</code>, та же сигнатура <code class="inl">async def</code>, но сон уведён в поток — <b>1.01 с</b>. И <code class="inl">/slow-await</code> с правильным <code class="inl">asyncio.sleep</code> — <b>1.00 с</b>. Значит, дело не в слове <code class="inl">async</code>, а в том, кто именно спит: весь loop или отдельный поток.</p>
+      <p>Отдельно посмотри на <code class="inl">/health</code>. Рядом с блокирующим <code class="inl">async def</code> он ответил за <b>1.01 с</b> — ровно столько, сколько спал сосед. Рядом с <code class="inl">def</code> — за <b>0.00 с</b>. В первом случае один медленный клиент задерживает всех, во втором — только себя.</p>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Обработчик</th><th>Где исполняется</th><th>Два параллельных запроса</th><th>/health рядом</th></tr></thead>
+          <tbody>
+            <tr><td><code>async def</code> + <code>time.sleep</code></td><td>event loop</td><td>2.02 с</td><td>1.01 с</td></tr>
+            <tr><td><code>def</code> + <code>time.sleep</code></td><td>threadpool</td><td>1.02 с</td><td>0.00 с</td></tr>
+            <tr><td><code>async def</code> + <code>to_thread</code></td><td>поток из пула</td><td>1.01 с</td><td>0.00 с</td></tr>
+            <tr><td><code>async def</code> + <code>asyncio.sleep</code></td><td>event loop</td><td>1.00 с</td><td>0.00 с</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="pool">
+      <div class="kicker">Границы</div>
+      <h2 class="h2"><span class="badge">🧮</span>Предел пула: сорок потоков</h2>
+      <p>У пула есть лимит. Его можно посмотреть из кода — в проекте с установленным FastAPI:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">limiter.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+
+import anyio
+
+
+async def main():
+    limiter = anyio.to_thread.current_default_thread_limiter()
+    print("потоков в пуле по умолчанию:", limiter.total_tokens)
+
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">потоков в пуле по умолчанию: 40</code></pre>
+      </div>
+
+      <p>Что это значит на практике, видно на всплеске. Добавим два эндпоинта, которые спят по 0.2 с: один синхронный, другой асинхронный. Отправим на каждый по 50 одновременных запросов.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">slow_app.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+import time
+
+from fastapi import FastAPI
+
+app = FastAPI()
+
+
+@app.get("/short-await")
+async def short_await():
+    await asyncio.sleep(0.2)
+    return {"ok": True}
+
+
+@app.get("/short-def")
+def short_def():
+    time.sleep(0.2)
+    return {"ok": True}</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">uvicorn slow_app:app --port 8000</code></pre>
+      </div>
+
+      <p>В соседнем терминале запусти замер:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">burst.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+import time
+
+import httpx
+
+BASE = "http://127.0.0.1:8000"
+
+
+async def burst(client, path, count):
+    started = time.perf_counter()
+    responses = await asyncio.gather(*[client.get(BASE + path) for _ in range(count)])
+    total = time.perf_counter() - started
+    print(f"{path:<12} {count} запросов: {total:.2f} с, коды { {r.status_code for r in responses} }")
+
+
+async def main():
+    async with httpx.AsyncClient(timeout=20) as client:
+        await burst(client, "/short-await", 50)
+        await burst(client, "/short-def", 50)
+
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">/short-await 50 запросов: 0.24 с, коды {200}
+/short-def   50 запросов: 0.45 с, коды {200}</code></pre>
+      </div>
+
+      <p>Асинхронный обработчик пропустил все 50 запросов почти одновременно: 0.24 с. Синхронный упёрся в сорок потоков: первые сорок отработали за 0.2 с, оставшиеся десять встали во вторую волну — итого 0.45 с. Это не катастрофа, но и не «бесконечная параллельность».</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Когда пул начинает мешать</div>
+        <p>Сорок медленных синхронных запросов — и все сорок потоков заняты. Следующий <code class="inl">def</code>-обработчик будет ждать поток, даже если его работа занимает микросекунды. Асинхронный клиент (httpx, asyncpg) такого ограничения не имеет: ожидание не занимает поток. Пул можно расширить через <code class="inl">CapacityLimiter</code>, но память на каждый поток никуда не денется.</p>
+      </div>
+    </section>
+
+    <section class="section" id="detect">
+      <div class="kicker">Диагностика</div>
+      <h2 class="h2"><span class="badge">🔍</span>Как увидеть блокировку в сервере</h2>
+      <p>В коде приложения беды не видно: ответ приходит, статус <code class="inl">200</code>, время одного запроса примерно секунда — как и задумано. Блокировка проявляется только при конкуренции. Самый быстрый способ — два запроса из терминала одновременно:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">time (curl -s -o /dev/null http://127.0.0.1:8000/slow-def & \
+      curl -s -o /dev/null http://127.0.0.1:8000/slow-def & wait)
+
+time (curl -s -o /dev/null http://127.0.0.1:8000/slow-async & \
+      curl -s -o /dev/null http://127.0.0.1:8000/slow-async & wait)</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">real	0m1.021s
+user	0m0.006s
+sys	0m0.007s
+
+real	0m2.019s
+user	0m0.008s
+sys	0m0.008s</code></pre>
+      </div>
+
+      <p>Один и тот же сервер, одни и те же две секунды сна. Синхронные обработчики уложились в 1.021 с, асинхронный с <code class="inl">time.sleep</code> — в 2.019 с. Если запустить по одному запросу, оба покажут около секунды, и проблема останется незамеченной. Конкуренция — обязательное условие проверки.</p>
+
+      <p>Второй способ — дебаг-режим asyncio: он предупреждает, когда задача слишком долго держит loop. Для uvicorn включаем переменную окружения и явно просим стандартный asyncio:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">PYTHONASYNCIODEBUG=1 uvicorn slow_app:app --loop asyncio</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · лог сервера</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">Executing &lt;Task finished name='Task-6' coro=&lt;RequestResponseCycle.run_asgi() done, defined at …/uvicorn/protocols/http/httptools_impl.py:418&gt; result=None created at …/uvicorn/protocols/http/httptools_impl.py:307&gt; took 1.004 seconds
+Executing &lt;Task finished name='Task-7' coro=&lt;RequestResponseCycle.run_asgi() done, defined at …/uvicorn/protocols/http/httptools_impl.py:418&gt; result=None created at …/uvicorn/protocols/http/httptools_impl.py:307&gt; took 1.009 seconds</code></pre>
+      </div>
+
+      <p>Два запроса — два предупреждения, оба про удержание loop на секунду. Длинные пути к стандартной библиотеке и uvicorn я сократил точками, у тебя они будут свои. Именно такие строки в логе — сигнал, что внутри обработчика или зависимости поселился синхронный вызов.</p>
+    </section>
+
+    <section class="section" id="rule">
+      <div class="kicker">Правило</div>
+      <h2 class="h2"><span class="badge">🧭</span>Что писать в подписи</h2>
+      <p>Правило короткое: смотри, что внутри обработчика, а не на название библиотеки. Если внутри есть асинхронное ожидание — бери <code class="inl">async def</code> и жди. Если внутри синхронная библиотека — отдай работу потоку: либо подписью <code class="inl">def</code>, либо <code class="inl">to_thread</code> внутри <code class="inl">async def</code>.</p>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Что внутри</th><th>Подпись</th><th>Почему</th></tr></thead>
+          <tbody>
+            <tr><td>Память, словари, Pydantic, вычисления на микросекунды</td><td><code>async def</code></td><td>Ждать нечего, а синхронный вызов в пул — лишний расход</td></tr>
+            <tr><td><code>requests</code>, <code>psycopg2</code>, <code>open()</code>, <code>time.sleep</code></td><td><code>def</code></td><td>FastAPI сам уведёт в threadpool</td></tr>
+            <tr><td><code>httpx.AsyncClient</code>, <code>asyncpg</code>, <code>aiofiles</code></td><td><code>async def</code></td><td>Библиотека отдаёт управление на ожидании</td></tr>
+            <tr><td><code>async def</code>, но один синхронный вызов</td><td><code>async def</code> + <code>to_thread</code></td><td>Остальное остаётся асинхронным, блокировка уходит в поток</td></tr>
+            <tr><td>Тяжёлый CPU: хеши, разбор гигабайтов, numpy</td><td>процесс или воркер</td><td>Ни loop, ни поток не дают второго ядра из-за GIL</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="note">
+        <div class="callout__title">💡 В «Полке» пока всё async def</div>
+        <p>Данные лежат в словаре в памяти, внешних вызовов нет. Каждый обработчик выполняется за микросекунды, и <code class="inl">async def</code> здесь — правильный выбор: ждать нечего. Первый эндпоинт с настоящим ожиданием появится в задаче дня, и для него подпись придётся поменять.</p>
+      </div>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Не зови async-код из def через asyncio.run</div>
+        <p>Соблазн: обработчик <code class="inl">def</code>, а внутри <code class="inl">asyncio.run(client.get(...))</code>. Так делать нельзя: на каждый запрос создаётся новый event loop, соединения не переиспользуются, пул потоков занят лишней работой. Если библиотека асинхронная — делай обработчик <code class="inl">async def</code> и жди через <code class="inl">await</code>.</p>
+      </div>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Руками</div>
+      <h2 class="h2"><span class="badge">🧪</span>Лаборатория: поймать секунду конкуренции</h2>
+      <p>Собери <code class="inl">slow_app.py</code> из раздела замера в папке вне проекта — например, в <code class="inl">/tmp/slow-lab</code>. Запусти сервер на свободном порту и подготовь два curl-запуска: синхронные обработчики и блокирующий асинхронный.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">cd /tmp/slow-lab
+uvicorn slow_app:app --port 8001</code></pre>
+      </div>
+
+      <p>Во втором терминале — два параллельных запроса к разным подписям. Обрати внимание: каждый запрос по отдельности занимает около секунды, а пара даёт разные итоги.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal · второй</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">time (curl -s -o /dev/null http://127.0.0.1:8001/slow-await & \
+      curl -s -o /dev/null http://127.0.0.1:8001/slow-await & wait)
+
+time (curl -s -o /dev/null http://127.0.0.1:8001/slow-def & \
+      curl -s -o /dev/null http://127.0.0.1:8001/slow-def & wait)
+
+time (curl -s -o /dev/null http://127.0.0.1:8001/slow-async & \
+      curl -s -o /dev/null http://127.0.0.1:8001/slow-async & wait)</code></pre>
+      </div>
+
+      <p>Ожидаемый результат: <code class="inl">slow-await</code> около 1.0 с, <code class="inl">slow-def</code> около 1.0 с, <code class="inl">slow-async</code> около 2.0 с. Если у тебя иначе — проверь, что сервер один и запущен без <code class="inl">--reload</code>, а запросы стартуют одновременно.</p>
+
+      <p>Дальше поменяй <code class="inl">/slow-def</code> на <code class="inl">async def</code> с <code class="inl">time.sleep</code> и обратно, добавь <code class="inl">/health</code> в пару с медленным запросом — и увидишь, как лёгкий запрос ждёт соседа. Запиши три числа в <code class="inl">notes/async-audit.md</code>: они пригодятся в задаче.</p>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что идёт не так</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ async def с блокирующей библиотекой</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">time.sleep</code>, <code class="inl">requests</code>, <code class="inl">open()</code> держат единственный поток loop. На замере два запроса заняли 2.02 с вместо 1.02 с, а <code class="inl">/health</code> ждал секунду.</div>
+          <div class="error-card__row"><b>Лечение:</b> подпись <code class="inl">def</code> — FastAPI уведёт в threadpool; или оставить <code class="inl">async def</code> и обернуть вызов в <code class="inl">await asyncio.to_thread(...)</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ def-обработчик вызывает async-функцию</div>
+          <div class="error-card__row"><b>Причина:</b> внутри <code class="inl">def</code> нет работающего loop, поэтому <code class="inl">await</code> написать нельзя, а вызов корутины без ожидания возвращает объект корутины. Он не выполнится, а Python напишет «coroutine was never awaited».</div>
+          <div class="error-card__row"><b>Лечение:</b> либо <code class="inl">async def</code> и <code class="inl">await</code>, либо синхронная библиотека внутри <code class="inl">def</code>. Смешивать двух зайцев в одной подписи нельзя.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ «Переведу всё в async def — будет быстрее»</div>
+          <div class="error-card__row"><b>Причина:</b> подпись не делает работу параллельной. Тяжёлый расчёт останется в том же потоке и задержит обработку всех остальных запросов, как и на дне 10.</div>
+          <div class="error-card__row"><b>Лечение:</b> CPU-bound — в отдельный процесс или в несколько воркеров uvicorn. <code class="inl">async def</code> выбирают по наличию асинхронного ожидания, а не по желанию ускориться.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ «def даёт бесконечные потоки»</div>
+          <div class="error-card__row"><b>Причина:</b> пул ограничен сорока потоками по умолчанию. Пятьдесят медленных синхронных запросов идут двумя волнами: 0.45 с вместо 0.24 с на всплеске, и следующий <code class="inl">def</code>-запрос ждёт свободный поток.</div>
+          <div class="error-card__row"><b>Лечение:</b> для массовых внешних вызовов — асинхронный клиент. Если остаёшься на синхронных, понимай, чем платишь, и не ставь по потоку на каждую операцию.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 25 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Проверка внешней ссылки.</b> В «Полке» все эндпоинты работают с памятью. Пора добавить первый, который ходит наружу: <code class="inl">GET /links/{link_id}/check</code> берёт ссылку из репозитория, запрашивает её URL через <code class="inl">requests</code> и возвращает статус. Нужны две версии — ловушка и правильная — и замер, который показывает разницу.</p>
+        <ul class="criteria">
+          <li>Два обработчика с одинаковым телом: <code class="inl">check-bad</code> — <code class="inl">async def</code> с <code class="inl">requests.get</code>, <code class="inl">check_link</code> — <code class="inl">def</code> с тем же вызовом.</li>
+          <li>Оба берут ссылку из общего <code class="inl">repo</code>, при отсутствии отдают <code class="inl">404</code> с detail «ссылка не найдена».</li>
+          <li>Ответ: <code class="inl">id</code>, <code class="inl">status_code</code> (или <code class="inl">null</code>), <code class="inl">error</code> (тип исключения или <code class="inl">null</code>), <code class="inl">elapsed_ms</code>.</li>
+          <li>Таймаут запроса — 5 секунд; <code class="inl">requests.RequestException</code> не роняет сервер, а превращается в поле <code class="inl">error</code>.</li>
+          <li>Создай ссылку с медленным URL и замерь: два параллельных запроса к <code class="inl">check-bad</code> и два к <code class="inl">check_link</code>, плюс пару с <code class="inl">/health</code>.</li>
+          <li>Числа и вывод запиши в <code class="inl">notes/async-audit.md</code> вместе с правилом выбора подписи.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>Два параллельных запроса к <code>check-bad</code></td><td>Сумма двух задержек — в прогоне 3.24 с; второй начинается после первого</td></tr>
+              <tr><td>Два параллельных запроса к <code>check_link</code></td><td>Одна задержка — 1.57 с</td></tr>
+              <tr><td><code>/health</code> рядом с медленным <code>check-bad</code></td><td>Ждёт около 1.56 с</td></tr>
+              <tr><td><code>/health</code> рядом с медленным <code>check_link</code></td><td>Отвечает за 0.00 с</td></tr>
+              <tr><td><code>GET /links/999/check</code></td><td>404, <code>{"detail":"ссылка не найдена"}</code></td></tr>
+              <tr><td>URL не отвечает</td><td>200, <code>status_code: null</code>, <code>error: "ConnectionError"</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <p>Добавления в <code class="inl">app/main.py</code>. Тело у обеих функций одинаковое — разница только в подписи, и именно она определяет место выполнения.</p>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/main.py — добавления</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">import time
+
+import requests
+from fastapi import HTTPException
+
+
+@app.get("/links/{link_id}/check-bad")
+async def check_bad(link_id: int):
+    link = repo.get(link_id)
+    if link is None:
+        raise HTTPException(status_code=404, detail="ссылка не найдена")
+    started = time.perf_counter()
+    try:
+        response = requests.get(link["url"], timeout=5)
+        return {"id": link_id, "status_code": response.status_code, "error": None,
+                "elapsed_ms": round((time.perf_counter() - started) * 1000)}
+    except requests.RequestException as exc:
+        return {"id": link_id, "status_code": None, "error": type(exc).__name__,
+                "elapsed_ms": round((time.perf_counter() - started) * 1000)}
+
+
+@app.get("/links/{link_id}/check")
+def check_link(link_id: int):
+    link = repo.get(link_id)
+    if link is None:
+        raise HTTPException(status_code=404, detail="ссылка не найдена")
+    started = time.perf_counter()
+    try:
+        response = requests.get(link["url"], timeout=5)
+        return {"id": link_id, "status_code": response.status_code, "error": None,
+                "elapsed_ms": round((time.perf_counter() - started) * 1000)}
+    except requests.RequestException as exc:
+        return {"id": link_id, "status_code": None, "error": type(exc).__name__,
+                "elapsed_ms": round((time.perf_counter() - started) * 1000)}</code></pre>
+          </div>
+          <p>Ссылку для проверки создаём через уже существующий <code class="inl">POST /links</code>:</p>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-bash">curl -s -X POST http://127.0.0.1:8000/links \
+  -H 'content-type: application/json' \
+  -d '{"url": "https://httpbin.org/delay/1", "title": "медленная ссылка", \
+       "description": null, "tags": ["test"], "is_public": true}'</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text">{"id":1,"url":"https://httpbin.org/delay/1","title":"медленная ссылка","description":null,"tags":["test"],"is_public":true,"created_at":"2026-12-01T18:30:57.963980Z"}</code></pre>
+          </div>
+          <p>Замер двумя парами запросов через httpx. В этом прогоне httpbin отвечал около 1.5 с, поэтому абсолютные числа больше секунды — важно отношение.</p>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">measure_check.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">import asyncio
+import time
+
+import httpx
+
+BASE = "http://127.0.0.1:8000"
+
+
+async def timed(client, path):
+    started = time.perf_counter()
+    response = await client.get(BASE + path)
+    return path, response.status_code, time.perf_counter() - started, response.text
+
+
+async def pair(client, first, second):
+    started = time.perf_counter()
+    results = await asyncio.gather(timed(client, first), timed(client, second))
+    total = time.perf_counter() - started
+    for path, status, elapsed, text in results:
+        print(f"  {path:<26} {status}  {elapsed:5.2f} с  {text[:80]}")
+    print(f"  {'всего':<26}      {total:5.2f} с\n")
+
+
+async def main():
+    async with httpx.AsyncClient(timeout=20) as client:
+        print("два параллельных запроса к /links/1/check-bad (async def + requests):")
+        await pair(client, "/links/1/check-bad", "/links/1/check-bad")
+        print("два параллельных запроса к /links/1/check (def + requests):")
+        await pair(client, "/links/1/check", "/links/1/check")
+        print("check-bad и /health параллельно:")
+        await pair(client, "/links/1/check-bad", "/health")
+        print("check и /health параллельно:")
+        await pair(client, "/links/1/check", "/health")
+        result = await timed(client, "/links/999/check")
+        print(f"  {result[0]} {result[1]}  {result[3]}")
+
+
+asyncio.run(main())</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text">два параллельных запроса к /links/1/check-bad (async def + requests):
+  /links/1/check-bad         200   1.57 с  {"id":1,"status_code":200,"error":null,"elapsed_ms":1565}
+  /links/1/check-bad         200   3.24 с  {"id":1,"status_code":200,"error":null,"elapsed_ms":1673}
+  всего                            3.24 с
+
+два параллельных запроса к /links/1/check (def + requests):
+  /links/1/check             200   1.55 с  {"id":1,"status_code":200,"error":null,"elapsed_ms":1542}
+  /links/1/check             200   1.57 с  {"id":1,"status_code":200,"error":null,"elapsed_ms":1555}
+  всего                            1.57 с
+
+check-bad и /health параллельно:
+  /links/1/check-bad         200   1.56 с  {"id":1,"status_code":200,"error":null,"elapsed_ms":1557}
+  /health                    200   1.56 с  {"status":"ok"}
+  всего                            1.56 с
+
+check и /health параллельно:
+  /links/1/check             200   1.67 с  {"id":1,"status_code":200,"error":null,"elapsed_ms":1672}
+  /health                    200   0.00 с  {"status":"ok"}
+  всего                            1.67 с
+
+  /links/999/check 404  {"detail":"ссылка не найдена"}</code></pre>
+          </div>
+          <p>Вывод для <code class="inl">notes/async-audit.md</code>: <code class="inl">check-bad</code> — 3.24 с на пару и <code class="inl">/health</code> ждёт 1.56 с; <code class="inl">check_link</code> — 1.57 с на пару и <code class="inl">/health</code> отвечает мгновенно. Тело одинаковое, поведение сервера разное. В «Полке» остаются оба варианта? Нет: <code class="inl">check-bad</code> — учебная ловушка, её удаляют, а в <code class="inl">notes</code> остаётся правило: синхронная библиотека — синхронная подпись.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 4 минуты · выбери подпись</div>
+      <p>Для каждого обработчика скажи, что писать: <code class="inl">async def</code>, <code class="inl">def</code>, <code class="inl">async def</code> с <code class="inl">to_thread</code> или отдельный процесс. Потом проверь себя.</p>
+      <ol>
+        <li>Возвращает список ссылок из словаря в памяти.</li>
+        <li>Проверяет URL через <code class="inl">requests.get</code>.</li>
+        <li>Записывает строку в файл через <code class="inl">open()</code>.</li>
+        <li>Ходит в API через <code class="inl">httpx.AsyncClient</code>.</li>
+        <li>Считает хеш большого файла.</li>
+        <li>Оборачивает существующий синхронный <code class="inl">get_settings()</code>, который читает <code class="inl">.env</code>.</li>
+        <li>Отдаёт <code class="inl">{"status": "ok"}</code>.</li>
+        <li>Пишет лог в базу через синхронный драйвер после ответа.</li>
+      </ol>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>1 — <code class="inl">async def</code> (ждать нечего). 2 — <code class="inl">def</code>. 3 — <code class="inl">def</code> или <code class="inl">to_thread</code>. 4 — <code class="inl">async def</code>. 5 — процесс или воркер: GIL не даст потоку второго ядра. 6 — <code class="inl">def</code> (или настройки кэшируют через <code class="inl">lru_cache</code> на дне 21). 7 — <code class="inl">async def</code>. 8 — <code class="inl">def</code>, если драйвер синхронный; если операция частая и медленная, лучше <code class="inl">to_thread</code> в фоновой задаче.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li><code class="inl">async def</code> исполняется в event loop, <code class="inl">def</code> — в потоке из пула AnyIO.</li>
+        <li>Блокирующий вызов в <code class="inl">async def</code> сериализует запросы: 2.02 с вместо 1.02 с в замере.</li>
+        <li>Ошибку видно только под конкуренцией: два параллельных запроса или дебаг-режим asyncio.</li>
+        <li>Пул потоков по умолчанию — 40; 50 синхронных запросов идут двумя волнами.</li>
+        <li>Правило: есть асинхронное ожидание — <code class="inl">async def</code>; синхронная библиотека — <code class="inl">def</code>; смешанный случай — <code class="inl">to_thread</code>.</li>
+        <li>CPU-bound не лечится подписью: нужен процесс или несколько воркеров.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 20</div>
+        <p>Теперь я знаю, кому какую работу отдавать. Но в каждом обработчике повторяется одно и то же: достать настройки, достать репозиторий, проверить параметры. Копировать эти три строки в сорок функций — плохая идея.</p>
+        <p>Завтра — <code class="inl">Depends</code>: как описать подготовку данных один раз и получать готовый параметр в обработчике.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 19 · «async def или def»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+</body>
+</html>

@@ -1,0 +1,567 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 22. Документация как контракт — Не жди</title>
+<meta name="description" content="title/description/version, tags_metadata, summary и response_description, responses с примерами, устройство openapi.json, /redoc и версионирование /api/v1 на живом FastAPI-приложении «Полка».">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+</head>
+<body data-page="day-22" data-part="3">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 22 · документация как контракт</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>22</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 22 · Часть III. FastAPI с нуля</div>
+      <h1>Документация как контракт</h1>
+      <p class="dayhead__lead">FastAPI уже нарисовал за нас Swagger и <code class="inl">openapi.json</code>. Но автогенерация показывает то, что получилось из кода, а не то, о чём вы договорились с клиентами. Сегодня доведём документацию «Полки» до контракта: заголовок, версия, теги, описания, примеры ошибок и <code class="inl">/api/v1</code>.</p>
+      <div class="meta">
+        <span class="chip">⏱ 35–40 минут · урок</span>
+        <span class="chip">📘 OpenAPI</span>
+        <span class="chip">🧾 примеры ответов</span>
+        <span class="chip">🔢 версия API</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Меню в зале должно совпадать с тем, что реально готовит кухня. Если в меню написано «суп с грибами», а на кухне кладут курицу, гость вернёт блюдо — и будет прав.</p>
+        <p>Сегодня пишем меню честно: что за сервис, какая версия, какие блюда, что будет, если заказать несуществующее. И проверяем, что меню не врёт.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Три вопроса из дней 15–21.</p>
+      <ol>
+        <li>Что такое <code class="inl">/openapi.json</code> и кто его создаёт? <details><summary>Показать ответ</summary><p>Это описание API в формате OpenAPI, которое FastAPI собирает из кода: путей, схем, кодов ответов. Его читают Swagger UI, ReDoc и сторонние генераторы клиентов.</p></details></li>
+        <li>Чем <code class="inl">response_model</code> помогает документации? <details><summary>Показать ответ</summary><p>Он задаёт схему ответа: FastAPI добавляет её в OpenAPI и одновременно фильтрует реальный ответ по этой схеме. Документация и поведение описываются одним объектом.</p></details></li>
+        <li>Что делает <code class="inl">include_router</code> и можно ли передать ему дополнительный <code class="inl">prefix</code>? <details><summary>Показать ответ</summary><p>Добавляет маршруты роутера в приложение. Дополнительный префикс складывается с префиксом роутера — это и есть механизм для <code class="inl">/api/v1</code>.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="why">
+      <div class="kicker">Зачем</div>
+      <h2 class="h2"><span class="badge">📘</span>Документация — это обещание</h2>
+      <p>Пока у API один разработчик, документация не нужна: он помнит всё сам. Как только появляется второй потребитель — мобильный клиент, чужой сервис, партнёр, — документация становится обещанием. «Мы отдаём массив ссылок, 404 если не нашли, 422 если тело не то».</p>
+      <p>У обещания есть свойство: его проверяют. Если клиент сгенерировал код по вашей схеме и записи не совпали, виноват не клиент. Поэтому в зрелых командах документацию пишут не «после кода», а вместе с кодом — и сверяют, что обещанное совпадает с фактическим.</p>
+
+      <div class="term">
+        <div class="term__word">OpenAPI</div>
+        <p>Стандарт описания HTTP-API в JSON: все пути, методы, параметры, схемы запросов и ответов, коды ошибок. Файл <code class="inl">openapi.json</code> — единственный источник правды для Swagger, ReDoc и генераторов клиентов.</p>
+        <p class="term__example">Меню ресторана в машинночитаемом виде: не только названия блюд, но и состав, цена и аллергены.</p>
+      </div>
+
+      <p>Отдельная тонкость: если документация существует отдельно от кода, она устаревает в тот же день, когда изменился код. Автогенерация из сигнатур убирает половину проблемы: пути и схемы всегда актуальны. Остаётся вторая половина — смысл. «POST /links» технически понятен, но что делает заголовок, какие теги допустимы, что вернётся при ошибке — это пишется руками.</p>
+    </section>
+
+    <section class="section" id="info">
+      <div class="kicker">Паспорт</div>
+      <h2 class="h2"><span class="badge">🪪</span>title, description, version</h2>
+      <p>Начнём с главного экрана: кто это, что умеет и какая версия. Всё это — аргументы конструктора приложения. Заодно прочитаем настройки из вчерашнего <code class="inl">.env</code>, чтобы имя и версия не дублировались в коде.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py · начало</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">settings = get_settings()
+
+app = FastAPI(
+    title=settings.app_name,
+    description=(
+        "**Полка** — каталог закладок. Сохраняй ссылку, заголовок, описание и теги, "
+        "а потом находи нужное по тегу или листай по страницам.\n\n"
+        "Данные в этой версии живут в памяти процесса и сбрасываются при перезапуске."
+    ),
+    version=settings.version,
+    contact={"name": "Команда Полки", "url": "https://example.com/polka"},
+    license_info={"name": "MIT"},
+    openapi_tags=tags_metadata,
+    lifespan=lifespan,
+)</code></pre>
+      </div>
+
+      <p>Описание — обычный markdown, Swagger умеет его рендерить: жирный текст, списки, ссылки. Поэтому «данные живут в памяти» можно написать прямо в шапке, а не прятать в wiki.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -s localhost:28520/openapi.json | python -m json.tool --no-ensure-ascii | head -18</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">{
+    "openapi": "3.1.0",
+    "info": {
+        "title": "Полка",
+        "description": "**Полка** — каталог закладок. Сохраняй ссылку, заголовок, описание и теги, а потом находи нужное по тегу или листай по страницам.\n\nДанные в этой версии живут в памяти процесса и сбрасываются при перезапуске.",
+        "contact": {
+            "name": "Команда Полки",
+            "url": "https://example.com/polka"
+        },
+        "license": {
+            "name": "MIT"
+        },
+        "version": "1.0.0"
+    },
+    "paths": {
+        "/api/v1/health": {</code></pre>
+      </div>
+
+      <p>Заголовок приложения меняет и страницы документации. Достаточно сменить <code class="inl">title</code> — и <code class="inl">&lt;title&gt;</code> в браузере меняется вместе с ним:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -s localhost:28520/docs  | grep -o "&lt;title&gt;[^&lt;]*&lt;/title&gt;"
+curl -s localhost:28520/redoc | grep -o "&lt;title&gt;[^&lt;]*&lt;/title&gt;"</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">&lt;title&gt;Полка - Swagger UI&lt;/title&gt;
+&lt;title&gt;Полка - ReDoc&lt;/title&gt;</code></pre>
+      </div>
+
+      <div class="note">
+        <div class="callout__title">💡 Две страницы, один файл</div>
+        <p><code class="inl">/docs</code> — Swagger UI: можно нажимать «Try it out» и слать запросы прямо из браузера. <code class="inl">/redoc</code> — ReDoc: та же схема, но в виде читаемой документации, удобной для передачи наружу. Обе страницы строятся из одного <code class="inl">openapi.json</code>, поэтому расходиться не могут.</p>
+      </div>
+    </section>
+
+    <section class="section" id="tags">
+      <div class="kicker">Группы</div>
+      <h2 class="h2"><span class="badge">🏷️</span>tags_metadata: порядок и смысл групп</h2>
+      <p>Теги у роутеров появились вчера: <code class="inl">tags=["links"]</code> и <code class="inl">tags=["service"]</code>. Но без описания Swagger сваливает операции в две группы без подписей. <code class="inl">tags_metadata</code> задаёт описание и порядок групп.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py · tags_metadata</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">tags_metadata = [
+    {
+        "name": "links",
+        "description": "Закладки: список, одна ссылка, создание. Теги и пагинация — здесь же.",
+    },
+    {
+        "name": "service",
+        "description": "Служебные эндпоинты: проверка живости и версия API.",
+    },
+]</code></pre>
+      </div>
+
+      <p>В <code class="inl">openapi.json</code> появился верхнеуровневый массив <code class="inl">tags</code>, которого вчера не было вовсе:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">openapi.json · tags</span><span class="codecard__badge">json</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-json">[
+  {
+    "name": "links",
+    "description": "Закладки: список, одна ссылка, создание. Теги и пагинация — здесь же."
+  },
+  {
+    "name": "service",
+    "description": "Служебные эндпоинты: проверка живости и версия API."
+  }
+]</code></pre>
+      </div>
+
+      <p>Порядок в списке — порядок групп на странице. Служебное обычно ставят в конец, чтобы не мешало: в нашем списке <code class="inl">links</code> идёт первым, <code class="inl">service</code> вторым. Если тег у операции есть, а в <code class="inl">tags_metadata</code> его нет, операция всё равно появится — группа будет без описания.</p>
+    </section>
+
+    <section class="section" id="operations">
+      <div class="kicker">Операции</div>
+      <h2 class="h2"><span class="badge">📝</span>summary, description, response_description</h2>
+      <p>У каждой операции есть имя и описание. <code class="inl">summary</code> — короткая строка, её видно в списке операций. <code class="inl">description</code> — подробности на странице операции. <code class="inl">response_description</code> — что именно вернулось в успешном ответе.</p>
+      <p>Вот как выглядит оформленный эндпоинт списка. Вчера он был короче, и в документации вместо описаний стояли подписи по умолчанию.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/routers/links.py · фрагмент</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@router.get(
+    "",
+    response_model=list[LinkRead],
+    summary="Список ссылок",
+    description="Отдаёт закладки постранично. Фильтр `tag` ищет точное совпадение тега в списке.",
+    response_description="Массив ссылок (может быть пустым)",
+    responses={422: {"description": "Некорректный limit или offset"}},
+)
+async def list_links(
+    tag: str | None = Query(None, description="Тег для фильтра, точное совпадение"),
+    limit: int = Query(10, ge=1, le=100, description="Сколько ссылок вернуть"),
+    offset: int = Query(0, ge=0, description="Сколько пропустить"),
+    repo: LinkRepo = Depends(get_repo),
+) -> list[LinkRead]:
+    return repo.all(tag=tag, limit=limit, offset=offset)</code></pre>
+      </div>
+
+      <p>Описание параметра через <code class="inl">Query(..., description=...)</code> попадает прямо в таблицу параметров Swagger: клиенту не нужно догадываться, что такое <code class="inl">limit</code>. Сравним, что было в схеме до сегодняшнего дня и что стало:</p>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Поле в OpenAPI</th><th>Было (день 21)</th><th>Стало (день 22)</th></tr></thead>
+          <tbody>
+            <tr><td>summary у <code>GET /links</code></td><td><code>"Список ссылок"</code></td><td><code>"Список ссылок"</code> + описание операции</td></tr>
+            <tr><td>description</td><td>нет</td><td>абзац про пагинацию и <code>tag</code></td></tr>
+            <tr><td>200 у <code>GET /links/{link_id}</code></td><td><code>"Successful Response"</code></td><td><code>"Объект закладки"</code></td></tr>
+            <tr><td>404 у <code>GET /links/{link_id}</code></td><td>нет</td><td>описание + пример тела</td></tr>
+            <tr><td>422 описание</td><td><code>"Validation Error"</code></td><td>своё, по-русски</td></tr>
+            <tr><td>tags (верхний уровень)</td><td>нет</td><td>2 группы с описаниями</td></tr>
+            <tr><td>info</td><td>title, description, version</td><td>+ contact, license</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Обрати внимание: «Successful Response» и «Validation Error» — это не наши формулировки, а дефолт FastAPI. Для внутренней разработки сойдёт, для контракта с клиентом — нет.</p>
+    </section>
+
+    <section class="section" id="responses">
+      <div class="kicker">Примеры</div>
+      <h2 class="h2"><span class="badge">📋</span>responses с примерами</h2>
+      <p>Схема говорит «здесь будет объект с полем detail», но не показывает, как он выглядит. Для клиента разница огромная: <code class="inl">"detail": "Ссылка не найдена"</code> — это строка, а <code class="inl">"detail": [{"loc": ...}]</code> — список ошибок валидации. Примеры убирают догадки.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/routers/links.py · примеры ошибок</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">NOT_FOUND = {
+    "description": "Ссылки с таким id нет",
+    "content": {"application/json": {"example": {"detail": "Ссылка не найдена"}}},
+}
+
+@router.get(
+    "/{link_id}",
+    response_model=LinkRead,
+    summary="Ссылка по id",
+    description="Возвращает одну закладку. Если её нет — 404 с понятным `detail`.",
+    response_description="Объект закладки",
+    responses={404: NOT_FOUND, 422: {"description": "link_id не число"}},
+)
+async def get_link(link_id: int, repo: LinkRepo = Depends(get_repo)) -> LinkRead:
+    link = repo.get(link_id)
+    if link is None:
+        raise HTTPException(status_code=404, detail="Ссылка не найдена")
+    return link</code></pre>
+      </div>
+
+      <p>Пример попал в <code class="inl">openapi.json</code> ровно так, как описан, — Swagger UI покажет его рядом со схемой ответа:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">openapi.json · GET /links/{link_id}</span><span class="codecard__badge">json</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-json">"404": {
+  "description": "Ссылки с таким id нет",
+  "content": {
+    "application/json": {
+      "example": {
+        "detail": "Ссылка не найдена"
+      }
+    }
+  }
+}</code></pre>
+      </div>
+
+      <p>А вот реальный ответ — проверим, что документация не врёт:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -s -w "\nHTTP %{http_code}\n" localhost:28520/api/v1/links/99</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">{"detail":"Ссылка не найдена"}
+HTTP 404</code></pre>
+      </div>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Что переопределение 422 меняет, а что нет</div>
+        <p>Когда мы задали свой <code class="inl">responses={422: {"description": ...}}</code> без схемы, у этого маршрута в описании остался только текст: ссылки на схему <code class="inl">HTTPValidationError</code> в операции больше нет. Но сама схема из файла не исчезает: у <code class="inl">POST /links</code> ответ 422 остался стандартным, поэтому <code class="inl">components</code> по-прежнему содержит <code class="inl">HTTPValidationError</code>, <code class="inl">LinkCreate</code> и <code class="inl">LinkRead</code>. <code>responses=</code> добавляет человеческое описание к коду ответа, но не заменяет машиночитаемую схему — для неё нужно описывать <code>content</code> с моделью.</p>
+      </div>
+    </section>
+
+    <section class="section" id="openapi">
+      <div class="kicker">Внутренности</div>
+      <h2 class="h2"><span class="badge">🧬</span>Как устроен openapi.json</h2>
+      <p>Файл — это словарь с четырьмя основными ключами. Понимать его полезно: именно его читают генераторы клиентов, валидаторы контрактов и CI.</p>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Ключ</th><th>Что внутри</th></tr></thead>
+          <tbody>
+            <tr><td><code>openapi</code></td><td>версия формата: <code>"3.1.0"</code></td></tr>
+            <tr><td><code>info</code></td><td>title, description, contact, license, version</td></tr>
+            <tr><td><code>paths</code></td><td>все пути и операции: метод, теги, summary, параметры, ответы</td></tr>
+            <tr><td><code>components</code></td><td>переиспользуемые схемы: <code>LinkCreate</code>, <code>LinkRead</code>, <code>HTTPValidationError</code>, <code>ValidationError</code></td></tr>
+            <tr><td><code>tags</code></td><td>описания групп (появляется с <code>tags_metadata</code>)</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Документирование заметно утолщает файл. Вот реальные размеры <code>openapi.json</code> до и после сегодняшних правок:</p>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Версия файла</th><th>Размер</th><th>Пути</th></tr></thead>
+          <tbody>
+            <tr><td>до правок (день 21)</td><td>3 927 байт</td><td><code>/health</code>, <code>/links</code>, <code>/links/{link_id}</code></td></tr>
+            <tr><td>после (день 22)</td><td>5 362 байта</td><td><code>/api/v1/health</code>, <code>/api/v1/links</code>, <code>/api/v1/links/{link_id}</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Разница — в описаниях, примерах, контакте и лицензии. Это не «лишний вес»: каждый килобайт здесь — либо подсказка человеку, либо данные для генератора клиента.</p>
+
+      <p>Полезно уметь вытаскивать операции из файла без Swagger. Вот список операций «Полки», собранный из <code class="inl">openapi.json</code> маленьким скриптом:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · обзор операций</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">GET    /api/v1/health             tags=['service'] summary="Проверка живости"
+GET    /api/v1/links              tags=['links']   summary="Список ссылок"
+POST   /api/v1/links              tags=['links']   summary="Добавить ссылку"
+GET    /api/v1/links/{link_id}    tags=['links']   summary="Ссылка по id"</code></pre>
+      </div>
+
+      <p>Такой скрипт удобно вешать в CI: он ловит исчезнувшие эндпоинты раньше, чем о них узнают клиенты. Мы вернёмся к этой идее в сборке №3, когда появятся первые тесты.</p>
+    </section>
+
+    <section class="section" id="version">
+      <div class="kicker">Версии</div>
+      <h2 class="h2"><span class="badge">🔢</span>Версионирование: /api/v1</h2>
+      <p>Пока API не опубликован, можно менять пути как угодно. После публикации любое изменение ломает чужой код. Лекарство — версия в пути: <code class="inl">/api/v1/links</code>. Старые клиенты продолжают ходить на <code class="inl">/v1</code>, новые — на <code class="inl">/v2</code>, и никто не ломается в один день.</p>
+      <p>В «Полке» это одна переменная и одна строка подключения: создаём родительский роутер с префиксом версии и вкладываем в него роутеры.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py · версия</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">api_v1 = APIRouter(prefix="/api/v1")
+api_v1.include_router(health.router)
+api_v1.include_router(links.router)
+
+app.include_router(api_v1)
+
+# Старые пути на время перехода: клиенты ещё не обновились, в документацию не попадают.
+app.include_router(links.router, include_in_schema=False)
+app.include_router(health.router, include_in_schema=False)</code></pre>
+      </div>
+
+      <p><code class="inl">include_in_schema=False</code> — важная деталь. Старые пути продолжают работать, но в документацию не попадают: новых клиентов мы ведём на версионированные адреса, а старых не ломаем. Проверим оба:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -s -o /dev/null -w "v1: %{http_code} " localhost:28520/api/v1/health
+curl -s -o /dev/null -w "legacy: %{http_code}\n" localhost:28520/health</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">v1: 200 legacy: 200</code></pre>
+      </div>
+
+      <p>А в <code>openapi.json</code> остались только версионированные пути — это и есть контракт:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">openapi.json · paths</span><span class="codecard__badge">json</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-json">[
+  "/api/v1/health",
+  "/api/v1/links",
+  "/api/v1/links/{link_id}"
+]</code></pre>
+      </div>
+
+      <p>Когда поднимать версию? Когда меняется контракт: убрали поле, поменяли смысл кода ответа, переименовали путь. Добавление необязательного поля и нового эндпоинта — обратно совместимо, версию не требует. Правило простое: <b>если существующий клиент может сломаться — это новая версия</b>.</p>
+
+      <div class="tip">
+        <div class="callout__title">💡 Пути в каноне «Полки»</div>
+        <p>В спецификации проекта эндпоинты записаны как <code class="inl">/links</code>, <code class="inl">/health</code> — это путь внутри версии. Снаружи к нему добавляется <code class="inl">/api/v1</code> на уровне подключения роутеров. Поэтому <code class="inl">/links</code> продолжает работать, а контракт живёт под версией.</p>
+      </div>
+    </section>
+
+    <section class="section" id="drift">
+      <div class="kicker">Практика</div>
+      <h2 class="h2"><span class="badge">🧯</span>Чем плоха «документация после кода»</h2>
+      <p>Самый частый способ — написать код, а документацию «потом». Потом не наступает, а если наступает — её пишут по памяти. Три типичные поломки:</p>
+      <ul>
+        <li><b>Дрейф.</b> В коде поменяли <code class="inl">detail</code> на русский, в примере остался английский. Клиент парсит строку — и падает на живом сервере, хотя «в документации всё было правильно».</li>
+        <li><b>Генерация клиента по вранью.</b> Из OpenAPI генерируют SDK. Если примеры и схемы расходятся с ответами, клиентский код компилируется, но не работает. Отладка переносится в чужой репозиторий.</li>
+        <li><b>Контрактные тесты не с чем сверять.</b> Проверка «ответ совпадает с OpenAPI» возможна только тогда, когда OpenAPI — источник правды. Иначе тест закрепляет текущее поведение, а не обещанное.</li>
+      </ul>
+      <p>Поэтому работаем в другую сторону: сначала описываем операцию в декораторе, затем реализуем и проверяем ответ руками. Документация становится частью кода, а не приложением к нему. В идеале каждое изменение контракта проходит через ревью — как изменение публичной функции.</p>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Где документация врёт</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ Пример не совпадает с ответом</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">responses</code> написали один раз и забыли, а <code class="inl">HTTPException</code> поменяли.</div>
+          <div class="error-card__row"><b>Лечение:</b> держать пример рядом с кодом ошибки и проверять <code class="inl">curl</code>-ом; в идеале — тест на контракт.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Забыли тег</div>
+          <div class="error-card__row"><b>Причина:</b> у роутера нет <code class="inl">tags</code>, операция падает в группу <code class="inl">default</code> в конце документации.</div>
+          <div class="error-card__row"><b>Лечение:</b> тег задавать на роутере, а его описание — в <code class="inl">tags_metadata</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Смена пути ломает ссылки</div>
+          <div class="error-card__row"><b>Причина:</b> перенесли эндпоинт под <code class="inl">/api/v1</code>, а старые клиенты и закладки на <code class="inl">/docs#/...</code> остались.</div>
+          <div class="error-card__row"><b>Лечение:</b> на время перехода оставить алиасы с <code class="inl">include_in_schema=False</code> и предупредить потребителей.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Версия в заголовке, а не в пути</div>
+          <div class="error-card__row"><b>Причина:</b> версию передают кастомным заголовком, но в документации этого не видно, и её никто не шлёт.</div>
+          <div class="error-card__row"><b>Лечение:</b> либо версия в пути, либо честно описанный обязательный заголовок в параметрах каждой операции.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 30 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Доведи документацию «Полки» до контракта.</b> Добавь <code class="inl">title</code>, <code class="inl">description</code>, <code class="inl">version</code>, <code class="inl">contact</code> и <code class="inl">license_info</code>; заведи <code class="inl">tags_metadata</code>; оформи <code class="inl">summary</code>, <code class="inl">description</code> и <code class="inl">response_description</code> у каждого эндпоинта; добавь примеры 404 и 422 через <code class="inl">responses</code>; подключи роутеры под <code class="inl">/api/v1</code>, оставив старые пути алиасами.</p>
+        <ul class="criteria">
+          <li>В <code class="inl">/openapi.json</code> у <code class="inl">info</code> есть title, description, version, contact и license.</li>
+          <li>Верхнеуровневый <code class="inl">tags</code> содержит две группы с описаниями, порядок осмысленный.</li>
+          <li>У каждой операции есть summary и response_description; у <code class="inl">GET /links/{link_id}</code> — пример 404.</li>
+          <li>Пример 404 в документации совпадает с реальным телом ответа.</li>
+          <li>Все пути в документации начинаются с <code class="inl">/api/v1</code>; старые пути отвечают <code>200</code>, но в схему не входят.</li>
+          <li>Страницы <code class="inl">/docs</code> и <code class="inl">/redoc</code> открываются и показывают «Полку».</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td><code>GET /api/v1/links/99</code></td><td><code>404</code>, тело как в примере OpenAPI</td></tr>
+              <tr><td><code>GET /api/v1/health</code></td><td><code>200</code>, <code>{"status":"ok"}</code></td></tr>
+              <tr><td><code>GET /health</code> (старый путь)</td><td><code>200</code>, но пути нет в <code>openapi.json</code></td></tr>
+              <tr><td>OpenAPI: <code>info.title</code></td><td><code>"Полка"</code></td></tr>
+              <tr><td>OpenAPI: <code>tags</code></td><td>два элемента с <code>description</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <p>Полный <code class="inl">main.py</code> и оформленные декораторы — в разделах выше. Скелет:</p>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/main.py · итог</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">from contextlib import asynccontextmanager
+
+from fastapi import APIRouter, FastAPI
+
+from .deps import get_settings
+from .repo import LinkRepo
+from .routers import health, links
+
+tags_metadata = [
+    {"name": "links", "description": "Закладки: список, одна ссылка, создание."},
+    {"name": "service", "description": "Служебные эндпоинты: живость и версия."},
+]
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    cfg = get_settings()
+    app.state.repo = LinkRepo()
+    if cfg.debug:
+        app.state.repo.seed(cfg.links_seed)
+    yield
+
+
+settings = get_settings()
+
+app = FastAPI(
+    title=settings.app_name,
+    description="**Полка** — каталог закладок.",
+    version=settings.version,
+    contact={"name": "Команда Полки", "url": "https://example.com/polka"},
+    license_info={"name": "MIT"},
+    openapi_tags=tags_metadata,
+    lifespan=lifespan,
+)
+
+api_v1 = APIRouter(prefix="/api/v1")
+api_v1.include_router(health.router)
+api_v1.include_router(links.router)
+app.include_router(api_v1)
+app.include_router(links.router, include_in_schema=False)
+app.include_router(health.router, include_in_schema=False)</code></pre>
+          </div>
+          <p>После правок перезапусти uvicorn и сверь три вещи: пути в <code class="inl">/openapi.json</code>, пример 404 в нём и фактический ответ <code class="inl">curl</code>. Если все три совпали — контракт честный.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 4 минуты · термины</div>
+      <p>По памяти: из чего состоит <code class="inl">openapi.json</code> (пять ключей); чем <code class="inl">summary</code> отличается от <code class="inl">description</code>; зачем <code class="inl">response_description</code>; что делает <code class="inl">include_in_schema=False</code>; почему примеры ошибок важнее схем; когда нужна новая версия API.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>Ключи: <code class="inl">openapi</code>, <code class="inl">info</code>, <code class="inl">paths</code>, <code class="inl">components</code>, <code class="inl">tags</code>. Summary — строка в списке, description — подробности на странице. Response_description подписывает успешный ответ. <code class="inl">include_in_schema=False</code> убирает маршрут из OpenAPI, но не отключает его. Примеры показывают форму тела. Новая версия — при несовместимом изменении контракта.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>OpenAPI — машинный контракт; Swagger и ReDoc — лишь две его витрины.</li>
+        <li><code class="inl">title</code>, <code class="inl">description</code>, <code class="inl">version</code>, <code class="inl">contact</code>, <code class="inl">license_info</code> попадают в <code class="inl">info</code> и меняют страницы документации.</li>
+        <li><code class="inl">tags_metadata</code> задаёт группы, описания и порядок; тег без описания — группа без подписи.</li>
+        <li>Примеры ошибок в <code class="inl">responses</code> показывают форму тела; переопределяя 422 без схемы, можно потерять ссылку на неё в конкретной операции.</li>
+        <li>Версия живёт в префиксе <code class="inl">/api/v1</code>; старые пути — алиасы с <code class="inl">include_in_schema=False</code>.</li>
+        <li>Документация, написанная после кода, врёт в тот же момент, когда код изменился.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 23</div>
+        <p>Меню честное, версия на месте. Но пока запрос идёт от клиента до роутера, его никто не отмечает: не видно, сколько он занял, кто его прислал и что случилось при ошибке.</p>
+        <p>Завтра наденем на приложение луковицу middleware: request-id, время запроса, логирование и глобальные обработчики ошибок. Документация останется контрактом, а журнал покажет, как контракт выполняется.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 22 · «Документация как контракт»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+</body>
+</html>

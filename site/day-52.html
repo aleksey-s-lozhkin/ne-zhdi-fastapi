@@ -1,0 +1,700 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 52. Тесты API — Не жди</title>
+<meta name="description" content="pytest вместо ручного скрипта: httpx.AsyncClient с ASGITransport, dependency_overrides для get_session, фикстуры conftest.py, отдельная база polka_test, вынос обработчиков в app/errors.py и тесты единого формата ошибок.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+</head>
+<body data-page="day-52" data-part="7">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🧪</span>
+      <span class="brand__title">Не жди<small>День 52 · тесты API</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>52</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 52 · Часть VII. Качество и прод</div>
+      <h1>Тесты API</h1>
+      <p class="dayhead__lead">Двадцать три ручные проверки в скрипте — это уже неплохо, но запускать их хочется одной командой, а падение видеть с именем теста и точной строкой. Сегодня переводим «Полку» на <code class="inl">pytest</code>: тест-клиент без сети, подмена <code class="inl">get_session</code>, отдельная база <code class="inl">polka_test</code> и фикстуры в <code class="inl">conftest.py</code>. Заодно закрываем долг дня 25 — выносим обработчики ошибок в <code class="inl">app/errors.py</code> и проверяем единый формат <code class="inl">{"error": {code, message, request_id}}</code>.</p>
+      <div class="meta">
+        <span class="chip">⏱ 35–40 минут · урок</span>
+        <span class="chip">🧪 pytest</span>
+        <span class="chip">🗄 polka_test</span>
+        <span class="chip">🎯 задача: перевести 23 проверки</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Ручной скрипт — это список дел на салфетке. Пока дел двадцать три, сойдёт: прошёлся сверху вниз, галочки поставил. Но салфетка не скажет, на каком пункте ты остановился, когда что-то сломалось, и не покажет, что именно ты проверял в прошлый раз.</p>
+        <p><code class="inl">pytest</code> — это журнал с пронумерованными страницами: каждая проверка имеет имя, запускается отдельно, а при падении показывает строку и значения. И его можно попросить прогнать только нужные страницы.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 4 минуты</div>
+      <p class="small">Три вопроса из дней 23, 39 и 50. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Где в «Полке v4» живут обработчики ошибок и какой формат они отдают? <details><summary>Показать ответ</summary><p>В <code class="inl">app/main.py</code>, формат <code class="inl">{"error": {code, message, request_id}}</code>. Это и есть долг: обработчики пора вынести в отдельный модуль.</p></details></li>
+        <li>Что происходит с фоновой задачей после создания ссылки? <details><summary>Показать ответ</summary><p>Обработчик добавляет её в <code class="inl">BackgroundTasks</code>, и после ответа функция ставит задачу в очередь Redis через <code class="inl">enqueue_metadata</code>. В тестах реальный Redis не нужен — подменяем функцию.</p></details></li>
+        <li>Почему тест не должен ждать пятнадцать минут, чтобы проверить просроченный access-токен? <details><summary>Показать ответ</summary><p>Пятнадцать минут — это <code class="inl">access_token_ttl</code>. В тесте токен подделывают: берут функцию создания токена и ставят <code class="inl">exp</code> в прошлое либо подписывают чужим секретом.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="why">
+      <div class="kicker">Мотивация</div>
+      <h2 class="h2"><span class="badge">🧪</span>Чем pytest лучше ручного скрипта</h2>
+      <p>К концу части VI проверки «Полки» выглядели так: один файл <code class="inl">tests/test_links.py</code>, самописная функция <code class="inl">check()</code>, счётчик и печать «ok» после каждой удачной проверки. Двадцать три сценария, всё честно работает — и всё же это не тесты, а сценарий.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal: как было до сегодня</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ python tests/test_links.py
+ok   test_create_link
+ok   test_delete
+ok   test_get_and_404
+...
+ok   test_wrong_password_401
+всего проверок: 23, все прошли</code></pre>
+      </div>
+
+      <p>Проблемы начинаются, когда проверка падает. Скрипт печатает стек и останавливается: остальные сценарии даже не запустились. Нельзя прогнать только тесты авторизации. Нельзя увидеть, что тест «удаление» стал медленным. И нельзя быть уверенным, что он не оставил после себя данные, от которых зависит следующий.</p>
+
+      <div class="term">
+        <div class="term__word">pytest</div>
+        <p>Фреймворк для тестов на Python: сам находит файлы <code class="inl">test_*.py</code>, сам вызывает функции <code class="inl">test_*</code>, сам собирает отчёт. Тест — это обычная функция с <code class="inl">assert</code>; подготовку данных берут на себя фикстуры.</p>
+        <p class="term__example">Не «пройтись по списку дел», а «сдать каждый пункт отдельному приёмщику»: у каждого свой бланк, своя подпись и свой результат.</p>
+      </div>
+
+      <p>Вот тот же сценарий, переписанный как тест. Подготовка данных — две строки с фабриками, проверка — два <code class="inl">assert</code>, имя говорит само за себя:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">tests/test_links.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">async def test_foreign_link_404(client, session, user, auth_headers):
+    other = await make_user(session, email="boris@example.com")
+    link = await make_link(session, owner_id=other.id, title="Чужая")
+    response = await client.get(f"/links/{link.id}", headers=auth_headers)
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "not_found"</code></pre>
+      </div>
+
+      <p>Плюсов у такого файла сразу пять. Падение одного теста не мешает остальным. <code class="inl">pytest -q tests/test_links.py -k delete</code> запускает только удаление. Каждый тест начинается с чистой базы. При падении <code class="inl">pytest</code> печатает готовое сравнение значений, а не только «assert failed». И поверх всего этого работает <code class="inl">--cov</code>, о котором завтра.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Двадцать три превратились в двадцать пять</div>
+        <p>Не потому, что проверок стало больше по смыслу. Регистрация разбилась на успех и дубль email, фон получил отдельный тест, а сценарии ошибок — свой файл. Это нормально: маленький тест легче читать и лечить.</p>
+      </div>
+    </section>
+
+    <section class="section" id="structure">
+      <div class="kicker">Структура</div>
+      <h2 class="h2"><span class="badge">📁</span>Где живут тесты</h2>
+      <p>Тесты — отдельная папка рядом с приложением, а не внутри него. Внутри <code class="inl">app/</code> лежит код, который работает у читателя, а в <code class="inl">tests/</code> — код, который проверяет первый. Смешивать их не стоит: тесты не попадут в Docker-образ, их не нужно импортировать из приложения.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">polka/</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">polka/
+├── app/
+│   ├── config.py          # настройки из env
+│   ├── db.py              # движок, сессии, get_session
+│   ├── errors.py          # обработчики ошибок (переехали из main.py)
+│   ├── main.py            # приложение, middleware, роутеры
+│   ├── orm.py             # таблицы users, links, refresh_tokens
+│   ├── schemas.py         # Pydantic-схемы
+│   ├── security.py        # argon2, JWT, refresh-токены
+│   ├── tasks.py           # фоновая задача metadata (arq)
+│   └── routers/
+│       ├── auth.py
+│       └── links.py
+├── tests/
+│   ├── conftest.py        # все фикстуры: engine, session, client, user, auth_headers
+│   ├── factories.py       # make_user, make_link
+│   ├── test_auth.py       # 8 тестов: регистрация, вход, me, refresh, logout
+│   ├── test_links.py      # 12 тестов: CRUD, владение, пагинация, валидация
+│   ├── test_errors.py     # 4 теста: единый формат ошибок и request_id
+│   └── test_background.py # 1 тест: создание ссылки ставит задачу в очередь
+├── pyproject.toml         # настройки pytest и asyncio
+└── .env                   # DATABASE_URL рабочей базы</code></pre>
+      </div>
+
+      <div class="term">
+        <div class="term__word">conftest.py</div>
+        <p>Служебный файл <code class="inl">pytest</code>: всё, что в нём объявлено как фикстура, доступно тестам этой папки и вложенных папок без импорта. Обычно здесь готовят соединения, клиента и данные.</p>
+        <p class="term__example">Комната подготовки перед экзаменом: бланки, ручки и допуск выдают в одном месте, а не в каждой аудитории заново.</p>
+      </div>
+
+      <p>Имена файлов и функций — не украшение: <code class="inl">pytest</code> по умолчанию ищет <code class="inl">test_*.py</code> и функции <code class="inl">test_*</code>. Файл <code class="inl">checks.py</code> с функцией <code class="inl">check_links()</code> не запустится, как его ни назови в уме. Это первая грабля для тех, кто переносит ручной скрипт: переименовать нужно и файл, и функции.</p>
+    </section>
+
+    <section class="section" id="client">
+      <div class="kicker">Тест-клиент</div>
+      <h2 class="h2"><span class="badge">🌐</span>Клиент без сервера</h2>
+      <p>Обычный путь запроса такой: клиент → сеть → uvicorn → приложение. В тестах всё это лишнее. Нужен только последний шаг: передать приложению ASGI-события и получить ответ. <code class="inl">httpx</code> умеет это через транспорт <code class="inl">ASGITransport</code> — приложение вызывается прямо в процессе, без порта и сокета.</p>
+
+      <div class="term">
+        <div class="term__word">ASGITransport</div>
+        <p>Транспорт <code class="inl">httpx</code>, который вместо сети передаёт запрос ASGI-приложению напрямую. В тесте получается полноценный <code class="inl">AsyncClient</code> с заголовками, куками и JSON — только без uvicorn.</p>
+        <p class="term__example">Не звонить в справочную, а спросить у справочной стойки, которая стоит рядом: ответ тот же, телефон не нужен.</p>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">tests/conftest.py · клиент</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import pytest_asyncio
+from httpx import ASGITransport, AsyncClient
+
+from app.db import get_session
+from app.main import app
+
+
+@pytest_asyncio.fixture
+async def client(session):
+    async def override_session():
+        yield session
+
+    app.dependency_overrides[get_session] = override_session
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        yield client
+    app.dependency_overrides.clear()</code></pre>
+      </div>
+
+      <p>Три детали, без которых фикстура не работает. <code class="inl">base_url</code> обязателен: <code class="inl">AsyncClient</code> не примет относительный путь без хоста. <code class="inl">async with</code> закрывает клиент даже при падении теста. А <code class="inl">dependency_overrides.clear()</code> в конце — не формальность, об этом ниже.</p>
+
+      <p>Что тест не проверяет: реальную сеть, реальный uvicorn, реальные воркеры. Это сознательно. Проверка «а поднимется ли сервер на порту» — задача другого дня и другого инструмента. Здесь мы проверяем поведение приложения: маршруты, права, коды, тела ответов.</p>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ ASGITransport не запускает lifespan</div>
+        <p>События старта и остановки приложения при таком тесте не выполняются. Для «Полки» это неважно: пул Redis и настройки живут в отдельных местах. Если бы в <code class="inl">lifespan</code> открывалось соединение, тест пришлось бы оборачивать в <code class="inl">LifespanManager</code> или вызывать <code class="inl">startup</code> вручную.</p>
+      </div>
+    </section>
+
+    <section class="section" id="override">
+      <div class="kicker">Подмена</div>
+      <h2 class="h2"><span class="badge">🔌</span>dependency_overrides: одна сессия на тест</h2>
+      <p>Приложение берёт сессию из зависимости <code class="inl">get_session</code>. Значит, тесту достаточно подменить эту зависимость — и весь код приложения, все роутеры и репозитории, начнут работать с тестовой сессией. Ни один обработчик менять не нужно.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/db.py · что подменяем</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">async def get_session() -> AsyncIterator[AsyncSession]:
+    async with SessionLocal() as session:
+        try:
+            yield session
+        except Exception:
+            await session.rollback()
+            raise</code></pre>
+      </div>
+
+      <div class="term">
+        <div class="term__word">dependency_overrides</div>
+        <p>Словарь в приложении FastAPI: ключ — оригинальная функция-зависимость, значение — функция-замена. Пока запись есть, FastAPI использует замену во всех эндпоинтах. Запись живёт, пока её не удалить, — это общее состояние приложения.</p>
+        <p class="term__example">Табличка «сегодня вместо Ивана работает Пётр» на проходной: все инструкции те же, фамилия другая.</p>
+      </div>
+
+      <p>Ключевое слово — «общее состояние». Если тест упал и не дошёл до очистки, override остаётся в приложении и влияет на следующий тест. Поэтому очистка в <code class="inl">finally</code> фикстуры, а не в конце тела теста. В нашем <code class="inl">conftest.py</code> это строка после <code class="inl">yield</code>: <code class="inl">pytest</code> выполняет её всегда, даже если тест упал.</p>
+
+      <p>Зачем вообще подменять, если можно открыть настоящее соединение? Затем, что тест должен управлять транзакцией и очисткой. Настоящая зависимость создаёт сессию из пула приложения, и тест уже не решает, когда её закрыть и что в ней откатить. С подменой сессия приходит из фикстуры, и тест — хозяин.</p>
+    </section>
+
+    <section class="section" id="database">
+      <div class="kicker">База</div>
+      <h2 class="h2"><span class="badge">🗄</span>Отдельная база polka_test</h2>
+      <p>Тесты не должны трогать рабочую базу: один неудачный <code class="inl">delete</code> — и закладки читателя исчезли. Поэтому у тестов своя база. Она живёт на том же кластере Postgres, что и рабочая, но называется иначе: рабочая — <code class="inl">polka</code>, тестовая — <code class="inl">polka_test</code>. Порт тот же, <b>5544</b>, — отдельный кластер под тесты не нужен.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal: готовим тестовую базу</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ createdb -h 127.0.0.1 -p 5544 -U postgres polka_test
+$ psql -h 127.0.0.1 -p 5544 -U postgres -d polka_test -c '\dt'
+Did not find any relations.</code></pre>
+      </div>
+
+      <p>Пустая база — это правильно: схему создаст фикстура. В каноне «Полки» рабочее приложение поднимает схему миграциями Alembic, но в тестах <code class="inl">Base.metadata.create_all</code> допустим и удобнее: схема строится с нуля за доли секунды и всегда совпадает с моделями. Миграции проверяются отдельно, в части IV это уже сделано.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">tests/conftest.py · движок и схема</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import os
+
+os.environ.setdefault(
+    "DATABASE_URL",
+    "postgresql+asyncpg://postgres@127.0.0.1:5544/polka_test",
+)
+
+import pytest_asyncio
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
+
+from app.orm import Base
+
+TEST_DATABASE_URL = os.environ["DATABASE_URL"]
+
+
+@pytest_asyncio.fixture(scope="session")
+async def engine():
+    engine = create_async_engine(TEST_DATABASE_URL, poolclass=NullPool)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
+        await conn.run_sync(Base.metadata.create_all)
+    yield engine
+    await engine.dispose()
+
+
+@pytest_asyncio.fixture
+async def session(engine):
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    async with factory() as session:
+        yield session</code></pre>
+      </div>
+
+      <p>Почему <code class="inl">NullPool</code>: каждое соединение создаётся и закрывается внутри одного теста, в том же цикле событий. С обычным пулом соединение переживает тест, а следующий тест в другом цикле получает ошибку «attached to a different loop». В рабочем приложении пул нужен, в тестах — только мешает.</p>
+
+      <p>Схема сбрасывается один раз на весь прогон, а данные — после каждого теста. Для этого есть отдельная автоиспользуемая фикстура очистки:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">tests/conftest.py · чистый пол между тестами</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from sqlalchemy import text
+
+
+@pytest_asyncio.fixture(autouse=True)
+async def clean_tables(engine):
+    yield
+    async with engine.begin() as conn:
+        await conn.execute(text("TRUNCATE links, refresh_tokens, users RESTART IDENTITY CASCADE"))</code></pre>
+      </div>
+
+      <p><code class="inl">RESTART IDENTITY</code> сбрасывает счётчики id, чтобы первый тест всегда видел <code class="inl">id = 1</code>, а не зависел от порядка запуска. <code class="inl">CASCADE</code> чистит зависимые таблицы, не перечисляя их вручную. <code class="inl">autouse=True</code> — «выполняйся сама, меня не просили».</p>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Проверь, куда смотришь</div>
+        <p>Если забыть переменную и запустить тесты с рабочей <code class="inl">DATABASE_URL</code>, очистка <code class="inl">TRUNCATE</code> снесёт настоящие данные. Защита простая: имя базы должно содержать <code class="inl">test</code>. Добавь в <code class="inl">conftest.py</code> строку <code class="inl">assert "test" in TEST_DATABASE_URL</code> — пять символов, которые спасают рабочие закладки.</p>
+      </div>
+    </section>
+
+    <section class="section" id="fixtures">
+      <div class="kicker">Фикстуры</div>
+      <h2 class="h2"><span class="badge">🧩</span>Четыре фикстуры вместо подготовки в каждом тесте</h2>
+      <p>Тест не должен начинаться с двадцати строк настройки. Всё, что повторяется, выносится в фикстуры: функция объявляется с декоратором, тест просит её в аргументах — и получает готовое значение. Сколько тестов просят <code class="inl">client</code>, столько раз <code class="inl">pytest</code> её и выполнит.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">tests/conftest.py · пользователь и токен</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from tests.factories import DEFAULT_PASSWORD, make_user
+
+
+@pytest_asyncio.fixture
+async def user(session):
+    return await make_user(session)
+
+
+@pytest_asyncio.fixture
+async def auth_headers(client, user):
+    response = await client.post(
+        "/auth/token",
+        data={"username": user.email, "password": DEFAULT_PASSWORD},
+    )
+    token = response.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}</code></pre>
+      </div>
+
+      <p>Фикстура <code class="inl">auth_headers</code> — это и есть главное правило: токен не подделывается в тесте вручную, а добывается настоящим входом через <code class="inl">/auth/token</code>. Если однажды сломается хеширование пароля или формат формы, упадут все тесты, которым нужен вход, а не только тест логина. Хороший тест проходит тем путём, которым ходит клиент.</p>
+
+      <p>Настройки <code class="inl">pytest-asyncio</code> лежат в <code class="inl">pyproject.toml</code>. Режим <code class="inl">auto</code> избавляет от декоратора над каждым тестом, а область цикла — одна на весь прогон, чтобы сессия движка переживала отдельные тесты:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">pyproject.toml</span><span class="codecard__badge">toml</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-toml">[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["tests"]
+pythonpath = ["."]</code></pre>
+      </div>
+
+      <div class="term">
+        <div class="term__word">фикстура</div>
+        <p>Функция, которая готовит данные или объект к тесту и прибирает после него. Возвращает значение или отдаёт его через <code class="inl">yield</code>; тест запрашивает фикстуру по имени в аргументах.</p>
+        <p class="term__example">Гримёрная перед выходом на сцену: грим, костюм и свет уже готовы, актёру осталось играть.</p>
+      </div>
+    </section>
+
+    <section class="section" id="errors">
+      <div class="kicker">Долг дня 25</div>
+      <h2 class="h2"><span class="badge">🧯</span>app/errors.py: обработчики съезжают из main.py</h2>
+      <p>С дня 23 обработчики ошибок жили прямо в <code class="inl">app/main.py</code> — рядом с созданием приложения, middleware и роутерами. Файл рос, и найти в нём логику ошибок стало делом на минуту. Долг записан ещё в дне 25: вынести в <code class="inl">app/errors.py</code>. Тесты — хороший повод: у обработчиков появляется собственный модуль, который удобно проверять отдельно.</p>
+
+      <p>Формат не меняется — это контракт для клиента: <code class="inl">error.code</code> для программы, <code class="inl">error.message</code> для человека, <code class="inl">error.request_id</code> для поиска в логах. У ошибок валидации дополнительно есть <code class="inl">fields</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/errors.py (фрагмент)</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import logging
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+logger = logging.getLogger("polka.errors")
+
+HTTP_CODES = {
+    400: "bad_request", 401: "unauthorized", 403: "forbidden",
+    404: "not_found", 405: "method_not_allowed", 409: "conflict",
+    413: "payload_too_large", 422: "validation_error", 429: "rate_limited",
+}
+
+
+def error_body(request: Request, code: str, message: str, fields=None) -> dict:
+    error = {
+        "code": code,
+        "message": message,
+        "request_id": getattr(request.state, "request_id", None),
+    }
+    if fields is not None:
+        error["fields"] = fields
+    return {"error": error}
+
+
+def install_error_handlers(app: FastAPI) -&gt; None:
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error(request: Request, exc: StarletteHTTPException) -&gt; JSONResponse:
+        code = HTTP_CODES.get(exc.status_code, "http_error")
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=error_body(request, code, str(exc.detail)),
+            headers=getattr(exc, "headers", None),
+        )</code></pre>
+      </div>
+
+      <p>В <code class="inl">main.py</code> остаётся одна строка подключения. Это и есть смысл выноса: модуль отвечает за одно, а приложение — за сборку из модулей.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from app import errors
+
+errors.install_error_handlers(app)
+app.include_router(auth.router)
+app.include_router(links.router)</code></pre>
+      </div>
+
+      <p>Теперь у формата ошибок есть свои тесты. Они проверяют не «красиво ли», а контракт: один и тот же набор ключей на разных ошибках, номер запроса совпадает с заголовком, а <code class="inl">fields</code> указывает, какое поле не прошло валидацию.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">tests/test_errors.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">async def test_unknown_path_404_in_single_format(client):
+    response = await client.get("/nothing-here")
+    assert response.status_code == 404
+    error = response.json()["error"]
+    assert error["code"] == "not_found"
+    assert len(error["request_id"]) == 8
+    assert response.headers["X-Request-ID"] == error["request_id"]
+
+
+async def test_wrong_method_405(client):
+    response = await client.get("/auth/register")
+    assert response.status_code == 405
+    assert response.json()["error"]["code"] == "method_not_allowed"
+
+
+async def test_validation_error_from_register(client):
+    response = await client.post(
+        "/auth/register", json={"email": "not-an-email", "password": "short"}
+    )
+    assert response.status_code == 422
+    error = response.json()["error"]
+    assert error["code"] == "validation_error"
+    assert any(field["loc"] == "body.email" for field in error["fields"])</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ pytest -q tests/test_errors.py
+....                                                                     [100%]
+4 passed in 0.05s</code></pre>
+      </div>
+
+      <p>Один тест в этом наборе проверяет не обработчик, а middleware: клиент присылает свой <code class="inl">X-Request-ID</code>, и приложение обязано сохранить его в ответе. Так номер запроса можно передать из фронтенда и потом найти в логах всю цепочку.</p>
+    </section>
+
+    <section class="section" id="run">
+      <div class="kicker">Прогон</div>
+      <h2 class="h2"><span class="badge">▶️</span>Один прогон вместо двадцати трёх запусков</h2>
+      <p>Самая приятная часть дня — команда из четырёх символов. <code class="inl">-q</code> значит «тихо»: без приветствия и списка плагинов, только точки и итог. Каждая точка — пройденный тест.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ pytest -q
+.........................                                                [100%]
+25 passed in 3.72s</code></pre>
+      </div>
+
+      <p>Двадцать пять тестов — это 8 в <code class="inl">test_auth.py</code>, 1 в <code class="inl">test_background.py</code>, 4 в <code class="inl">test_errors.py</code> и 12 в <code class="inl">test_links.py</code>. Проверить раскладку можно командой <code class="inl">pytest --collect-only -q</code>, а один файл запускается так: <code class="inl">pytest -q tests/test_links.py</code> → <code class="inl">12 passed in 3.04s</code>.</p>
+
+      <p>Время зависит от машины: у тебя будет иначе. Важно другое — прогон занимает секунды, а не минуты, и его не лень запускать после каждой правки. В этом весь смысл: тесты, которые запускаешь редко, бесполезны.</p>
+
+      <figure class="art">
+        <img src="assets/maps/test-pipeline.svg" alt="Схема пути теста: тест-клиент httpx.AsyncClient с ASGITransport обращается к приложению без сети, dependency_overrides подменяет get_session на сессию тестовой базы polka_test, затем pytest --cov показывает покрытие; справа четыре шага CI: ruff, mypy, pytest, сборка образа" width="1000" height="720" loading="lazy">
+        <figcaption>Путь одного теста: приложение в процессе, тестовая база, покрытие. Правая половина схемы — анонс дня 54: CI повторяет те же команды на чистой машине.</figcaption>
+      </figure>
+
+      <div class="note">
+        <div class="callout__title">💡 Что ещё умеет pytest</div>
+        <p><code class="inl">-k delete</code> — только тесты, в имени которых есть «delete». <code class="inl">-x</code> — остановиться на первом падении. <code class="inl">--lf</code> — запустить только те, что падали в прошлый раз. <code class="inl">-s</code> — не перехватывать print. Этого хватает на девяносто процентов дней.</p>
+      </div>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Руками</div>
+      <h2 class="h2"><span class="badge">🧪</span>Лаборатория: с нуля до зелёного прогона</h2>
+      <p>Собери тестовый контур в своём проекте. Все команды — из папки <code class="inl">polka</code>, где лежат <code class="inl">app/</code> и <code class="inl">pyproject.toml</code>.</p>
+      <ol>
+        <li>Поставь зависимости: <code class="inl">python -m pip install pytest pytest-asyncio pytest-cov</code>. Версии на момент записи: <b>pytest 9.2.0</b>, <b>pytest-asyncio 1.5.0</b>, <b>pytest-cov 7.1.0</b>.</li>
+        <li>Создай тестовую базу: <code class="inl">createdb -h 127.0.0.1 -p 5544 -U postgres polka_test</code>. Пустая база — это ожидаемо.</li>
+        <li>Создай <code class="inl">tests/</code> с опорой: <code class="inl">conftest.py</code>, <code class="inl">factories.py</code> и <code class="inl">test_links.py</code>. Скопируй фикстуры из сегодняшних карточек, начни с двух тестов — «список без токена → 401» и «создание ссылки → 201».</li>
+        <li>Добавь в <code class="inl">pyproject.toml</code> блок <code class="inl">[tool.pytest.ini_options]</code> из карточки выше.</li>
+        <li>Запусти <code class="inl">pytest -q</code>. Первый прогон почти наверняка упадёт — это нормально: читай последнюю строку, там написано, чего не хватает.</li>
+        <li>Доведи до двух зелёных, затем создай <code class="inl">test_auth.py</code>, <code class="inl">test_errors.py</code> и <code class="inl">test_background.py</code> и перенеси в них остальные проверки дня 51 по таблице. Двадцать три проверки ручного скрипта дают 21 тест, а четыре проверки формата ошибок получают отдельный файл — два теста из скрипта и два новых. Ориентир — <b>25 passed</b>.</li>
+        <li>Проверь изоляцию: <code class="inl">pytest -q tests/test_links.py::test_create_link_returns_created</code>, потом весь файл, потом весь набор. Результат не должен меняться.</li>
+      </ol>
+
+      <p>Помни про контракт списка: с дня 40 <code class="inl">GET /links</code> отвечает конвертом <code class="inl">LinkPage</code>. В тестах пагинации поэтому смотрим <code class="inl">body["items"]</code> и сверяем <code class="inl">body["total"]</code>, а не длину плоского массива.</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Какие проверки дня 51</th><th>Файл</th><th>Тестов</th></tr></thead>
+          <tbody>
+            <tr><td>регистрация, вход, <code class="inl">/me</code>, неверный пароль, повторный email, refresh, logout, запрос без токена</td><td><code class="inl">tests/test_auth.py</code></td><td>8</td></tr>
+            <tr><td>CRUD ссылок, владение, чужая ссылка → 404, публичная ссылка, пагинация, валидация url</td><td><code class="inl">tests/test_links.py</code></td><td>12</td></tr>
+            <tr><td>единый формат ошибок и <code class="inl">request_id</code>: два теста из ручного скрипта и два новых</td><td><code class="inl">tests/test_errors.py</code></td><td>4</td></tr>
+            <tr><td>создание ссылки ставит задачу metadata в очередь</td><td><code class="inl">tests/test_background.py</code></td><td>1</td></tr>
+            <tr><td><b>Итого</b></td><td></td><td><b>25</b></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Подсказка на случай «No module named app»: pytest запускается из корня проекта, а <code class="inl">pythonpath = ["."]</code> добавляет корень в пути импорта. Если ты запускаешь из другой папки — не запускай, перейди в корень.</p>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что ломает тесты</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ Два цикла событий</div>
+          <div class="error-card__row"><b>Причина:</b> движок создан в одном цикле, а тест запускается в другом — asyncpg отвечает «attached to a different loop», если пул отдал соединение из старого цикла.</div>
+          <div class="error-card__row"><b>Лечение:</b> <code class="inl">asyncio_default_fixture_loop_scope = "session"</code> и <code class="inl">poolclass=NullPool</code>: соединение живёт внутри одного теста.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Тесты зависят от порядка</div>
+          <div class="error-card__row"><b>Причина:</b> данные одного теста остались в базе и поменяли ответ следующего: список стал длиннее, id сдвинулся, дубль email сработал.</div>
+          <div class="error-card__row"><b>Лечение:</b> автоиспользуемая очистка после каждого теста — <code class="inl">TRUNCATE ... RESTART IDENTITY CASCADE</code>. Проверка: запусти один тест из середины — он должен пройти.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Забытый dependency_overrides</div>
+          <div class="error-card__row"><b>Причина:</b> подмену добавили прямо в теле теста, тест упал — и до уборки дело не дошло. Следующий тест получил сессию предыдущего, уже закрытую.</div>
+          <div class="error-card__row"><b>Лечение:</b> очистка после <code class="inl">yield</code> в фикстуре, а не в теле теста. В <code class="inl">pytest</code> код после <code class="inl">yield</code> выполняется всегда.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Тест ушёл в рабочую базу</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">DATABASE_URL</code> не переопределён, и <code class="inl">conftest</code> с очисткой таблиц выполнился на базе <code class="inl">polka</code>.</div>
+          <div class="error-card__row"><b>Лечение:</b> <code class="inl">assert "test" in TEST_DATABASE_URL</code> до создания движка; адрес задан в <code class="inl">conftest.py</code>, а не в рабочем <code class="inl">.env</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Фоновый воркер пошёл в настоящий Redis</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">BackgroundTasks</code> вызывает <code class="inl">enqueue_metadata</code>, а тест не подменил её — на машине без Redis тест падает соединением.</div>
+          <div class="error-card__row"><b>Лечение:</b> <code class="inl">monkeypatch.setattr(tasks, "enqueue_metadata", fake)</code>; тест проверяет, что задача поставлена, а не что Redis работает.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 35 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Переведи проверки на pytest и вынеси обработчики ошибок.</b> Ручной скрипт из двадцати трёх проверок должен стать набором тестов, который запускается одной командой на отдельной базе <code class="inl">polka_test</code>.</p>
+        <ul class="criteria">
+          <li><code class="inl">tests/conftest.py</code> с фикстурами <code class="inl">engine</code>, <code class="inl">session</code>, <code class="inl">client</code>, <code class="inl">user</code>, <code class="inl">auth_headers</code>; очистка после каждого теста.</li>
+          <li><code class="inl">httpx.AsyncClient(transport=ASGITransport(app=app))</code>, <code class="inl">get_session</code> подменён через <code class="inl">dependency_overrides</code> и очищается после теста.</li>
+          <li>Тесты не ходят в рабочую базу: <code class="inl">DATABASE_URL</code> указывает на <code class="inl">polka_test</code>, в имени базы есть <code class="inl">test</code>.</li>
+          <li>Обработчики ошибок вынесены в <code class="inl">app/errors.py</code>, формат <code class="inl">{"error": {code, message, request_id}}</code> не изменился.</li>
+          <li>Есть тесты формата: 404, 405, 422 с <code class="inl">fields</code>, совпадение <code class="inl">request_id</code> с заголовком <code class="inl">X-Request-ID</code>.</li>
+          <li>Фоновая задача подменена через <code class="inl">monkeypatch</code>: тест не требует Redis.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>pytest -q на пустой тестовой базе</td><td>все тесты зелёные, база создана фикстурой</td></tr>
+              <tr><td>GET /links без токена</td><td><code>401</code>, <code>error.code = unauthorized</code></td></tr>
+              <tr><td>чужой link_id под своим токеном</td><td><code>404</code>, <code>error.code = not_found</code></td></tr>
+              <tr><td>POST /links с плохим url</td><td><code>422</code>, <code>error.fields[]</code> с <code>loc = body.url</code></td></tr>
+              <tr><td>неизвестный путь</td><td><code>404</code>, <code>request_id</code> = <code>X-Request-ID</code></td></tr>
+              <tr><td>повторный прогон сразу после первого</td><td>то же число passed, никаких «дублей» данных</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">tests/conftest.py (ядро)</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">import os
+
+os.environ.setdefault(
+    "DATABASE_URL",
+    "postgresql+asyncpg://postgres@127.0.0.1:5544/polka_test",
+)
+
+import pytest_asyncio
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
+
+from app.db import get_session
+from app.main import app
+from app.orm import Base
+from tests.factories import DEFAULT_PASSWORD, make_user
+
+TEST_DATABASE_URL = os.environ["DATABASE_URL"]
+assert "test" in TEST_DATABASE_URL
+
+
+@pytest_asyncio.fixture(scope="session")
+async def engine():
+    engine = create_async_engine(TEST_DATABASE_URL, poolclass=NullPool)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
+        await conn.run_sync(Base.metadata.create_all)
+    yield engine
+    await engine.dispose()
+
+
+@pytest_asyncio.fixture
+async def session(engine):
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    async with factory() as session:
+        yield session
+
+
+@pytest_asyncio.fixture(autouse=True)
+async def clean_tables(engine):
+    yield
+    async with engine.begin() as conn:
+        await conn.execute(
+            text("TRUNCATE links, refresh_tokens, users RESTART IDENTITY CASCADE")
+        )
+
+
+@pytest_asyncio.fixture
+async def client(session):
+    async def override_session():
+        yield session
+
+    app.dependency_overrides[get_session] = override_session
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        yield client
+    app.dependency_overrides.clear()
+
+
+@pytest_asyncio.fixture
+async def user(session):
+    return await make_user(session)
+
+
+@pytest_asyncio.fixture
+async def auth_headers(client, user):
+    response = await client.post(
+        "/auth/token",
+        data={"username": user.email, "password": DEFAULT_PASSWORD},
+    )
+    token = response.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Проверка</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-bash">$ pytest -q
+.........................                                                [100%]
+25 passed in 3.72s</code></pre>
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 3 минуты · что произойдёт</div>
+      <p>Ответь по памяти: (1) что вернёт <code class="inl">pytest -q tests/test_errors.py</code>, если упадёт второй тест? (2) куда пойдёт запрос из <code class="inl">AsyncClient</code> с <code class="inl">ASGITransport</code>? (3) какую сессию получит обработчик, если <code class="inl">get_session</code> подменён? (4) когда выполнится <code class="inl">dependency_overrides.clear()</code>, если тест упал? (5) чем <code class="inl">TRUNCATE ... RESTART IDENTITY</code> лучше простого <code class="inl">DELETE</code>?</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>(1) три зелёные точки и одна <code class="inl">F</code>, остальные тесты файла продолжатся; (2) прямо в ASGI-приложение, без сети и uvicorn; (3) ту, что отдала фикстура с тестовым движком; (4) после <code class="inl">yield</code> в фикстуре, то есть всегда; (5) сбрасывает счётчики id, поэтому тест не зависит от истории запусков.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li><code class="inl">pytest</code> находит <code class="inl">test_*.py</code> и функции <code class="inl">test_*</code>; один тест — одна проверяемая мысль.</li>
+        <li><code class="inl">ASGITransport</code> вызывает приложение в процессе: ни порта, ни uvicorn, ни сети.</li>
+        <li><code class="inl">dependency_overrides[get_session]</code> подменяет базу на уровне приложения; очистка — после <code class="inl">yield</code>.</li>
+        <li>Тестовая база <code class="inl">polka_test</code> на порту 5544; схему создаёт фикстура, данные чистит <code class="inl">TRUNCATE</code>.</li>
+        <li>Фикстуры <code class="inl">user</code> и <code class="inl">auth_headers</code> идут настоящим путём: регистрация и вход, а не подделка токена.</li>
+        <li>Обработчики ошибок живут в <code class="inl">app/errors.py</code>, формат <code class="inl">{"error": {code, message, request_id}}</code> закреплён тестами.</li>
+        <li>Быстрый прогон — не роскошь: <code class="inl">pytest -q</code> за секунды запускается после каждой правки.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 53</div>
+        <p>Тесты есть, они зелёные — и тут начинается неудобный вопрос: а что именно они проверяют и что осталось непроверенным? Двадцать пять зелёных точек ничего не говорят о строках, которые ни разу не выполнились.</p>
+        <p>Завтра — стратегия: пирамида тестов, что не надо тестировать, покрытие с реальным процентом и разбор непокрытых строк, фабрики данных, параметризация и тест, который зелёный, но бесполезный.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 52 · «Тесты API»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+</body>
+</html>

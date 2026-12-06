@@ -1,0 +1,559 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 7. Event loop изнутри — Не жди</title>
+<meta name="description" content="Event loop: очередь готовых, селектор, таймеры. Состояния корутины через inspect.getcoroutinestate, ручной coro.send(None) до StopIteration, asyncio.sleep(0). Замер: gather двух sleep(1) — 1.002 с против 2.002.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+</head>
+<body data-page="day-07" data-part="2">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 7 · event loop</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>7</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 7 · Часть II. Асинхронность</div>
+      <h1>Event loop изнутри</h1>
+      <p class="dayhead__lead">Вчера два сна подряд дали 2.002 секунды. Сегодня разберём, кто в это время работал: заглянем в цикл событий, потрогаем состояния корутины и соберём две паузы в одну — получится около секунды.</p>
+      <div class="meta">
+        <span class="chip">⏱ 30–35 минут · урок</span>
+        <span class="chip">🔁 event loop</span>
+        <span class="chip">🧪 ручной send</span>
+        <span class="chip">🎯 задача: заметки</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>У меня один диспетчер и один зал. Гости ждут, а он ходит и смотрит, кто уже готов: у кого заказ дозрел, кто освободил столик.</p>
+        <p>Сегодня покажу его пульт: очередь готовых, селектор и таймеры. И ты увидишь, почему две паузы могут стоить одну секунду.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Три вопроса из дня 6. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Что возвращает вызов <code class="inl">async def</code>, если его не ожидать? <details><summary>Показать ответ</summary><p>Объект корутины. Тело не выполняется: нужен <code class="inl">await</code> или <code class="inl">asyncio.run</code>.</p></details></li>
+        <li>Что делает <code class="inl">await</code>? <details><summary>Показать ответ</summary><p>Останавливает корутину в этом месте и уступает управление циклу. Когда операция готова — корутина продолжает с того же места.</p></details></li>
+        <li>Почему два <code class="inl">await asyncio.sleep(1)</code> подряд дали 2.002 с? <details><summary>Показать ответ</summary><p>Ожидания шли последовательно: сначала одно, потом второе. Секунды сложились.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="loop">
+      <div class="kicker">Механика</div>
+      <h2 class="h2"><span class="badge">🔁</span>Один поток, который не ждёт</h2>
+      <p>В основе asyncio лежит цикл событий. Это обычный бесконечный цикл в одном потоке: он смотрит, какая работа готова, и запускает её. Когда корутина ставит <code class="inl">await</code>, цикл забирает управление и ищет, чем заняться дальше.</p>
+      <p>Параллельности здесь нет. Есть очередь дел и правило: каждое дело выполняется до ближайшего <code class="inl">await</code>, потом уступает. Поэтому очередь работает быстро: переключение — это не переключение потоков в ОС, а следующий шаг в том же потоке.</p>
+
+      <div class="term">
+        <div class="term__word">Event loop</div>
+        <p>Цикл событий: бесконечный цикл, который берёт готовые дела, выполняет их по очереди и приостанавливает на <code class="inl">await</code>. Один поток на всё.</p>
+        <p class="term__example">Диспетчер в зале: одного отправил, второго проводил, третьему сказал «подожди» — и по кругу.</p>
+      </div>
+
+      <div class="term">
+        <div class="term__word">Кооперативная многозадачность</div>
+        <p>Способ делить время, при котором задача уступает управление сама, в точке <code class="inl">await</code>. Планировщик не выхватывает управление силой.</p>
+        <p class="term__example">Вежливые гости: каждый сам говорит «я закончил», и только тогда говорит следующий.</p>
+      </div>
+
+      <p>Зачем всё это в одном потоке, если можно запустить поток на каждый запрос? Поток стоит дорого: своя память под стек, переключение через ядро ОС, ограничения на количество. Тысяча потоков — уже проблема. Тысяча корутин — обычное дело: это объекты в памяти, и переключает их сам цикл, без ОС.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Цикл — это не магия</div>
+        <p>Внутри примерно так: <code class="inl">while True</code>, очередь готовых колбэков, <code class="inl">selectors</code> для сокетов, кучка таймеров и флаг «остановиться». Как только понимаешь эти четыре части, asyncio перестаёт быть чёрным ящиком.</p>
+      </div>
+    </section>
+
+    <section class="section" id="queue">
+      <div class="kicker">Устройство</div>
+      <h2 class="h2"><span class="badge">📋</span>Очередь готовых и селектор</h2>
+      <p>Посмотри на схему: цикл обходит четыре шага по кругу. Если готовых дел нет, он не крутится вхолостую, а спит до ближайшего события или таймера.</p>
+
+      <figure class="art">
+        <img src="assets/maps/event-loop.svg" alt="Схема event loop: очередь готовых колбэков, шаги «взять колбэк», «выполнить до первого await», «приостановить корутину», «зарегистрировать в селекторе или таймере», событие снова возвращает колбэк в очередь" width="1000" height="740" loading="lazy">
+        <figcaption>Один поток, который не ждёт: готовый колбэк выполняется до первого await, корутина приостанавливается, цикл ждёт события и возвращает колбэк в очередь.</figcaption>
+      </figure>
+
+      <p>Селектор — часть, которая наблюдает за каналами ввода-вывода: сокетами, пайпами. Это механизм операционной системы, а не asyncio. На macOS по умолчанию используется <code class="inl">kqueue</code>, на Linux — <code class="inl">epoll</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/loop_view.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+import selectors
+
+
+print("селектор по умолчанию:", selectors.DefaultSelector)
+
+
+async def main() -&gt; None:
+    loop = asyncio.get_running_loop()
+    print(loop)
+    loop.call_soon(print, "колбэк из очереди готовых")
+    print("main: до await asyncio.sleep(0)")
+    await asyncio.sleep(0)
+    print("main: после await asyncio.sleep(0)")
+
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">селектор по умолчанию: &lt;class 'selectors.KqueueSelector'&gt;
+&lt;_UnixSelectorEventLoop running=True closed=False debug=False&gt;
+main: до await asyncio.sleep(0)
+колбэк из очереди готовых
+main: после await asyncio.sleep(0)</code></pre>
+      </div>
+
+      <div class="term">
+        <div class="term__word">Очередь готовых</div>
+        <p>Список колбэков, которые можно выполнить прямо сейчас. Цикл берёт из него по одному, а корутины, которые ждут событий, хранятся отдельно — в селекторе и таймерах.</p>
+        <p class="term__example">Стойка «готово к выдаче»: то, что уже можно забрать, лежит здесь, а заказ на кухне ждёт своего времени.</p>
+      </div>
+
+      <div class="term">
+        <div class="term__word">Селектор</div>
+        <p>Наблюдатель за вводом-выводом: сообщает циклу, какие сокеты готовы читать или писать. Позволяет одному потоку следить за тысячами соединений.</p>
+        <p class="term__example">Регистратура с табло: не нужно бегать по кабинетам — табло само подскажет, когда твой номер загорится.</p>
+      </div>
+
+      <p>В выводе видно порядок: <code class="inl">loop.call_soon</code> положил колбэк в очередь, но <code class="inl">main</code> продолжил до <code class="inl">await asyncio.sleep(0)</code>. Сон на ноль секунд — это и есть «уступи управление»: цикл успел выполнить колбэк из очереди и только потом вернулся к корутине.</p>
+    </section>
+
+    <section class="section" id="states">
+      <div class="kicker">Механика</div>
+      <h2 class="h2"><span class="badge">🔄</span>Состояния корутины</h2>
+      <p>Корутину можно крутить руками, без цикла событий. Её состояние покажет <code class="inl">inspect.getcoroutinestate</code>. Это редкий инструмент, но он делает механику видимой.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/states.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import inspect
+
+
+class Pause:
+    def __await__(self):
+        yield "пауза"
+        return None
+
+
+coro = None
+
+
+async def work() -&gt; int:
+    print("  внутри work:", inspect.getcoroutinestate(coro))
+    await Pause()
+    print("  work проснулась:", inspect.getcoroutinestate(coro))
+    return 42
+
+
+coro = work()
+print("создана:", inspect.getcoroutinestate(coro))
+coro.send(None)
+print("после первого send:", inspect.getcoroutinestate(coro))
+try:
+    coro.send(None)
+except StopIteration as stop:
+    print("StopIteration, значение:", stop.value)
+print("после второго send:", inspect.getcoroutinestate(coro))</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">создана: CORO_CREATED
+  внутри work: CORO_RUNNING
+после первого send: CORO_SUSPENDED
+  work проснулась: CORO_RUNNING
+StopIteration, значение: 42
+после второго send: CORO_CLOSED</code></pre>
+      </div>
+
+      <div class="term">
+        <div class="term__word">Состояние корутины</div>
+        <p>Положение корутины: создана, выполняется, приостановлена или закрыта. <code class="inl">send(None)</code> двигает её до следующей паузы, а завершение приходит как <code class="inl">StopIteration</code> с результатом внутри.</p>
+        <p class="term__example">Книга: открыта на первой странице, читается, лежит с закладкой, дочитана.</p>
+      </div>
+
+      <p><code class="inl">send(None)</code> — это то же, что делает цикл: запускает корутину и останавливается, когда та уступила. Обычно руками <code class="inl">send</code> не вызывают — этим занимается цикл. Но именно так видно, что результата два: механизм «приостановилась» и результат «вернула 42». Первый приходит как пауза, второй — как <code class="inl">StopIteration</code>.</p>
+      <p>В настоящем цикле приостановленная корутина не пропадает: её «продолжение» кладут к таймеру или в селектор. Когда событие готово, цикл вызывает это продолжение — и корутина оживает ровно с того места, где уснула. Состояния из вывода — ровно то, что видит цикл: создана, выполняется, приостановлена, закрыта.</p>
+    </section>
+
+    <section class="section" id="yield">
+      <div class="kicker">Уступить</div>
+      <h2 class="h2"><span class="badge">⏭</span>Две корутины делят цикл</h2>
+      <p>Пока корутина спит — цикл свободен. Дадим ему две задачи, и он начнёт переключаться между ними. Достаточно, чтобы обе уступали управление на паузе.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/ticker.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+import time
+
+start = 0.0
+
+
+async def ticker(name: str) -&gt; None:
+    for i in range(3):
+        print(f"{name}{i}  t={time.perf_counter() - start:5.2f} с")
+        await asyncio.sleep(0.3)
+
+
+async def main() -&gt; None:
+    global start
+    start = time.perf_counter()
+    await asyncio.gather(ticker("A"), ticker("B"))
+
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">A0  t= 0.00 с
+B0  t= 0.00 с
+A1  t= 0.30 с
+B1  t= 0.30 с
+A2  t= 0.60 с
+B2  t= 0.60 с</code></pre>
+      </div>
+
+      <p>Строки чередуются: A и B живут в одном потоке, но их паузы вложены друг в друга. Обе корутины стартовали сразу и обе финишируют через 0.9 секунды — паузы не складываются, а идут параллельно.</p>
+      <p>Это и есть главный эффект: ожидание одной корутины — рабочее время для другой. Пока сокет A ждёт ответа, цикл выполняет шаги B.</p>
+    </section>
+
+    <section class="section" id="gather">
+      <div class="kicker">Замер</div>
+      <h2 class="h2"><span class="badge">⏱</span>Две паузы за одну секунду</h2>
+      <p>Вернёмся к вчерашнему замеру. Два <code class="inl">await asyncio.sleep(1)</code> подряд дали 2.002 секунды. Запустим те же паузы одновременно через <code class="inl">asyncio.gather</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/gather_probe.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+import time
+
+
+async def nap() -&gt; None:
+    await asyncio.sleep(1)
+
+
+async def main() -&gt; None:
+    start = time.perf_counter()
+    await asyncio.gather(nap(), nap())
+    print(f"gather двух sleep(1): {time.perf_counter() - start:.3f} с")
+
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">gather двух sleep(1): 1.002 с</code></pre>
+      </div>
+
+      <p>Одна секунда вместо двух. <code class="inl">gather</code> не «ускорил sleep»: обе паузы начались в один момент и закончились тоже вместе. Время равно самому долгому ожиданию, а не сумме.</p>
+      <p>Что именно делает <code class="inl">gather</code> и как его использовать в сканере — завтра. Сегодня запомни число: <b>1.002 с</b> против <b>2.002 с</b> на одинаковой работе.</p>
+      <p>Внутри происходит примерно следующее: обе корутины становятся задачами, каждая регистрирует свой таймер, а <code class="inl">gather</code> ждёт, пока закроются обе. Пока таймеры идут, цикл успевает проверить селектор и очередь — поэтому ожидание и становится общим.</p>
+
+      <div class="tip">
+        <div class="callout__title">🧪 Почему не 0 секунд</div>
+        <p>Сон всё-таки длится секунду: обе корутины должны её проспать. Параллельным стал не сон, а ожидание: одно ожидание на двоих, а не два по очереди.</p>
+      </div>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Лаборатория</div>
+      <h2 class="h2"><span class="badge">🧪</span>Прокрути корутину и замерь</h2>
+      <p>Собери <code class="inl">app/loop_probe.py</code>: сначала ручной прогон состояний, потом замер двух пауз через <code class="inl">gather</code>. Запускай из папки проекта.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/loop_probe.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+import inspect
+import time
+
+
+class Pause:
+    def __await__(self):
+        yield "пауза"
+        return None
+
+
+coro = None
+
+
+async def work() -&gt; int:
+    print("  внутри work:", inspect.getcoroutinestate(coro))
+    await Pause()
+    print("  work проснулась:", inspect.getcoroutinestate(coro))
+    return 42
+
+
+coro = work()
+print("создана:", inspect.getcoroutinestate(coro))
+coro.send(None)
+print("после первого send:", inspect.getcoroutinestate(coro))
+try:
+    coro.send(None)
+except StopIteration as stop:
+    print("StopIteration, значение:", stop.value)
+print("после второго send:", inspect.getcoroutinestate(coro))
+
+
+async def nap() -&gt; None:
+    await asyncio.sleep(1)
+
+
+async def timing() -&gt; None:
+    start = time.perf_counter()
+    await asyncio.gather(nap(), nap())
+    print(f"gather двух sleep(1): {time.perf_counter() - start:.3f} с")
+
+
+asyncio.run(timing())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">создана: CORO_CREATED
+  внутри work: CORO_RUNNING
+после первого send: CORO_SUSPENDED
+  work проснулась: CORO_RUNNING
+StopIteration, значение: 42
+после второго send: CORO_CLOSED
+gather двух sleep(1): 1.001 с</code></pre>
+      </div>
+
+      <p>Число в конце может отличаться в тысячных: у меня в замерах выходило 1.001 и 1.002 секунды. Это не ошибка, а точность таймера и планировщика.</p>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Что видишь</th><th>Почему</th></tr></thead>
+          <tbody>
+            <tr><td><code>CORO_CREATED</code> → <code>CORO_RUNNING</code></td><td><code>send(None)</code> запустил тело корутины</td></tr>
+            <tr><td><code>CORO_RUNNING</code> → <code>CORO_SUSPENDED</code></td><td>встретился <code>await Pause()</code>, управление вернулось наружу</td></tr>
+            <tr><td><code>CORO_SUSPENDED</code> → <code>CORO_CLOSED</code></td><td>второй <code>send</code> довёл корутину до конца</td></tr>
+            <tr><td><code>StopIteration: 42</code></td><td>так корутина отдаёт результат при ручном прогоне</td></tr>
+            <tr><td><code>gather: 1.001 с</code></td><td>две паузы шли одновременно</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что останавливает цикл</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ RuntimeError: no running event loop</div>
+          <div class="error-card__row"><b>Причина:</b> ручной <code class="inl">send(None)</code> на корутине, которая ждёт <code class="inl">asyncio.sleep</code>. Этот примитив ищет работающий цикл, а его нет. Та же ошибка — у <code class="inl">asyncio.get_running_loop()</code> вне корутины.</div>
+          <div class="error-card__row"><b>Лечение:</b> запускать такие корутины через <code class="inl">asyncio.run</code>. Руками крутить только свои <code class="inl">awaitable</code>-объекты, как <code class="inl">Pause</code> в лаборатории.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Цикл замер, пока спал time.sleep</div>
+          <div class="error-card__row"><b>Причина:</b> внутри корутины остался блокирующий вызов. На замере тикер напечатал первую строку в 0.00, блокирующая пауза закончилась в 0.50 — и только тогда тикер снова ожил в 0.50.</div>
+          <div class="error-card__row"><b>Лечение:</b> в async-коде ждать только через <code class="inl">await asyncio.sleep</code>. Блокирующие вызовы — тема дня 10.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Долгий while без await тоже держит цикл</div>
+          <div class="error-card__row"><b>Причина:</b> корутина заняла процессор на полсекунды и ни разу не уступила. Тикер стоял: его очередная строка появилась только после «busy» в 0.50.</div>
+          <div class="error-card__row"><b>Лечение:</b> в длинном цикле уступать управление: <code class="inl">await asyncio.sleep(0)</code> раз в порцию работы. Совсем тяжёлое — в день 10, через <code class="inl">to_thread</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ asyncio.sleep(0) вместо паузы</div>
+          <div class="error-card__row"><b>Причина:</b> ноль секунд — это не задержка, а только уступка очереди. Корутина продолжит работу сразу, как цикл дойдёт до неё.</div>
+          <div class="error-card__row"><b>Лечение:</b> для настоящей задержки — <code class="inl">await asyncio.sleep(0.1)</code>. Для «дай поработать другим» — <code class="inl">sleep(0)</code>.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 20 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Заведи заметки об event loop.</b> Собери <code class="inl">app/loop_probe.py</code> с ручным прогоном корутины и замером через <code class="inl">gather</code>. Запиши увиденное в <code class="inl">notes/event-loop.md</code> и закоммить. Заметки должны быть такими, чтобы через неделю ты сам понял, что происходит.</p>
+        <ul class="criteria">
+          <li>В скрипте есть свой <code class="inl">awaitable</code> (<code class="inl">Pause</code>) и корутина с четырьмя состояниями.</li>
+          <li>Скрипт печатает состояния до и после каждого <code class="inl">send(None)</code>, а результат берёт из <code class="inl">StopIteration.value</code>.</li>
+          <li>В конце — замер <code class="inl">gather</code> двух <code class="inl">sleep(1)</code>: около 1 секунды.</li>
+          <li>В заметках — расшифровка каждого состояния и число из замера.</li>
+          <li>Отдельная строка: почему <code class="inl">gather</code> даёт 1.00 с, а не 0 и не 2.00.</li>
+          <li>Коммит в git.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>Первый <code>send(None)</code></td><td>Тело дошло до <code>await</code>, состояние <code>CORO_SUSPENDED</code></td></tr>
+              <tr><td>Второй <code>send(None)</code></td><td>Корутина завершилась, состояние <code>CORO_CLOSED</code></td></tr>
+              <tr><td>Не поймали <code>StopIteration</code></td><td>Результат потерян, появится трасса исключения</td></tr>
+              <tr><td>Замер <code>gather</code></td><td>1.00–1.01 с, а не 2.00</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/loop_probe.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">import asyncio
+import inspect
+import time
+
+
+class Pause:
+    def __await__(self):
+        yield "пауза"
+        return None
+
+
+coro = None
+
+
+async def work() -&gt; int:
+    print("  внутри work:", inspect.getcoroutinestate(coro))
+    await Pause()
+    print("  work проснулась:", inspect.getcoroutinestate(coro))
+    return 42
+
+
+coro = work()
+print("создана:", inspect.getcoroutinestate(coro))
+coro.send(None)
+print("после первого send:", inspect.getcoroutinestate(coro))
+try:
+    coro.send(None)
+except StopIteration as stop:
+    print("StopIteration, значение:", stop.value)
+print("после второго send:", inspect.getcoroutinestate(coro))
+
+
+async def nap() -&gt; None:
+    await asyncio.sleep(1)
+
+
+async def timing() -&gt; None:
+    start = time.perf_counter()
+    await asyncio.gather(nap(), nap())
+    print(f"gather двух sleep(1): {time.perf_counter() - start:.3f} с")
+
+
+asyncio.run(timing())</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">notes/event-loop.md · пример</span><span class="codecard__badge">markdown</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text"># Event loop: заметки
+
+## Ручное управление корутиной
+
+до запуска: CORO_CREATED
+первый send(None): шаг 1, состояние CORO_SUSPENDED
+второй send(None): StopIteration со значением 42, CORO_CLOSED
+
+Каждое состояние — шаг жизни корутины. send(None) двигает её до паузы.
+
+## Замер
+
+- последовательно: 2.002 с
+- через gather: 1.002 с
+
+gather запускает обе паузы сразу: время равно самой долгой, а не сумме.</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-bash">git add app/loop_probe.py notes/event-loop.md
+git commit -m "День 7: loop_probe и заметки об event loop"</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text">[main 2384afd] День 7: loop_probe и заметки об event loop
+ 2 files changed, 36 insertions(+)
+ create mode 100644 app/loop_probe.py
+ create mode 100644 notes/event-loop.md</code></pre>
+          </div>
+          <p>Хеш коммита у тебя будет другим. В заметках не обязательно повторять мои формулировки — проверь, что ты можешь объяснить каждую строку вывода.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 4 минуты · состояния и команды</div>
+      <p>По памяти: назови четыре состояния корутины, объясни, что делает <code class="inl">send(None)</code>, чем <code class="inl">asyncio.sleep(0)</code> отличается от <code class="inl">asyncio.sleep(1)</code> и что делает <code class="inl">gather</code> с двумя паузами.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>Состояния: <code class="inl">CORO_CREATED</code>, <code class="inl">CORO_RUNNING</code>, <code class="inl">CORO_SUSPENDED</code>, <code class="inl">CORO_CLOSED</code>. <code class="inl">send(None)</code> запускает корутину до паузы и возвращает управление. <code class="inl">sleep(0)</code> только уступает очередь, <code class="inl">sleep(1)</code> ждёт таймер. <code class="inl">gather</code> запускает корутины вместе и ждёт все.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>Event loop — один поток, очередь готовых, селектор и таймеры.</li>
+        <li>Корутина выполняется до <code class="inl">await</code>, затем уступает управление циклу.</li>
+        <li>Состояния: <code class="inl">CREATED</code> → <code class="inl">RUNNING</code> → <code class="inl">SUSPENDED</code> → <code class="inl">CLOSED</code>; руками это видно через <code class="inl">send(None)</code> и <code class="inl">StopIteration</code>.</li>
+        <li><code class="inl">asyncio.sleep(0)</code> — уступка очереди, а не пауза.</li>
+        <li>Блокирующий вызов внутри корутины останавливает весь цикл.</li>
+        <li><code class="inl">gather</code> двух <code class="inl">sleep(1)</code>: <b>1.002 с</b> вместо <b>2.002 с</b> — ожидания идут вместе.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 8</div>
+        <p>Теперь ты видел пульт диспетчера. Осталось научиться ставить ему несколько задач сразу и собирать результаты в нужном порядке.</p>
+        <p>Завтра — <code class="inl">create_task</code> и <code class="inl">gather</code>: соберём пачки ссылок и, наконец, сдвинем сканер с мёртвой точки. Числа будут приятные.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 7 · «Event loop изнутри»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+</body>
+</html>

@@ -1,0 +1,657 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 4. Синхронный клиент — Не жди</title>
+<meta name="description" content="requests: GET с параметрами, JSON, POST с телом, таймауты и ошибки сети. Замер: десять ссылок по очереди — 17 секунд ожидания.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+</head>
+<body data-page="day-04" data-part="1">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 4 · requests</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>4</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 4 · Часть I. Веб и инструменты</div>
+      <h1>Синхронный клиент</h1>
+      <p class="dayhead__lead">curl показал, как разговаривать с сервером из терминала. Скрипту нужен клиент внутри Python — библиотека <code class="inl">requests</code>. Разберём её пять привычек: параметры, JSON, тело, таймаут и ошибки. А в конце — честный замер: десять ссылок по очереди стоят дорого.</p>
+      <div class="meta">
+        <span class="chip">⏱ 35–40 минут · урок</span>
+        <span class="chip">🚲 библиотека requests</span>
+        <span class="chip">🧪 лаборатория заголовков</span>
+        <span class="chip">🎯 задача: probe.py</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>curl — это когда ты сам пришёл в ресторан и стоишь у стойки. <code class="inl">requests</code> — когда у тебя есть помощник: он бегает в ресторан, а ты ждёшь у двери.</p>
+        <p>Пока помощник в пути, ты ничего не делаешь. Сегодня выясним, сколько это стоит и почему так происходит.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Три вопроса из прошлых дней. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Вчера ты отправлял JSON через <code class="inl">curl -d</code>. Почему без заголовка <code class="inl">Content-Type: application/json</code> сервер принимал тело за форму? <details><summary>Показать ответ</summary><p><code class="inl">-d</code> отправляет тело, но по умолчанию curl ставит <code class="inl">Content-Type: application/x-www-form-urlencoded</code>. Формат тела задаётся заголовком, а не гаданием сервера.</p></details></li>
+        <li>Что меняет активированный venv? <details><summary>Показать ответ</summary><p>Команды <code class="inl">python</code> и <code class="inl">pip</code> начинают указывать внутрь <code class="inl">.venv</code>, и пакеты ставятся в проект, а не в системный Python. Деактивировать — <code class="inl">deactivate</code>.</p></details></li>
+        <li>Чем отличаются <code class="inl">404</code> и <code class="inl">401</code>? <details><summary>Показать ответ</summary><p><code class="inl">404</code> — такого адреса нет; <code class="inl">401</code> — адрес есть, но сервер не знает, кто ты. Починки разные: первый случай — проверь путь, второй — передай токен.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="why">
+      <div class="kicker">Зачем</div>
+      <h2 class="h2"><span class="badge">🚲</span>Клиент внутри Python</h2>
+      <p>Из терминала ты уже умеешь отправлять запросы. Но скрипту нужно больше: прочитать список ссылок, пройтись по нему и сохранить отчёт. Дёргать <code class="inl">curl</code> из Python можно, но неудобно: придётся разбирать текст ответа.</p>
+      <p>Библиотека делает тот же HTTP, только внутри Python: заголовки становятся словарём, тело — объектом, статус — числом. Ты пишешь пару строк, библиотека собирает запрос и читает ответ.</p>
+
+      <div class="term">
+        <div class="term__word">Эхо-сервис</div>
+        <p>Сервис для проверки клиентов: он возвращает тебе сам запрос — путь, параметры, заголовки и тело. Удобно смотреть, что именно ты отправил, и не зависеть от чужой логики.</p>
+        <p class="term__example"><code class="inl">https://httpbin.org/get</code> отдаёт то, что пришло в GET-запросе, <code class="inl">https://httpbin.org/post</code> — в POST.</p>
+      </div>
+
+      <div class="term">
+        <div class="term__word">Синхронный клиент</div>
+        <p>Клиент, который отправляет запрос и ждёт ответ, заблокировав поток. Следующая строка кода не выполнится, пока ответ не придёт или не истечёт время ожидания.</p>
+        <p class="term__example">Помощник пошёл в ресторан — ты стоишь у двери. Пока он не вернулся, ничего другого не делаешь.</p>
+      </div>
+
+      <figure class="art">
+        <img src="assets/maps/http-cycle.svg" alt="Схема: клиент отправляет запрос GET /links, сервер обрабатывает его и возвращает 200 OK с JSON" width="1000" height="440" loading="lazy">
+        <figcaption>Один вызов <code class="inl">requests.get</code> — один полный обмен. Пока обмен не закончился, код стоит на месте.</figcaption>
+      </figure>
+    </section>
+
+    <section class="section" id="first">
+      <div class="kicker">Первый запрос</div>
+      <h2 class="h2"><span class="badge">📥</span>Ставим и стучимся</h2>
+      <p>Ставь библиотеку в проект <code class="inl">polka</code>, в активированный venv. В глобальный Python пакеты не нужны: там они конфликтуют между проектами.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">cd ~/Documents/polka
+source .venv/bin/activate
+python -m pip install requests</code></pre>
+      </div>
+
+      <p>Последняя строка вывода (строки загрузки пакетов опущены):</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">Successfully installed certifi-2026.11.20 charset_normalizer-3.5.3 idna-3.20 requests-2.34.2 urllib3-2.8.0</code></pre>
+      </div>
+
+      <p>Проверь версию — она пригодится, когда будешь искать ошибку:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">python -c "import requests; print(requests.__version__)"</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">2.34.2</code></pre>
+      </div>
+
+      <p>Теперь первый запрос. Создай файл <code class="inl">first.py</code> рядом с проектом и запусти.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">first.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import requests
+
+r = requests.get("https://httpbin.org/get", timeout=5)
+print(r.status_code)
+print(r.headers["content-type"])
+print(r.text[:120])</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">200
+application/json
+{
+  "args": {},
+  "headers": {
+    "Accept": "*/*",
+    "Accept-Encoding": "gzip, deflate, zstd",
+    "Host": "httpbin.o</code></pre>
+      </div>
+
+      <p>Три вещи, которые ты теперь умеешь читать у любого ответа:</p>
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Что</th><th>Код</th><th>Смысл</th></tr></thead>
+          <tbody>
+            <tr><td>Код статуса</td><td><code>r.status_code</code></td><td>Что произошло: <code>200</code>, <code>404</code>, <code>500</code></td></tr>
+            <tr><td>Заголовки</td><td><code>r.headers</code></td><td>Словарь: формат, длину, тип сервера</td></tr>
+            <tr><td>Тело</td><td><code>r.text</code> / <code>r.content</code></td><td>Текст или байты; у JSON есть отдельный способ</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Обрати внимание на <code class="inl">timeout=5</code>. Без него программа может висеть на мёртвом сервере до бесконечности. Про таймаут — ниже, а пока запомни: он в каждом запросе.</p>
+    </section>
+
+    <section class="section" id="json">
+      <div class="kicker">Данные</div>
+      <h2 class="h2"><span class="badge">📦</span>JSON и параметры</h2>
+      <p>Ответ чаще всего приходит в JSON. Ты уже знаешь формат, теперь научись его получать: <code class="inl">r.json()</code> разбирает тело и отдаёт Python-объекты — словари и списки. Никаких <code class="inl">json.loads(r.text)</code>, библиотека делает это сама.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import requests
+
+r = requests.get("https://httpbin.org/json", timeout=5)
+data = r.json()
+print(r.status_code, r.headers["content-type"])
+print(len(r.content), "байт")
+print(sorted(data))</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">200 application/json
+429 байт
+['slideshow']</code></pre>
+      </div>
+
+      <p>Теперь обратная дорога. В curl ты писал <code class="inl">?limit=3&amp;tag=python</code> руками. В requests за это отвечает аргумент <code class="inl">params</code>: он склеивает строку и экранирует спецсимволы.</p>
+
+      <div class="term">
+        <div class="term__word">Query-параметры</div>
+        <p>Пары «ключ=значение» после <code class="inl">?</code> в адресе. Сервер читает их как входные данные фильтра: сколько отдать, чего искать, как сортировать.</p>
+        <p class="term__example"><code class="inl">/links?limit=3&amp;tag=python</code> — «три ссылки с тегом python».</p>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import requests
+
+r = requests.get(
+    "https://httpbin.org/get",
+    params={"limit": 3, "tag": "python"},
+    timeout=5,
+)
+print(r.url)
+print(r.json()["args"])</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">https://httpbin.org/get?limit=3&amp;tag=python
+{'limit': '3', 'tag': 'python'}</code></pre>
+      </div>
+
+      <p>Сервер вернул параметры строками: <code class="inl">'3'</code>, а не <code class="inl">3</code>. Это нормально — по HTTP всё едет текстом, а числа ты приводишь сам, когда нужно.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Зачем params, если можно склеить строку</div>
+        <p>Склейка ломается на пробелах, кириллице и <code class="inl">&amp;</code> внутри значения. <code>params</code> кодирует всё сам и заодно показывает в <code>r.url</code>, что реально улетело. Когда запрос не находит данные — первым делом смотри на <code>r.url</code>.</p>
+      </div>
+    </section>
+
+    <section class="section" id="post">
+      <div class="kicker">Тело</div>
+      <h2 class="h2"><span class="badge">📤</span>POST: отправляем данные</h2>
+      <p>Параметры едут в адресе, тело — отдельно. Для создания данных нужен <code class="inl">POST</code>. Тело задаётся аргументом <code class="inl">json=</code>: словарь превращается в JSON, заголовок <code class="inl">Content-Type</code> выставляется сам.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import requests
+
+payload = {"url": "https://fastapi.tiangolo.com/", "tags": ["python", "api"]}
+r = requests.post("https://httpbin.org/post", json=payload, timeout=5)
+print(r.status_code)
+print(r.json()["headers"]["Content-Type"])
+print(r.json()["json"])</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">200
+application/json
+{'tags': ['python', 'api'], 'url': 'https://fastapi.tiangolo.com/'}</code></pre>
+      </div>
+
+      <p>Эхо-сервис вернул тело обратно в поле <code class="inl">json</code> и подтвердил формат в заголовках. Сравни два способа отправки:</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Аргумент</th><th>Что уходит</th><th><code>Content-Type</code></th><th>Когда нужен</th></tr></thead>
+          <tbody>
+            <tr><td><code>params={...}</code></td><td>в адрес, после <code>?</code></td><td>не меняется</td><td>фильтры и поиск в GET</td></tr>
+            <tr><td><code>data={...}</code></td><td>тело как форма <code>a=1&amp;b=2</code></td><td><code>application/x-www-form-urlencoded</code></td><td>старые HTML-формы</td></tr>
+            <tr><td><code>json={...}</code></td><td>тело как JSON</td><td><code>application/json</code></td><td>API, создание данных</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ json= и data= — не одно и то же</div>
+        <p>Если положить словарь в <code class="inl">data=</code>, он уйдёт формой, а не JSON. Сервер ответит <code class="inl">400</code> или <code class="inl">422</code>, и ты будешь искать ошибку в своём словаре, хотя дело в аргументе. Ошибка выглядит как «сервер не принял данные», а причина — формат тела.</p>
+      </div>
+    </section>
+
+    <section class="section" id="errors">
+      <div class="kicker">Ошибки</div>
+      <h2 class="h2"><span class="badge">🚦</span>Статусы, ошибки и таймауты</h2>
+      <p>Главное отличие requests от браузера: <code>404</code> не считается ошибкой. Запрос прошёл, сервер ответил — но ответ не тот, который ты хотел. Исключение поднимается только при сетевой проблеме или когда ты сам попросишь.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import requests
+
+for path in ("/json", "/status/404"):
+    r = requests.get("https://httpbin.org" + path, timeout=5)
+    print(path, r.status_code, len(r.content), "байт")</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">/json 200 429 байт
+/status/404 404 0 байт</code></pre>
+      </div>
+
+      <p>Оба вызова завершились без исключения. Нужно «упасть на любом не-2xx» — вызови <code class="inl">raise_for_status()</code>: она превращает плохой статус в исключение.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import requests
+
+r = requests.get("https://httpbin.org/status/404", timeout=5)
+print("до проверки:", r.status_code)
+r.raise_for_status()</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">до проверки: 404
+Traceback (most recent call last):
+  ...
+requests.exceptions.HTTPError: 404 Client Error: Not Found for url: https://httpbin.org/status/404</code></pre>
+      </div>
+
+      <p>Теперь таймаут. Сервер <code class="inl">/delay/5</code> спит пять секунд перед ответом. С <code class="inl">timeout=1</code> клиент ждать не станет.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import requests
+
+try:
+    r = requests.get("https://httpbin.org/delay/5", timeout=1)
+except requests.exceptions.Timeout as exc:
+    print(type(exc).__name__, "-", exc)</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">ReadTimeout - HTTPSConnectionPool(host='httpbin.org', port=443): Read timed out. (read timeout=1)</code></pre>
+      </div>
+
+      <div class="term">
+        <div class="term__word">Таймаут</div>
+        <p>Предельное время ожидания ответа. В requests это не «сколько всего ждать», а лимит на ожидание на каждом этапе обмена: подключение и чтение. Исте́к лимит — поднимается <code class="inl">Timeout</code>.</p>
+        <p class="term__example">Помощник ушёл в ресторан, но через минуту ты идёшь за ним: неизвестность хуже отказа.</p>
+      </div>
+
+      <p>И третий случай: сервер вообще не отвечает, потому что его нет. Так выглядит забытый <code class="inl">uvicorn</code> на порту <code class="inl">8000</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import requests
+
+try:
+    requests.get("http://127.0.0.1:9/", timeout=2)
+except requests.exceptions.ConnectionError as exc:
+    print(type(exc).__name__)
+    print(str(exc))</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">ConnectionError
+HTTPConnectionPool(host='127.0.0.1', port=9): Max retries exceeded with url: / (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=9): Failed to establish a new connection: [Errno 61] Connection refused"))</code></pre>
+      </div>
+
+      <p>Исключения у библиотеки образуют дерево. Ловить общий <code class="inl">requests.RequestException</code> безопасно: он накрывает всё, что может пойти не так на уровне сети и протокола.</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Исключение</th><th>Когда</th><th>Что делать</th></tr></thead>
+          <tbody>
+            <tr><td><code>HTTPError</code></td><td>после <code>raise_for_status()</code> на <code>4xx</code>/<code>5xx</code></td><td>смотреть статус и тело, решать по смыслу</td></tr>
+            <tr><td><code>ConnectionError</code></td><td>сервер не отвечает, DNS, отказ в соединении</td><td>проверить адрес и запущен ли сервер</td></tr>
+            <tr><td><code>Timeout</code></td><td>истёк лимит ожидания</td><td>увеличить таймаут или повторить позже</td></tr>
+            <tr><td><code>JSONDecodeError</code></td><td><code>r.json()</code> на теле, где не JSON</td><td>проверить статус и <code>Content-Type</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="quiz" data-answer="b">
+        <p class="quiz__q">Сервер ответил <code class="inl">404</code> и пустым телом. Что произойдёт в коде <code class="inl">r = requests.get(url, timeout=5)</code> без обработки?</p>
+        <div class="quiz__opts">
+          <button class="quiz__opt" type="button" data-opt="a" data-letter="A">Выбросится <code class="inl">HTTPError</code></button>
+          <button class="quiz__opt" type="button" data-opt="b" data-letter="B">Ничего: код получит объект ответа со статусом 404</button>
+          <button class="quiz__opt" type="button" data-opt="c" data-letter="C">Выбросится <code class="inl">ConnectionError</code></button>
+          <button class="quiz__opt" type="button" data-opt="d" data-letter="D">Запрос повторится автоматически</button>
+        </div>
+        <p class="quiz__why" hidden>requests не считает <code>4xx</code> исключением: соединение состоялось, ответ валиден. <code>HTTPError</code> появится только после явного <code>raise_for_status()</code>.</p>
+      </div>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Руками</div>
+      <h2 class="h2"><span class="badge">🧪</span>Лаборатория: что клиент говорит о себе</h2>
+      <p>Любой твой запрос несёт заголовки, даже если ты их не писал. Посмотри, что видит сервер:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import requests
+
+r = requests.get("https://httpbin.org/headers", timeout=5)
+for name, value in sorted(r.json()["headers"].items()):
+    print(f"{name}: {value}")</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">Accept: */*
+Accept-Encoding: gzip, deflate, zstd
+Host: httpbin.org
+User-Agent: python-requests/2.34.2</code></pre>
+      </div>
+
+      <p>Добавь свои заголовки — аргумент <code class="inl">headers</code>. Так передают токен и метку клиента.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import requests
+
+r = requests.get(
+    "https://httpbin.org/headers",
+    headers={"Authorization": "Bearer test-token", "X-Note": "day-4"},
+    timeout=5,
+)
+for name, value in sorted(r.json()["headers"].items()):
+    print(f"{name}: {value}")</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">Accept: */*
+Accept-Encoding: gzip, deflate, zstd
+Authorization: Bearer test-token
+Host: httpbin.org
+User-Agent: python-requests/2.34.2
+X-Note: day-4</code></pre>
+      </div>
+
+      <p>Третье отличие от curl: redirects. Без <code class="inl">-L</code> curl показывает <code>302</code> и останавливается, а requests идёт по редиректам сам и складывает промежуточные ответы в <code class="inl">r.history</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import requests
+
+r = requests.get("https://httpbin.org/redirect/2", timeout=5)
+print("итоговый код:", r.status_code)
+print("история:", [(h.status_code, h.url) for h in r.history])
+print("финальный URL:", r.url)</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">итоговый код: 200
+история: [(302, 'https://httpbin.org/redirect/2'), (302, 'https://httpbin.org/relative-redirect/1')]
+финальный URL: https://httpbin.org/get</code></pre>
+      </div>
+    </section>
+
+    <section class="section" id="measure">
+      <div class="kicker">Замер</div>
+      <h2 class="h2"><span class="badge">⏳</span>Десять ссылок по очереди</h2>
+      <p>Теперь главный опыт дня. Возьмём десять адресов, которые отвечают примерно за секунду (<code class="inl">httpbin.org/delay/1</code> спит секунду на сервере), и пройдём по ним циклом <code class="inl">for</code>. Время замерим <code class="inl">time.perf_counter</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">measure.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import time
+import requests
+
+urls = [f"https://httpbin.org/delay/1?i={i}" for i in range(1, 11)]
+
+start = time.perf_counter()
+for url in urls:
+    t = time.perf_counter()
+    r = requests.get(url, timeout=10)
+    print(f"{r.status_code}  {time.perf_counter() - t:5.2f} с  {url}")
+print(f"итого: {time.perf_counter() - start:.2f} с на {len(urls)} запросов")</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">200   1.53 с  https://httpbin.org/delay/1?i=1
+200   1.55 с  https://httpbin.org/delay/1?i=2
+200   1.67 с  https://httpbin.org/delay/1?i=3
+200   1.56 с  https://httpbin.org/delay/1?i=4
+200   1.54 с  https://httpbin.org/delay/1?i=5
+200   1.54 с  https://httpbin.org/delay/1?i=6
+200   1.67 с  https://httpbin.org/delay/1?i=7
+200   3.15 с  https://httpbin.org/delay/1?i=8
+200   1.55 с  https://httpbin.org/delay/1?i=9
+200   1.55 с  https://httpbin.org/delay/1?i=10
+итого: 17.31 с на 10 запросов</code></pre>
+      </div>
+
+      <p>Семнадцать секунд на десять ссылок, каждая из которых «стоит» секунду. Откуда лишнее? Секунда — сон на сервере, а сверху ещё дорога: соединение, отправка, чтение. На этой машине накладные расходы — около <b>0.55 с</b> на запрос.</p>
+
+      <p>Восьмой запрос занял <b>3.15 с</b>: сеть подтормаживает, и это тоже входит в счёт. Таймаут не истёк, запрос успешен.</p>
+
+      <p>Сложи времена из вывода — получишь ровно итог. Запросы не накладываются друг на друга: каждый начинается после того, как закончился предыдущий. Пока ждёшь ответа, Python стоит в <code class="inl">requests.get</code> и не выполняет следующую строку.</p>
+
+      <div class="analogy">
+        <div class="analogy__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+        <div>
+          <div class="analogy__label">Аналогия</div>
+          <p>Ты в очереди в кассу. Десять человек впереди, каждый платит секунду — минимум десять секунд ты стоишь, даже если кассир мог бы обслуживать троих одновременно.</p>
+          <p>Процессор в это время простаивает: работать есть чем, но поток занят ожиданием.</p>
+        </div>
+      </div>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Запомни это число</div>
+        <p><b>17.31 с на 10 ссылок.</b> Завтра мы соберём сканер, который делает то же самое, и увидим, что суммарное время не уменьшилось. Это не случайность и не «медленный интернет»: так устроен последовательный цикл запросов.</p>
+      </div>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что читать в ошибках requests</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ requests.exceptions.ReadTimeout</div>
+          <div class="error-card__row"><b>Причина:</b> ответ не пришёл за <code class="inl">timeout</code>. Сервер медленный, сеть плохая или таймаут слишком маленький для этого API.</div>
+          <div class="error-card__row"><b>Лечение:</b> увеличить таймаут и обработать исключение. Молча игнорировать нельзя: без таймаута программа виснет.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ requests.exceptions.ConnectionError</div>
+          <div class="error-card__row"><b>Причина:</b> до сервера не достучались: процесс не запущен, порт закрыт, домен неверный. До HTTP дело не дошло.</div>
+          <div class="error-card__row"><b>Лечение:</b> проверить адрес и запущен ли сервер. Это не то же самое, что <code class="inl">404</code>: там сервер ответил.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ HTTPError: 404 Client Error</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">raise_for_status()</code> на статусе <code class="inl">4xx</code>. Это не сбой сети, а честный ответ сервера.</div>
+          <div class="error-card__row"><b>Лечение:</b> ловить <code class="inl">HTTPError</code> отдельно от сетевых ошибок: у них разный смысл и разные действия.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ requests.exceptions.JSONDecodeError</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">r.json()</code> на теле, где JSON нет: HTML-страница ошибки или пустое тело <code>404</code> (0 байт).</div>
+          <div class="error-card__row"><b>Лечение:</b> смотреть статус и <code class="inl">Content-Type</code> до разбора; для диагностики печатать <code class="inl">r.text[:200]</code>.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 20 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Разведчик ссылок.</b> Напиши <code class="inl">polka/probe.py</code>: он читает <code class="inl">urls.txt</code>, отправляет GET на каждый адрес, печатает код и время и сохраняет отчёт в <code class="inl">notes/probe-report.md</code>.</p>
+        <p>Список — свой: документация, сервисы, которыми пользуешься, и пара ответов вроде <code class="inl">418</code> и <code class="inl">404</code>.</p>
+        <ul class="criteria">
+          <li><code class="inl">urls.txt</code> в папке проекта, по одному URL на строку; пустые строки игнорируются.</li>
+          <li>Для каждого URL печатается код статуса, время с точностью до сотых и сам адрес.</li>
+          <li>Отчёт — markdown-таблица с колонками «код | время, с | URL».</li>
+          <li>В каждом запросе есть <code class="inl">timeout</code>.</li>
+          <li>Скрипт запускается из папки проекта командой <code class="inl">python probe.py</code>.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>Три живые ссылки</td><td>Три строки в выводе и три строки в таблице отчёта</td></tr>
+              <tr><td>Ссылка на <code>https://httpbin.org/status/404</code></td><td>Печатается <code>404</code>, скрипт не падает</td></tr>
+              <tr><td>Пустая строка в <code>urls.txt</code></td><td>Пропускается, лишней строки в отчёте нет</td></tr>
+              <tr><td>Мёртвый адрес <code>http://127.0.0.1:9/</code></td><td>Скрипт падает с <code>ConnectionError</code> — так и должно быть сегодня</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Четвёртый кейс — не баг задания, а граница твоей программы. Обрабатывать сетевые ошибки научимся завтра, когда будем собирать сканер.</p>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">probe.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">import time
+from pathlib import Path
+
+import requests
+
+HERE = Path(__file__).parent
+
+
+def probe(url: str) -&gt; tuple[int, float]:
+    start = time.perf_counter()
+    response = requests.get(url, timeout=5)
+    return response.status_code, time.perf_counter() - start
+
+
+def main() -&gt; None:
+    urls = [
+        line.strip()
+        for line in (HERE / "urls.txt").read_text().splitlines()
+        if line.strip()
+    ]
+    rows = ["| код | время, с | URL |", "| --- | --- | --- |"]
+    for url in urls:
+        status, elapsed = probe(url)
+        print(f"{status}  {elapsed:5.2f} с  {url}")
+        rows.append(f"| {status} | {elapsed:.2f} | {url} |")
+
+    report = HERE / "notes" / "probe-report.md"
+    report.write_text("# Разведка ссылок\n\n" + "\n".join(rows) + "\n")
+    print(f"\nотчёт: {report.relative_to(HERE)}")
+
+
+if __name__ == "__main__":
+    main()</code></pre>
+          </div>
+          <p>Вывод на восьми ссылках с этой машины:</p>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text">200   0.34 с  https://fastapi.tiangolo.com/
+200   0.31 с  https://www.python.org/
+200   0.29 с  https://example.com/
+200   0.34 с  https://api.github.com/zen
+418   0.70 с  https://httpbin.org/status/418
+404   0.68 с  https://httpbin.org/status/404
+404   0.34 с  https://api.github.com/nope
+200   0.58 с  https://httpbin.org/json
+
+отчёт: notes/probe-report.md</code></pre>
+          </div>
+          <p>Итог: восемь ссылок — почти <b>3.6 секунды</b>. Сложи времена: сумма совпадает с общим временем, потому что запросы идут строго один за другим.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 3 минуты · пять строк requests</div>
+      <p>Закрой таблицы выше и по памяти подпиши, что делает каждая строка: <code class="inl">requests.get(url, timeout=5)</code>, <code class="inl">r.status_code</code>, <code class="inl">r.json()</code>, <code class="inl">r.raise_for_status()</code>, <code class="inl">requests.post(url, json=payload)</code>.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p><code class="inl">get</code> — отправь GET-запрос с лимитом ожидания; <code class="inl">status_code</code> — числовой код ответа; <code class="inl">r.json()</code> — разбери тело как JSON и получи словарь; <code class="inl">raise_for_status()</code> — подними исключение на <code>4xx</code>/<code>5xx</code>; <code class="inl">post(..., json=...)</code> — отправь словарь в теле как JSON с правильным <code class="inl">Content-Type</code>.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li><code class="inl">requests</code> — HTTP-клиент внутри Python: тот же протокол, но с объектами вместо текста.</li>
+        <li><code class="inl">params</code> — данные в адрес, <code class="inl">json=</code> — данные в тело. Это разные места запроса.</li>
+        <li><code class="inl">4xx</code> не поднимает исключение. Хочешь «упасть» — вызови <code class="inl">raise_for_status()</code>.</li>
+        <li>Таймаут обязателен: без него программа ждёт вечно.</li>
+        <li>Клиент синхронный: пока ждёт ответа, следующая строка кода не выполняется.</li>
+        <li>Десять ссылок по секунде — это <b>17.31 с</b> в нашем замере, а не «чуть больше секунды».</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 5</div>
+        <p>Ты умеешь сходить в один ресторан и вернуться с ответом. Завтра соберём из этого настоящую вещь: сканер ссылок с отчётом, коммитом в git и болью в конце.</p>
+        <p>Спойлер: боль будет в тех же секундах, которые мы только что намерили. Приходи с готовым <code class="inl">probe.py</code> — он станет основой.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 4 · «Синхронный клиент»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+</body>
+</html>

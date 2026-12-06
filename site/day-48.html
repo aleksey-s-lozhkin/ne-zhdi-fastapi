@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 48. OAuth2 password flow — Не жди</title>
+<meta name="description" content="OAuth2 password flow: POST /auth/token с OAuth2PasswordRequestForm, form-urlencoded вместо JSON, Token-схема, tokenUrl и Authorize в /docs, Authorization: Bearer, WWW-Authenticate и одинаковый 401 для неверного пароля и неизвестного email.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+</head>
+<body data-page="day-48" data-part="6">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🔐</span>
+      <span class="brand__title">Не жди<small>День 48 · OAuth2 password flow</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>48</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 48 · Часть VI. Аутентификация</div>
+      <h1>OAuth2 password flow</h1>
+      <p class="dayhead__lead">Регистрация есть, JWT собирать умеем — но как клиент получает токен? Пора сделать вход по стандарту: <code class="inl">POST /auth/token</code> принимает логин и пароль формой, возвращает токен, а <code class="inl">/docs</code> получает кнопку Authorize и сам подставляет заголовок. Разберём, почему форма, что такое <code class="inl">tokenUrl</code> и почему неверный пароль и несуществующий email должны отвечать одинаково.</p>
+      <div class="meta">
+        <span class="chip">⏱ 30–35 минут · урок</span>
+        <span class="chip">🔐 OAuth2</span>
+        <span class="chip">🎫 Bearer</span>
+        <span class="chip">🎯 задача: /auth/token</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Вход в сервис похож на получение пропуска: на входе показываешь паспорт и пароль, взамен получаешь бумажку с номером и сроком действия.</p>
+        <p>Дальше на каждой двери показываешь бумажку, а не паспорт. Паспорт спрашивают один раз — иначе пришлось бы носить пароль по всему зданию.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 4 минуты</div>
+      <p class="small">Три вопроса из дня 47. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Из каких трёх частей состоит JWT и что подписывается? <details><summary>Показать ответ</summary><p><code class="inl">header.payload.signature</code>; подписывается первые две части, base64url: заголовок и полезная нагрузка.</p></details></li>
+        <li>Зачем в заголовке JWT поле <code class="inl">exp</code>, а в payload — <code class="inl">sub</code>? <details><summary>Показать ответ</summary><p><code class="inl">exp</code> — срок действия, <code class="inl">sub</code> — идентификатор пользователя, к которому относится токен. При проверке оба обязательны.</p></details></li>
+        <li>Что случится, если при проверке не ограничить <code class="inl">algorithms</code>? <details><summary>Показать ответ</summary><p>Алгоритм начнут брать из заголовка токена — классическая уязвимость. Список алгоритмов задаётся явно: <code class="inl">algorithms=["HS256"]</code>.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="flow">
+      <div class="kicker">Стандарт</div>
+      <h2 class="h2"><span class="badge">🔐</span>Обмен пароля на токен</h2>
+      <p>В дне 46 появился <code class="inl">POST /auth/register</code> и хеш пароля, в дне 47 — JWT. Не хватает одного шага: человек приходит с email и паролем, сервис проверяет и выдаёт токен. Этот сценарий в OAuth2 называется <b>password flow</b> — «пароль в обмен на токен».</p>
+
+      <div class="term">
+        <div class="term__word">OAuth2 password flow</div>
+        <p>Способ входа, при котором клиент отправляет логин и пароль на специальный эндпоинт и получает токен доступа. Дальше пароль не нужен: каждый запрос несёт токен.</p>
+        <p class="term__example">Паспорт на входе: проверили один раз, дальше ходишь с пропуском, а паспорт остаётся дома.</p>
+      </div>
+
+      <p>FastAPI знает этот сценарий из коробки — через форму <code class="inl">OAuth2PasswordRequestForm</code>. Она принимает поля <code class="inl">username</code> и <code class="inl">password</code>; в нашем случае роль username играет email.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/routers/auth.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from fastapi.security import OAuth2PasswordRequestForm
+
+DUMMY_HASH = hash_password("dummy-password-for-timing")
+
+
+@router.post("/token", response_model=Token)
+async def login(
+    form: OAuth2PasswordRequestForm = Depends(),
+    session: AsyncSession = Depends(get_session),
+) -&gt; Token:
+    invalid = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Неверный email или пароль",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    user = await UserRepo(session).by_email(form.username)
+    if user is None:
+        verify_password(form.password, DUMMY_HASH)
+        raise invalid
+    if not verify_password(form.password, user.password_hash):
+        raise invalid
+    if not user.is_active:
+        raise invalid
+    return Token(
+        access_token=create_access_token(str(user.id)),
+        expires_in=get_settings().access_token_ttl,
+    )</code></pre>
+      </div>
+
+      <p>Обрати внимание на <code class="inl">DUMMY_HASH</code>: для несуществующего email пароль всё равно проверяется — против фиктивного хеша. Это стоит тех же миллисекунд, зато время ответа не подсказывает, зарегистрирован ли адрес.</p>
+    </section>
+
+    <section class="section" id="curl">
+      <div class="kicker">Запрос</div>
+      <h2 class="h2"><span class="badge">📮</span>Реальный curl: форма и токен</h2>
+      <p>Вход выполняется запросом с телом <code class="inl">application/x-www-form-urlencoded</code> — тем самым, который браузер отправляет из HTML-формы.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ curl -s -D - -X POST http://127.0.0.1:8000/auth/token \
+    -d 'username=osya@example.com&amp;password=correct-horse'
+HTTP/1.1 200 OK
+content-type: application/json
+content-length: 220
+
+{"access_token":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxIiwiaWF0IjoxNzk2NTEwMjcwLCJleHAiOjE3OTY1MTExNzB9.INHZyQeTB8mha9y7ccMBnAz6uG3hQpfg_kxgwJ8pBIE","token_type":"bearer","expires_in":900,"refresh_token":null}</code></pre>
+      </div>
+
+            <p>Флаг <code class="inl">-d</code> у curl сам ставит <code class="inl">Content-Type: application/x-www-form-urlencoded</code> и кодирует поля — поэтому запрос совпадает с тем, что отправил бы браузер. Если добавить <code class="inl">-H 'Content-Type: application/json'</code>, форма перестанет видеть поля.</p>
+
+<p>В ответе четыре поля: сам токен, тип (<code class="inl">bearer</code>), срок жизни в секундах и место под refresh-токен, который появится в дне 50. Токен — тот самый JWT из дня 47: три части, подпись HS256, <code class="inl">sub</code> и <code class="inl">exp</code> внутри.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal: с токеном</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ TOKEN=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+$ curl -s -D - -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/auth/me
+HTTP/1.1 200 OK
+content-type: application/json
+
+{"id":1,"email":"osya@example.com","is_active":true,"created_at":"2026-12-05T22:37:44.272102Z"}</code></pre>
+      </div>
+
+      <p>Схема <code class="inl">Authorization: Bearer &lt;токен&gt;</code> — и есть «показать пропуск». Никакого пароля в запросах больше нет.</p>
+    </section>
+
+    <section class="section" id="formjson">
+      <div class="kicker">Форма</div>
+      <h2 class="h2"><span class="badge">📋</span>Почему форма, а не JSON</h2>
+      <p>Соблазн отправить <code class="inl">{"username": ..., "password": ...}</code> как JSON велик, но OAuth2 описывает именно form-urlencoded. FastAPI следует спецификации, поэтому JSON-тело форма не увидит.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal: JSON вместо формы</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ curl -s -X POST http://127.0.0.1:8000/auth/token \
+    -H 'Content-Type: application/json' \
+    -d '{"username":"osya@example.com","password":"correct-horse"}'
+{"error":{
+  "code":"validation_error",
+  "message":"Проверь поля запроса",
+  "fields":[
+    {"loc":"body.username","msg":"Field required"},
+    {"loc":"body.password","msg":"Field required"}
+  ],
+  "request_id":"b2c68f9b"
+}}</code></pre>
+      </div>
+
+      <p>Ответ <code class="inl">422</code> выглядит странно: поля же есть. Но форма ищет их в <code class="inl">application/x-www-form-urlencoded</code>, а не в JSON, — для неё JSON-тело пустое. Ошибка приходит в конверте дня 23: <code class="inl">code: validation_error</code> и список <code class="inl">fields</code> с тем, чего не хватило. То же самое подтверждает OpenAPI: у <code class="inl">/auth/token</code> единственный тип тела.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal: фрагмент /openapi.json</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ curl -s http://127.0.0.1:8000/openapi.json | python -m json.tool | grep -A3 requestBody
+"requestBody": {
+  "content": {
+    "application/x-www-form-urlencoded": {</code></pre>
+      </div>
+
+      <p>Почему так задумано: OAuth2 — старый протокол, он вырос из HTML-форм и редиректов, где JSON ещё не был обычным. Поэтому форма — не прихоть FastAPI, а требование стандарта, и менять её под свой клиент значит сломать совместимость.</p>
+    </section>
+
+    <section class="section" id="token-schema">
+      <div class="kicker">Схема</div>
+      <h2 class="h2"><span class="badge">🎫</span>Token: что обязан вернуть сервер</h2>
+      <p>Ответ описан Pydantic-схемой. Она фиксирует имена полей, которые ждёт любой OAuth2-клиент.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/models.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">class Token(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int
+    refresh_token: str | None = None</code></pre>
+      </div>
+
+            <div class="term">
+        <div class="term__word">Access token</div>
+        <p>Токен доступа, который клиент присылает в каждом запросе. Живёт недолго — в «Полке» пятнадцать минут; по истечении нужен новый, а получить его можно тем же паролем или refresh-токеном.</p>
+        <p class="term__example">Пропуск на один день: завтра его придётся обновить, зато потерянный пропуск быстро перестаёт работать.</p>
+      </div>
+
+<p><code class="inl">token_type</code> — часть схемы авторизации: <code class="inl">bearer</code> означает «токен в заголовке Authorization». <code class="inl">expires_in</code> — сколько секунд токен жив; наш <code class="inl">ACCESS_TOKEN_TTL=900</code> даёт пятнадцать минут. Клиент по этому числу решает, когда пора обновлять токен, не разбирая JWT.</p>
+
+      <div class="note">
+        <div class="callout__title">Токен — не пароль</div>
+        <p>Срок жизни ограничен, отозвать его сложнее, чем пароль, но и украсть проще. Поэтому короткий TTL и HTTPS — обязательные спутники Bearer-токенов.</p>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Секрет подписи</div>
+        <p><code class="inl">SECRET_KEY</code> короче 32 байт PyJWT встречает предупреждением <code class="inl">InsecureKeyLengthWarning</code> — и прав: короткий ключ подбирается быстрее. В <code class="inl">.env</code> держи длинную случайную строку и не коммить её в git.</p>
+      </div>
+      </div>
+    </section>
+
+    <section class="section" id="docs">
+      <div class="kicker">OpenAPI</div>
+      <h2 class="h2"><span class="badge">🖱</span>tokenUrl и кнопка Authorize</h2>
+      <p>Чтобы <code class="inl">/docs</code> знал, куда отправлять логин и пароль, в OpenAPI нужна схема безопасности — OAuth2 с потоком <code class="inl">password</code> и адресом <code class="inl">tokenUrl</code>. Она появляется автоматически, как только в зависимостях есть <code class="inl">OAuth2PasswordBearer</code> с этим адресом.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal: /openapi.json</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ curl -s http://127.0.0.1:8000/openapi.json | python -m json.tool | grep -B2 -A12 securitySchemes
+"securitySchemes": {
+  "OAuth2PasswordBearer": {
+    "type": "oauth2",
+    "flows": {
+      "password": {
+        "scopes": {},
+        "tokenUrl": "/auth/token"
+      }
+    }
+  }
+}</code></pre>
+      </div>
+
+            <div class="term">
+        <div class="term__word">tokenUrl</div>
+        <p>Адрес, по которому клиент меняет логин и пароль на токен. В OAuth2 он объявляется в схеме безопасности, и именно из него <code class="inl">/docs</code> понимает, куда отправлять форму входа.</p>
+        <p class="term__example">Окошко «выдача пропусков»: на схеме этажа указано, где оно находится, — не нужно спрашивать у охраны.</p>
+      </div>
+
+<p>В <code class="inl">/docs</code> из этого вырастает кнопка <b>Authorize</b>: вводишь email и пароль, Swagger сам вызывает <code class="inl">/auth/token</code> и подставляет <code class="inl">Bearer</code> во все запросы. Для защиты от ошибок это лучший инструмент: руками заголовок не забыть.</p>
+
+      <p>А к эндпоинтам, где нужен пользователь, схема добавляет требование безопасности: в OpenAPI у <code class="inl">GET /links</code> появляется <code class="inl">security: [{"OAuth2PasswordBearer": []}]</code>, и без токена такой запрос честно отвечает <code class="inl">401</code>.</p>
+
+      <figure class="art">
+        <img src="assets/maps/login-flow.svg" alt="Схема входа: пароль уходит формой в POST /auth/token, argon2 проверяет хеш, сервер подписывает JWT, клиент дальше присылает Bearer-токен в заголовке Authorization" width="1000" height="720" loading="lazy">
+        <figcaption>Путь входа: пароль проверяется один раз, дальше клиент предъявляет Bearer-токен — сервер не сверяет пароль на каждом запросе.</figcaption>
+      </figure>
+    </section>
+
+    <section class="section" id="401">
+      <div class="kicker">Одинаково</div>
+      <h2 class="h2"><span class="badge">🕵</span>Неверный пароль и неизвестный email — один ответ</h2>
+      <p>Первая мысль — подсказать клиенту, что не так: «такого email нет» звучит полезно. Для сервиса это утечка: перебирая адреса, можно узнать, у кого есть аккаунт.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal: два разных случая</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ curl -s -D - -X POST http://127.0.0.1:8000/auth/token \
+    -d 'username=osya@example.com&amp;password=wrong'
+HTTP/1.1 401 Unauthorized
+www-authenticate: Bearer
+{"error":{"code":"unauthorized","message":"Неверный email или пароль","request_id":"3e2efedb"}}
+
+$ curl -s -D - -X POST http://127.0.0.1:8000/auth/token \
+    -d 'username=nobody@example.com&amp;password=wrong'
+HTTP/1.1 401 Unauthorized
+www-authenticate: Bearer
+{"error":{"code":"unauthorized","message":"Неверный email или пароль","request_id":"3e2efedb"}}</code></pre>
+      </div>
+
+      <p>Код, сообщение и заголовок совпадают; отличается только <code class="inl">request_id</code> — он и должен быть уникальным у каждого запроса. То же с временем: проверка пароля выполняется и тогда, когда пользователя нет, поэтому ответы занимают примерно одинаковые миллисекунды — по времени тоже нельзя отличить случаи.</p>
+
+      <p>Заголовок <code class="inl">WWW-Authenticate: Bearer</code> объясняет клиенту, какую схему авторизации пробовать: он говорит «нужен токен Bearer», а не «пароль неверный». <code class="inl">401</code> значит «не аутентифицирован» (кто ты — неизвестно), <code class="inl">403</code> — «аутентифицирован, но нельзя»; завтра эта разница пригодится при владении ссылками.</p>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что ломается на входе</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ JSON вместо form-urlencoded</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">OAuth2PasswordRequestForm</code> читает форму, а JSON-тело для неё пустое — получаешь <code class="inl">422</code> «Field required».</div>
+          <div class="error-card__row"><b>Лечение:</b> отправлять <code class="inl">-d</code> без JSON-заголовка; в JS — <code class="inl">URLSearchParams</code>, не <code class="inl">JSON.stringify</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Пароль в query или в логах</div>
+          <div class="error-card__row"><b>Причина:</b> логин передали параметрами URL — пароль попал в access-логи прокси и историю браузера.</div>
+          <div class="error-card__row"><b>Лечение:</b> пароль только в теле form-urlencoded по HTTPS; тела запросов не логировать.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Разные ответы выдают аккаунты</div>
+          <div class="error-card__row"><b>Причина:</b> для неизвестного email отдаётся другой текст или другой статус — перебором видно, кто зарегистрирован.</div>
+          <div class="error-card__row"><b>Лечение:</b> один текст, один статус, одинаковое время: проверять пароль против фиктивного хеша.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ 401 без WWW-Authenticate</div>
+          <div class="error-card__row"><b>Причина:</b> клиент не понимает, какую схему использовать, а часть HTTP-инструментов считает ответ некорректным.</div>
+          <div class="error-card__row"><b>Лечение:</b> в каждой 401 добавлять <code class="inl">headers={"WWW-Authenticate": "Bearer"}</code>.</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Руками</div>
+      <h2 class="h2"><span class="badge">🧪</span>Лаборатория: войти и пройти по ссылке</h2>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash"># 1. регистрация (день 46)
+curl -s -X POST http://127.0.0.1:8000/auth/register \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"osya@example.com","password":"correct-horse"}'
+
+# 2. вход формой
+curl -s -X POST http://127.0.0.1:8000/auth/token \
+  -d 'username=osya@example.com&amp;password=correct-horse'
+
+# 3. запрос с токеном
+TOKEN=$(curl -s -X POST http://127.0.0.1:8000/auth/token \
+  -d 'username=osya@example.com&amp;password=correct-horse' \
+  | python -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/auth/me
+
+# 4. ошибка входа — одинаковый 401
+curl -s -X POST http://127.0.0.1:8000/auth/token \
+  -d 'username=osya@example.com&amp;password=wrong'</code></pre>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 30 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Добавь OAuth2 password flow.</b> Сделай <code class="inl">POST /auth/token</code> с формой, схему <code class="inl">Token</code> и подключи <code class="inl">OAuth2PasswordBearer</code> так, чтобы у <code class="inl">GET /links</code> появилось требование токена и кнопка Authorize в <code class="inl">/docs</code>.</p>
+        <ul class="criteria">
+          <li><code class="inl">/auth/token</code> принимает <code class="inl">application/x-www-form-urlencoded</code> с полями <code class="inl">username</code>/<code class="inl">password</code>; JSON → <code class="inl">422</code>.</li>
+          <li>Успешный вход: <code class="inl">200</code>, <code class="inl">{access_token, token_type: "bearer", expires_in: 900}</code>.</li>
+          <li>Неверный пароль и несуществующий email — один и тот же <code class="inl">401</code> с <code class="inl">WWW-Authenticate: Bearer</code> и одинаковым телом.</li>
+          <li>В OpenAPI есть <code class="inl">securitySchemes.OAuth2PasswordBearer</code> с <code class="inl">tokenUrl: "/auth/token"</code>; в <code class="inl">/docs</code> работает Authorize.</li>
+          <li>Запрос с <code class="inl">Authorization: Bearer &lt;token&gt;</code> проходит, без него — <code class="inl">401</code>.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>форма с верными данными</td><td><code>200</code> + <code>access_token</code></td></tr>
+              <tr><td>форма с неверным паролем</td><td><code>401</code>, <code>code: unauthorized</code>, «Неверный email или пароль»</td></tr>
+              <tr><td>неизвестный email</td><td>тот же <code>401</code> и то же тело</td></tr>
+              <tr><td>JSON-тело вместо формы</td><td><code>422</code>, поля не найдены</td></tr>
+              <tr><td>GET /links без токена</td><td><code>401</code> + <code>WWW-Authenticate: Bearer</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/routers/auth.py · фрагмент</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">@router.post("/token", response_model=Token)
+async def login(
+    form: OAuth2PasswordRequestForm = Depends(),
+    session: AsyncSession = Depends(get_session),
+) -&gt; Token:
+    invalid = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Неверный email или пароль",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    user = await UserRepo(session).by_email(form.username)
+    if user is None:
+        verify_password(form.password, DUMMY_HASH)
+        raise invalid
+    if not verify_password(form.password, user.password_hash):
+        raise invalid
+    if not user.is_active:
+        raise invalid
+    return Token(
+        access_token=create_access_token(str(user.id)),
+        expires_in=get_settings().access_token_ttl,
+    )</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/auth.py · только схема</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">from fastapi.security import OAuth2PasswordBearer
+
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/token")</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Проверка</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text">$ curl -s -X POST http://127.0.0.1:8000/auth/token \
+    -d 'username=osya@example.com&amp;password=wrong'
+{"error":{"code":"unauthorized","message":"Неверный email или пароль","request_id":"3e2efedb"}}
+
+$ curl -s -X POST http://127.0.0.1:8000/auth/token \
+    -d 'username=nobody@example.com&amp;password=wrong'
+{"error":{"code":"unauthorized","message":"Неверный email или пароль","request_id":"964eef92"}}</code></pre>
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 3 минуты · вход по шагам</div>
+      <p>Что произойдёт: (1) отправить JSON на <code class="inl">/auth/token</code>; (2) отправить форму с неверным паролем; (3) отправить неизвестный email; (4) запросить <code class="inl">/auth/me</code> без токена; (5) запросить с токеном?</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>(1) <code class="inl">422</code>, поля не найдены; (2) <code class="inl">401</code> и <code class="inl">code: unauthorized</code>; (3) ровно то же самое; (4) <code class="inl">401</code> с <code class="inl">code: unauthorized</code> + <code class="inl">WWW-Authenticate: Bearer</code>; (5) <code class="inl">200</code> с данными пользователя.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>OAuth2 password flow — обмен логина и пароля на токен через <code class="inl">POST /auth/token</code>.</li>
+        <li>Вход идёт формой <code class="inl">application/x-www-form-urlencoded</code>, не JSON: так требует стандарт.</li>
+        <li>Ответ — <code class="inl">Token</code>: <code class="inl">access_token</code>, <code class="inl">token_type</code>, <code class="inl">expires_in</code>.</li>
+        <li><code class="inl">tokenUrl</code> в OpenAPI включает кнопку Authorize и автоподстановку Bearer в <code class="inl">/docs</code>.</li>
+        <li>Неверный пароль и несуществующий email отвечают одинаково: <code class="inl">401</code>, <code class="inl">code: unauthorized</code>, <code class="inl">WWW-Authenticate: Bearer</code>.</li>
+        <li><code class="inl">401</code> — «не аутентифицирован», <code class="inl">403</code> — «аутентифицирован, но нельзя».</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 49</div>
+        <p>Токен выдан, но сервер пока не умеет его читать: эндпоинт <code class="inl">/auth/me</code> ещё предстоит сделать, а ссылки по-прежнему общие.</p>
+        <p>Завтра — <code class="inl">get_current_user</code>: разбор Bearer-токена, цепочка зависимостей, 401 на битый и просроченный токен, и владение ссылками, где чужой id отвечает <code class="inl">404</code>.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 48 · «OAuth2 password flow»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+</body>
+</html>

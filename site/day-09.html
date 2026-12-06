@@ -1,0 +1,564 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 9. Таймауты, отмена, лимиты — Не жди</title>
+<meta name="description" content="asyncio.timeout и TimeoutError, отмена задач и CancelledError, asyncio.Semaphore. Замер: 10 URL delay/1 с httpx — 12.46 с при лимите 1, 6.34 с при лимите 2, 1.45 с при лимите 10.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<meta name="theme-color" content="#faf5ea">
+</head>
+<body data-page="day-09" data-part="2">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num">НЖ</span>
+      <span class="brand__title">Не жди<small>День 9 · таймауты</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>9</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 9 · Часть II. Асинхронность</div>
+      <h1>Таймауты, отмена, лимиты</h1>
+      <p class="dayhead__lead">Задачи запускать ты умеешь. Но задача может зависнуть, сервер — не ответить, а десять одновременных запросов — положить канал. Сегодня три предохранителя: <code class="inl">asyncio.timeout</code>, отмена задач и <code class="inl">Semaphore</code>. И первый настоящий замер на десяти ссылках через httpx.</p>
+      <div class="meta">
+        <span class="chip">⏱ 30–35 минут · урок</span>
+        <span class="chip">🚦 timeout, cancel</span>
+        <span class="chip">⚖️ Semaphore</span>
+        <span class="chip">🎯 задача: fetch.py</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Вчера помощники побежали по делам всей толпой. Хорошо, пока дел пять. А если сто — они забьют вход, и никто не войдёт.</p>
+        <p>Сегодня поставим тормоза: «не жди дольше пяти секунд», «отмени заказ, если передумал» и «в зал входят не больше пяти сразу».</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Три вопроса из вчерашнего дня. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>В каком порядке <code class="inl">gather</code> вернёт результаты, если задачи финишировали в обратном порядке? <details><summary>Показать ответ</summary><p>В порядке аргументов. Порядок финиша на список не влияет: <code class="inl">['A', 'B', 'C']</code> останется таким, даже если последняя по списку пришла первой.</p></details></li>
+        <li>Что будет, если не сохранить ссылку на задачу из <code class="inl">create_task</code>? <details><summary>Показать ответ</summary><p>Задачу может собрать сборщик мусора, и asyncio напечатает <code class="inl">Task was destroyed but it is pending!</code>. Ссылку надо хранить.</p></details></li>
+        <li>Чем <code class="inl">TaskGroup</code> отличается от <code class="inl">gather</code> при падении задачи? <details><summary>Показать ответ</summary><p><code class="inl">gather</code> поднимает исключение, а остальные задачи продолжают жить. <code class="inl">TaskGroup</code> отменяет сотоварищей и сообщает обо всех ошибках группой <code class="inl">ExceptionGroup</code>.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="timeout">
+      <div class="kicker">Тормоз №1</div>
+      <h2 class="h2"><span class="badge">⏲️</span>Не ждать дольше, чем нужно</h2>
+      <p>Таймаут на уровне задачи — это ограничение на время работы, а не на отдельный сетевой вызов. Всё, что выполняется внутри блока, получает дедлайн. Не уложились — блок отменяет вложенные задачи и поднимает <code class="inl">TimeoutError</code>.</p>
+
+      <div class="term">
+        <div class="term__word">asyncio.timeout</div>
+        <p>Контекстный менеджер из Python 3.11: <code class="inl">async with asyncio.timeout(2.0):</code>. Задаёт предельное время на блок кода. При выходе за предел поднимает <code class="inl">TimeoutError</code> и отменяет всё, что ждало внутри.</p>
+        <p class="term__example">Официант обещает: «если кухня не управится за две минуты, блюдо отменяем». Не управилась — заказ снят с производства.</p>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+import time
+
+async def work(delay: float) -> str:
+    await asyncio.sleep(delay)
+    return "готово"
+
+async def main() -> None:
+    start = time.perf_counter()
+    try:
+        async with asyncio.timeout(2.0):
+            print(await work(3.0))
+    except TimeoutError:
+        print(f"не уложились: {time.perf_counter() - start:.2f} с")
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">не уложились: 2.00 с</code></pre>
+      </div>
+
+      <p>Работа спала три секунды, но ждали мы ровно две. Дальше — <code class="inl">TimeoutError</code>. Если уложиться успеваем, блок возвращает результат как обычно:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+import time
+
+async def work(delay: float) -> str:
+    await asyncio.sleep(delay)
+    return "готово"
+
+async def main() -> None:
+    start = time.perf_counter()
+    async with asyncio.timeout(2.0):
+        result = await work(1.0)
+    print(result, f"за {time.perf_counter() - start:.2f} с")
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">готово за 1.00 с</code></pre>
+      </div>
+
+      <div class="note">
+        <div class="callout__title">💡 Таймаут — не «ускорить», а «бросить»</div>
+        <p>Он не делает медленный сервер быстрее. Он не даёт одной зависшей операции держать весь скан. Скан из десяти ссылок с таймаутом 5 с максимум потеряет 5 секунд на ссылку — и пойдёт дальше.</p>
+      </div>
+    </section>
+
+    <section class="section" id="cancel">
+      <div class="kicker">Тормоз №2</div>
+      <h2 class="h2"><span class="badge">🛑</span>Отмена и CancelledError</h2>
+      <p>Таймаут внутри устроен как отмена: цикл посылает задаче сигнал «остановись», и в точке <code class="inl">await</code> поднимается <code class="inl">CancelledError</code>. Тот же механизм работает и вручную — через <code class="inl">task.cancel()</code>.</p>
+
+      <div class="term">
+        <div class="term__word">CancelledError</div>
+        <p>Исключение, которым задача сообщает, что её отменяют. Наследник <code class="inl">BaseException</code>, а не <code class="inl">Exception</code>. Значит, <code class="inl">except Exception</code> его не поймает — и это правильно: отмену нельзя случайно проглотить.</p>
+        <p class="term__example">Красная кнопка «стоп» на конвейере: это не рядовая ошибка, а команда остановиться.</p>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+
+print("наследник BaseException:", issubclass(asyncio.CancelledError, BaseException))
+print("наследник Exception:", issubclass(asyncio.CancelledError, Exception))</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">наследник BaseException: True
+наследник Exception: False</code></pre>
+      </div>
+
+      <p>Посмотрим на отмену в работе. Задача спит десять секунд, но через 0.1 с мы её отменяем.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+
+async def worker() -> None:
+    try:
+        await asyncio.sleep(10)
+        print("доработал")
+    except Exception:
+        print("перехватил Exception — так быть не должно")
+
+async def main() -> None:
+    task = asyncio.create_task(worker())
+    await asyncio.sleep(0.1)
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        print("CancelledError поймали, отменён:", task.cancelled())
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">CancelledError поймали, отменён: True</code></pre>
+      </div>
+
+      <p>Строка «перехватил Exception» не появилась — <code class="inl">except Exception</code> отмену не видит. А вот что будет, если поймать <code class="inl">CancelledError</code> и не пробросить его дальше:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+
+async def worker() -> None:
+    try:
+        await asyncio.sleep(10)
+    except asyncio.CancelledError:
+        print("проглотил отмену и продолжил")
+        await asyncio.sleep(0.5)
+        print("доработал после отмены")
+
+async def main() -> None:
+    task = asyncio.create_task(worker())
+    await asyncio.sleep(0.1)
+    task.cancel()
+    await asyncio.sleep(0.8)
+    print("task.done():", task.done())
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">проглотил отмену и продолжил
+доработал после отмены
+task.done(): True</code></pre>
+      </div>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Отмену пробрасывают дальше</div>
+        <p>Ловить <code class="inl">CancelledError</code> можно — например, чтобы закрыть файл или отпустить соединение. Но после уборки его нужно поднять заново: <code class="inl">raise</code>. Иначе отменённая задача «доработает» и будет считать себя успешной, а цикл — считать, что всё в порядке.</p>
+      </div>
+    </section>
+
+    <section class="section" id="sem">
+      <div class="kicker">Тормоз №3</div>
+      <h2 class="h2"><span class="badge">⚖️</span>Семафор: не больше N сразу</h2>
+      <p>Десять задач, десять одновременных запросов. Для localhost это нормально, для чужого API — грубость: сервер может ответить <code class="inl">429</code> или начать сбрасывать соединения. Нужен ограничитель.</p>
+
+      <div class="term">
+        <div class="term__word">Семафор (Semaphore)</div>
+        <p>Счётчик разрешений: сколько задач могут работать одновременно. <code class="inl">asyncio.Semaphore(2)</code> — не больше двух. Задача занимает слот через <code class="inl">async with sem:</code> и отпускает его на выходе, даже если внутри была ошибка.</p>
+        <p class="term__example">Турникет на входе: в зал пускают по два человека, остальные ждут очереди.</p>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+import time
+
+async def job(name: str, sem: asyncio.Semaphore) -> str:
+    async with sem:
+        print(f"{name}: начал")
+        await asyncio.sleep(0.5)
+        print(f"{name}: закончил")
+        return name
+
+async def main() -> None:
+    sem = asyncio.Semaphore(2)
+    start = time.perf_counter()
+    results = await asyncio.gather(*[job(f"задача-{i}", sem) for i in range(5)])
+    print(f"результаты: {results}")
+    print(f"всего: {time.perf_counter() - start:.2f} с")
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">задача-0: начал
+задача-1: начал
+задача-0: закончил
+задача-1: закончил
+задача-2: начал
+задача-3: начал
+задача-2: закончил
+задача-3: закончил
+задача-4: начал
+задача-4: закончил
+результаты: ['задача-0', 'задача-1', 'задача-2', 'задача-3', 'задача-4']
+всего: 1.51 с</code></pre>
+      </div>
+
+      <p>Пять задач по 0.5 с при лимите 2 закончились за <b>1.51 с</b> — три партии. Без лимита было бы 0.50 с, с лимитом 1 — 2.50 с. Семафор управляет пропускной способностью: медленнее, зато предсказуемо и вежливо.</p>
+
+      <p>Слот важнее, чем кажется: если внутри <code class="inl">async with sem</code> случится исключение, разрешение всё равно вернётся в счётчик. Поэтому оборачивать запрос в семафор надёжнее, чем расставлять <code class="inl">acquire</code> и <code class="inl">release</code> руками.</p>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Руками</div>
+      <h2 class="h2"><span class="badge">🧪</span>Лаборатория: 10 URL с лимитом и без</h2>
+      <p>Переходим с <code class="inl">requests</code> на асинхронный клиент <code class="inl">httpx</code>. Он умеет то же самое, но через <code class="inl">await</code>, а одного клиента можно переиспользовать для всех запросов.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">cd ~/Documents/polka
+source .venv/bin/activate
+python -m pip install httpx
+python -c "import httpx; print(httpx.__version__)"</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">Requirement already satisfied: certifi in ./.venv/lib/... (2026.11.20)
+Requirement already satisfied: idna in ./.venv/lib/... (3.20)
+Successfully installed anyio-4.16.0 h11-0.16.0 httpcore-1.0.9 httpx-0.29.0
+0.29.0</code></pre>
+      </div>
+
+      <p>Замер: десять ссылок <code class="inl">/delay/1</code> (сервер спит секунду), три лимита — 1, 2 и 10. Код один и тот же, меняется только число в <code class="inl">Semaphore</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">limit.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+import time
+
+import httpx
+
+URLS = [f"https://httpbingo.org/delay/1?i={i}" for i in range(1, 11)]
+
+async def check(client: httpx.AsyncClient, url: str, sem: asyncio.Semaphore) -> int:
+    async with sem:
+        response = await client.get(url)
+        return response.status_code
+
+async def scenario(limit: int) -> None:
+    sem = asyncio.Semaphore(limit)
+    async with httpx.AsyncClient(timeout=15) as client:
+        start = time.perf_counter()
+        codes = await asyncio.gather(*[check(client, url, sem) for url in URLS])
+        elapsed = time.perf_counter() - start
+        print(f"Semaphore({limit:>2}): {elapsed:5.2f} с, коды {codes}")
+
+async def main() -> None:
+    for limit in (1, 2, 10):
+        await scenario(limit)
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">Semaphore( 1): 12.46 с, коды [200, 200, 200, 200, 200, 200, 200, 200, 200, 200]
+Semaphore( 2):  6.34 с, коды [200, 200, 200, 200, 200, 200, 200, 200, 200, 200]
+Semaphore(10):  1.45 с, коды [200, 200, 200, 200, 200, 200, 200, 200, 200, 200]</code></pre>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Лимит</th><th>Время</th><th>Как это получилось</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><td><b>12.46 с</b></td><td>как в дне 5, только асинхронно: десять по очереди</td></tr>
+            <tr><td>2</td><td><b>6.34 с</b></td><td>пять пар: две ссылки одновременно</td></tr>
+            <tr><td>10</td><td><b>1.45 с</b></td><td>все сразу: 1 с сна плюс дорога</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Синхронный сканер из дня 5 тратил на те же десять ссылок <b>16.31 с</b>. Асинхронный с лимитом 10 — <b>1.45 с</b>. Разница в одиннадцать раз, и это с тем же ожиданием на сервере.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Что было с httpbin.org</div>
+        <p>На <code class="inl">httpbin.org</code> тот же замер с лимитом 10 дал 2.84 с, но два ответа из десяти оказались <code class="inl">429 Too Many Requests</code>: сервер сам ограничивает, сколько запросов принимает сразу. Поэтому замер выше — на зеркале <code class="inl">httpbingo.org</code>, у него такого лимита нет. Семафор в клиенте не отменяет лимит на сервере.</p>
+      </div>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что ломает предохранители</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ TimeoutError из asyncio.timeout</div>
+          <div class="error-card__row"><b>Причина:</b> работа не уложилась в лимит; исключение поднимается на выходе из блока, даже если тело выполнялось долго.</div>
+          <div class="error-card__row"><b>Лечение:</b> оборачивать блок в <code class="inl">try/except TimeoutError</code>. Это ожидаемая ситуация, а не сбой.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ CancelledError проглочен</div>
+          <div class="error-card__row"><b>Причина:</b> поймали отмену через <code class="inl">except asyncio.CancelledError</code> и не сделали <code class="inl">raise</code> — задача «доработала» после отмены.</div>
+          <div class="error-card__row"><b>Лечение:</b> убрать за собой и пробросить исключение дальше. Отмена — команда, а не рядовая ошибка.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ httpx.ConnectError на мёртвой ссылке</div>
+          <div class="error-card__row"><b>Причина:</b> адрес не отвечает, а <code class="inl">gather</code> без <code class="inl">return_exceptions</code> роняет весь скан.</div>
+          <div class="error-card__row"><b>Лечение:</b> ловить внутри <code class="inl">fetch</code> и <code class="inl">httpx.HTTPError</code> вокруг <code class="inl">get</code>, чтобы ошибка стала строкой отчёта.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ 429 Too Many Requests при Semaphore(10)</div>
+          <div class="error-card__row"><b>Причина:</b> свой лимит поставили, но у сервера он жёстче. Семафор ограничивает клиент, а не чужой сервис.</div>
+          <div class="error-card__row"><b>Лечение:</b> снизить лимит, добавить паузу или ретраи с задержкой. Лимит — часть контракта с сервисом.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 25 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Асинхронный разведчик.</b> Собери <code class="inl">polka/fetch.py</code>: проверяет список ссылок через <code class="inl">httpx.AsyncClient</code>, не больше пяти одновременно, с таймаутом на ссылку, пишет markdown-отчёт в <code class="inl">notes/fetch-report.md</code>.</p>
+        <ul class="criteria">
+          <li>Один <code class="inl">AsyncClient</code> на весь скан, <code class="inl">gather</code> по всем ссылкам.</li>
+          <li><code class="inl">asyncio.Semaphore(5)</code> вокруг каждого запроса.</li>
+          <li><code class="inl">asyncio.timeout(5)</code> на запрос; по истечении в отчёт идёт <code class="inl">TimeoutError</code>, скан продолжается.</li>
+          <li>Сетевая ошибка (<code class="inl">httpx.HTTPError</code>) тоже становится строкой отчёта.</li>
+          <li>Отчёт: таблица URL, статус, время, размер; строки отсортированы по времени; в конце итог.</li>
+          <li>Запуск: <code class="inl">python fetch.py</code> из папки проекта, вывод без предупреждений asyncio.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>10 живых ссылок</td><td>10 строк, все коды <code>2xx</code>/<code>4xx</code></td></tr>
+              <tr><td>Мёртвая ссылка <code>http://127.0.0.1:9/</code></td><td>Строка <code>ConnectError</code>, скан доходит до конца</td></tr>
+              <tr><td>Медленный адрес <code>httpbingo.org/delay/8</code></td><td>Строка <code>TimeoutError</code> примерно за 5.00 с</td></tr>
+              <tr><td>Повторный запуск</td><td>Отчёт перезаписывается, итог пересчитан</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">fetch.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">import asyncio
+import time
+from pathlib import Path
+
+import httpx
+
+HERE = Path(__file__).parent
+urls = [line.strip() for line in (HERE / "urls.txt").read_text().splitlines() if line.strip()]
+
+async def fetch(client: httpx.AsyncClient, url: str, sem: asyncio.Semaphore) -> dict:
+    async with sem:
+        start = time.perf_counter()
+        try:
+            async with asyncio.timeout(5):
+                response = await client.get(url)
+            elapsed = time.perf_counter() - start
+            return {"url": url, "status": str(response.status_code),
+                    "time": elapsed, "size": len(response.content)}
+        except TimeoutError:
+            return {"url": url, "status": "TimeoutError",
+                    "time": time.perf_counter() - start, "size": 0}
+        except httpx.HTTPError as exc:
+            return {"url": url, "status": type(exc).__name__,
+                    "time": time.perf_counter() - start, "size": 0}
+
+async def main() -> None:
+    sem = asyncio.Semaphore(5)
+    start_all = time.perf_counter()
+    async with httpx.AsyncClient() as client:
+        rows = await asyncio.gather(*[fetch(client, url, sem) for url in urls])
+    total = time.perf_counter() - start_all
+
+    for row in sorted(rows, key=lambda r: r["time"], reverse=True):
+        print(f"{row['status']:<15} {row['time']:>6.2f} с {row['size']:>8} Б  {row['url']}")
+    errors = sum(1 for row in rows if not row["status"].isdigit())
+    print(f"\nвсего: {total:.2f} с, ссылок {len(rows)}, проблем {errors}")
+
+    report = HERE / "notes" / "fetch-report.md"
+    lines = ["# Отчёт fetch.py", "",
+             "| URL | статус | время, с | размер, Б |",
+             "| --- | --- | --- | --- |"]
+    for row in sorted(rows, key=lambda r: r["time"], reverse=True):
+        lines.append(f"| {row['url']} | {row['status']} | {row['time']:.2f} | {row['size']} |")
+    lines += ["", f"Итого: {total:.2f} с, ссылок {len(rows)}, проблем {errors}."]
+    report.write_text("\n".join(lines) + "\n")
+    print(f"отчёт: {report.relative_to(HERE)}")
+
+asyncio.run(main())</code></pre>
+          </div>
+          <p>Запуск на списке из дня 5 плюс мёртвая ссылка и медленный адрес <code class="inl">/delay/8</code>:</p>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text">TimeoutError      5.00 с        0 Б  https://httpbingo.org/delay/8
+404               0.67 с        0 Б  https://httpbin.org/status/404
+200               0.67 с      429 Б  https://httpbin.org/json
+200               0.64 с   537449 Б  https://github.com/
+418               0.57 с      135 Б  https://httpbin.org/status/418
+200               0.33 с       37 Б  https://api.github.com/zen
+404               0.32 с      106 Б  https://api.github.com/nope
+200               0.31 с   155765 Б  https://fastapi.tiangolo.com/
+200               0.29 с    53435 Б  https://www.python.org/
+200               0.27 с      577 Б  https://example.com/
+200               0.27 с    19632 Б  https://docs.python.org/3/
+ConnectError      0.00 с        0 Б  http://127.0.0.1:9/
+
+всего: 5.64 с, ссылок 12, проблем 2
+отчёт: notes/fetch-report.md</code></pre>
+          </div>
+          <p>Двенадцать ссылок за <b>5.64 с</b>: скан шёл в пять потоков, а таймаут аккуратно срезал медленную ссылку на пяти секундах. В отчёте — две проблемные строки и итог.</p>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">notes/fetch-report.md</span><span class="codecard__badge">markdown</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text"># Отчёт fetch.py
+
+| URL | статус | время, с | размер, Б |
+| --- | --- | --- | --- |
+| https://httpbingo.org/delay/8 | TimeoutError | 5.00 | 0 |
+| https://httpbin.org/status/404 | 404 | 0.67 | 0 |
+| https://httpbin.org/json | 200 | 0.67 | 429 |
+| https://github.com/ | 200 | 0.64 | 537449 |
+| https://httpbin.org/status/418 | 418 | 0.57 | 135 |
+| https://api.github.com/zen | 200 | 0.33 | 37 |
+| https://api.github.com/nope | 404 | 0.32 | 106 |
+| https://fastapi.tiangolo.com/ | 200 | 0.31 | 155765 |
+| https://www.python.org/ | 200 | 0.29 | 53435 |
+| https://example.com/ | 200 | 0.27 | 577 |
+| https://docs.python.org/3/ | 200 | 0.27 | 19632 |
+| http://127.0.0.1:9/ | ConnectError | 0.00 | 0 |
+
+Итого: 5.64 с, ссылок 12, проблем 2.</code></pre>
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 3 минуты · три предохранителя</div>
+      <p>Закрой страницу и объясни по памяти: что делает <code class="inl">async with asyncio.timeout(2.0)</code>, почему <code class="inl">CancelledError</code> нельзя глотать и что произойдёт с десятью запросами при <code class="inl">Semaphore(2)</code>.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p><code class="inl">timeout</code> ограничивает время блока и поднимает <code class="inl">TimeoutError</code>; проглоченный <code class="inl">CancelledError</code> оставляет задачу «дорабатывать» после отмены, поэтому его пробрасывают через <code class="inl">raise</code>; <code class="inl">Semaphore(2)</code> пускает по два запроса, остальные ждут слот — время растёт примерно в числе партий.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li><code class="inl">asyncio.timeout</code> — дедлайн на блок кода, по истечении — <code class="inl">TimeoutError</code>.</li>
+        <li><code class="inl">CancelledError</code> — наследник <code class="inl">BaseException</code>, <code class="inl">except Exception</code> его не ловит.</li>
+        <li>Поймал отмену — убери за собой и сделай <code class="inl">raise</code>.</li>
+        <li><code class="inl">Semaphore</code> ограничивает число одновременных задач, слот отпускается через <code class="inl">async with</code>.</li>
+        <li>10 ссылок по секунде: лимит 1 — <b>12.46 с</b>, лимит 2 — <b>6.34 с</b>, лимит 10 — <b>1.45 с</b>.</li>
+        <li>Лимит в клиенте не отменяет лимит сервера: <code class="inl">429</code> бывает даже при семафоре.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 10</div>
+        <p>Теперь у тебя есть быстрый скан, таймауты и лимиты. Но осталась мина: если внутри <code class="inl">async def</code> встретится <code class="inl">time.sleep</code> или старый добрый <code class="inl">requests</code>, встанет весь цикл — и все задачи разом.</p>
+        <p>Завтра разберём, как поймать блокирующий вызов и что с ним делать. Приходи со своим <code class="inl">fetch.py</code>.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 9 · «Таймауты, отмена, лимиты»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+</body>
+</html>

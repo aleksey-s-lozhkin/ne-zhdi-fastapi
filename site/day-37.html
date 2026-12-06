@@ -1,0 +1,602 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 37. Внешние API — Не жди</title>
+<meta name="description" content="httpx в сервисе: один AsyncClient на приложение в lifespan, таймауты и лимиты, повторы только при 5xx и сетевых ошибках, обработка HTTPStatusError/RequestError, предохранитель. Реальные замеры refresh: 0.04 с, 4.52 с по таймауту, 404 → 502 за 0.01 с, 502/504/503.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+</head>
+<body data-page="day-37" data-part="5">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 37 · внешние API</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>37</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 37 · Часть V. Настоящая асинхронность</div>
+      <h1>Внешние API</h1>
+      <p class="dayhead__lead">«Полка v2» отвечает на запросы, но живёт в своём мире: данные в Postgres, ничего не ждёт. Часть V начинается с шага наружу: сервис сам сходит по ссылке и вытащит заголовок, иконку и картинку. А значит, появятся чужие таймауты, чужие ошибки и соблазн подвесить весь сервис.</p>
+      <div class="meta">
+        <span class="chip">⏱ 30–35 минут · урок</span>
+        <span class="chip">🛰️ httpx в сервисе</span>
+        <span class="chip">🧪 таймауты и ретраи</span>
+        <span class="chip">🎯 задача: refresh</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Раньше гости сами приносили номерки, и я только записывал. Теперь я звоню в другие рестораны: «есть у вас такое блюдо?» — и жду ответа на том конце.</p>
+        <p>Если там не берут трубку, я не могу стоять у телефона весь вечер. Нужны правило «сколько ждать», правило «перезвонить» и правило «хватит звонить вовсе».</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Три вопроса из части IV. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Почему <code class="inl">requests</code> внутри <code class="inl">async def</code> — плохая идея? <details><summary>Показать ответ</summary><p>Он блокирующий: на время запроса останавливает event loop, и все остальные запросы ждут. Это регресс из дня 10, который в сервисе особенно дорог.</p></details></li>
+        <li>Зачем в <code class="inl">get_session</code> стоит <code class="inl">yield</code>? <details><summary>Показать ответ</summary><p>Зависимость отдаёт сессию обработчику, а после ответа возобновляется и закрывает её. Сессия живёт ровно один запрос.</p></details></li>
+        <li>Что случится с запросом к чужому API, если таймаут не задан? <details><summary>Показать ответ</summary><p>Он может висеть бесконечно: пока сервер-сосед держит соединение. Один такой запрос унесёт с собой целый обработчик.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="client">
+      <div class="kicker">Клиент</div>
+      <h2 class="h2"><span class="badge">🔌</span>Один клиент на приложение</h2>
+      <p>В части II у нас уже был <code class="inl">httpx.AsyncClient</code> в сканере. Но там клиент жил в коротком скрипте: открыли, постучались, закрыли. У сервиса жизнь длиннее — и клиент должен жить вместе с приложением.</p>
+      <p>Причина в соединениях. <code class="inl">AsyncClient</code> держит пул TCP-соединений и переиспользует их между запросами. Если создавать клиент на каждый запрос, мы каждый раз платим за DNS, TCP-рукопожатие и TLS. Если клиент один на процесс, эти затраты делятся между всеми.</p>
+
+      <div class="term">
+        <div class="term__word">Пул соединений</div>
+        <p>Набор уже открытых соединений, которые клиент переиспользует. Вместо «открыть-закрыть» на каждый запрос берём свободное из пула.</p>
+        <p class="term__example">Стойка с готовыми подносами: не мыть новый поднос под каждое блюдо.</p>
+      </div>
+
+      <p>Создаём клиент в <code class="inl">lifespan</code> — функции, которая выполняется при старте приложения и при остановке. Старт инициализирует клиент, остановка закрывает его. Каждый обработчик берёт один и тот же объект через <code class="inl">request.app.state</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/http.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import time
+
+import httpx
+
+
+class BreakerOpen(RuntimeError):
+    """Предохранитель разомкнут: хост временно не трогаем."""
+
+
+class Breaker:
+    def __init__(self, limit: int = 3, cooldown: float = 30.0) -&gt; None:
+        self.limit = limit
+        self.cooldown = cooldown
+        self.failures = 0
+        self.blocked_until = 0.0
+
+    def ensure_closed(self) -&gt; None:
+        if time.monotonic() &lt; self.blocked_until:
+            raise BreakerOpen("хост временно заблокирован")
+
+    def record_success(self) -&gt; None:
+        self.failures = 0
+
+    def record_failure(self) -&gt; None:
+        self.failures += 1
+        if self.failures &gt;= self.limit:
+            self.blocked_until = time.monotonic() + self.cooldown
+
+
+breaker = Breaker()
+
+
+def make_client() -&gt; httpx.AsyncClient:
+    return httpx.AsyncClient(
+        timeout=httpx.Timeout(2.0, connect=1.0),
+        limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+        headers={"User-Agent": "polka/0.3"},
+        follow_redirects=True,
+    )</code></pre>
+      </div>
+
+      <div class="term">
+        <div class="term__word">Таймаут</div>
+        <p>Предельное время ожидания. У httpx их четыре: соединение, чтение, запись и общий. Мы ставим общий 2 секунды и соединение 1 секунду.</p>
+        <p class="term__example">Правило «жду ответа не дольше двух гудков»: дальше — не жду и иду дальше.</p>
+      </div>
+
+      <p>Почему 2 секунды, а не «сколько получится»? Для дозагрузки заголовка это уже много: пользователь ждёт результат, а метаданные — приятный бонус. Если сайт-сосед не ответил за две секунды, дешевле показать ссылку без заголовка и попробовать позже, чем держать запрос.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Таймаут — не один на всё</div>
+        <p><code class="inl">httpx.Timeout(2.0, connect=1.0)</code> значит: общий бюджет 2 секунды, а на установку соединения — не дольше 1 секунды. Для внешнего API можно дать больше на чтение, но меньше на соединение: «не берут трубку» должно обрываться быстро.</p>
+      </div>
+    </section>
+
+    <section class="section" id="fields">
+      <div class="kicker">Модель</div>
+      <h2 class="h2"><span class="badge">🧱</span>Поля метаданных и миграция 0002</h2>
+      <p>Чтобы refresh было куда записывать результат, у ссылки появляются четыре новых поля. Схема «Полки» живёт только в миграциях, поэтому сначала модель, потом <code class="inl">alembic revision --autogenerate</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/orm.py · LinkRow</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">class LinkRow(Base):
+    __tablename__ = "links"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    url: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_public: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    favicon_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    og_image_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    meta_status: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default=text("'pending'")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Терминал</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ alembic revision --autogenerate -m "meta fields"
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.ddl.postgresql] Detected sequence named 'tags_id_seq' as owned by integer column 'tags(id)', assuming SERIAL and omitting
+INFO  [alembic.ddl.postgresql] Detected sequence named 'links_id_seq' as owned by integer column 'links(id)', assuming SERIAL and omitting
+INFO  [alembic.autogenerate.compare.tables] Detected added column 'links.favicon_url'
+INFO  [alembic.autogenerate.compare.tables] Detected added column 'links.og_image_url'
+INFO  [alembic.autogenerate.compare.tables] Detected added column 'links.meta_status'
+INFO  [alembic.autogenerate.compare.tables] Detected added column 'links.updated_at'
+Generating /…/alembic/versions/3194cde6b722_meta_fields.py ...  done
+$ alembic upgrade head
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade ceb97d74d495 -&gt; 3194cde6b722, meta fields
+$ alembic current
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+3194cde6b722 (head)</code></pre>
+      </div>
+
+      <p>Файл переименовываем в <code class="inl">alembic/versions/0002_meta_fields.py</code> — цепочку задаёт <code class="inl">revision</code> внутри, а не имя файла. В таблице появляются ровно те колонки, которые ждёт код:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text"> favicon_url  | text                     |           |          | 
+ og_image_url | text                     |           |          | 
+ meta_status  | text                     |           | not null | 'pending'::text
+ updated_at   | timestamp with time zone |           | not null | now()</code></pre>
+      </div>
+
+      <div class="note">
+        <div class="callout__title">💡 Это единственное место, где создаются поля</div>
+        <p>Дальше <code class="inl">favicon_url</code>, <code class="inl">og_image_url</code>, <code class="inl">meta_status</code> и <code class="inl">updated_at</code> — законные атрибуты <code class="inl">LinkRow</code>. Дни 38–44 просто ими пользуются, а день 45 разворачивает миграции 0001→0003 на чистой базе и ничего не «обнаруживает» заново.</p>
+      </div>
+    </section>
+
+    <section class="section" id="meta">
+      <div class="kicker">Метаданные</div>
+      <h2 class="h2"><span class="badge">🏷️</span>fetch_meta: разбор страницы</h2>
+      <p>Задача функции простая: сходить по URL, проверить ответ и вытащить из HTML три вещи — заголовок страницы, иконку и картинку для превью. Плюс обработать всё, что может пойти не так.</p>
+
+      <div class="term">
+        <div class="term__word">Метаданные</div>
+        <p>Данные о странице, которые не видны в самой ссылке: заголовок, иконка сайта, картинка для превью. Они украшают карточку закладки, но не обязательны для её существования.</p>
+        <p class="term__example">Визитка ресторана рядом с адресом: адрес важнее, но с визиткой приятнее.</p>
+      </div>
+
+      <p>Именно поэтому в «Полке» метаданные — вторичны. Ссылка полезна и без заголовка: URL уже сохранён и открывается. Если сайт не ответил, это не повод отказывать пользователю в создании закладки.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/meta.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+import re
+from dataclasses import dataclass
+
+import httpx
+
+from app.http import breaker
+
+TITLE_RE = re.compile(r"&lt;title[^&gt;]*&gt;(.*?)&lt;/title&gt;", re.S | re.I)
+ICON_RE = re.compile(
+    r"&lt;link[^&gt;]+rel=['\"]icon['\"][^&gt;]+href=['\"]([^'\"]+)['\"]", re.I
+)
+OG_RE = re.compile(
+    r"&lt;meta[^&gt;]+property=['\"]og:image['\"][^&gt;]+content=['\"]([^'\"]+)['\"]",
+    re.I,
+)
+
+
+@dataclass
+class Meta:
+    title: str | None
+    favicon_url: str | None
+    og_image_url: str | None
+
+
+async def fetch_meta(client: httpx.AsyncClient, url: str, attempts: int = 2) -&gt; Meta:
+    breaker.ensure_closed()
+    for attempt in range(1, attempts + 1):
+        try:
+            response = await client.get(url)
+            response.raise_for_status()
+            break
+        except httpx.HTTPStatusError as exc:
+            if attempt == attempts or exc.response.status_code &lt; 500:
+                breaker.record_failure()
+                raise
+            await asyncio.sleep(0.5 * attempt)
+        except httpx.RequestError:
+            if attempt == attempts:
+                breaker.record_failure()
+                raise
+            await asyncio.sleep(0.5 * attempt)
+    breaker.record_success()
+
+    html = response.text
+    title = TITLE_RE.search(html)
+    icon = ICON_RE.search(html)
+    og = OG_RE.search(html)
+    return Meta(
+        title=title.group(1).strip() if title else None,
+        favicon_url=icon.group(1) if icon else None,
+        og_image_url=og.group(1) if og else None,
+    )</code></pre>
+      </div>
+
+      <div class="term">
+        <div class="term__word">Ретрай</div>
+        <p>Повторная попытка запроса после ошибки. Обычно с паузой, которая растёт: 0.5 с, 1 с, 2 с. Повторяют только безопасные операции — GET, редко PUT.</p>
+        <p class="term__example">Перезвонить через минуту: не «весь вечер набирать», а одна разумная попытка.</p>
+      </div>
+
+      <p>Разберём аккуратные места. <code class="inl">raise_for_status()</code> превращает ответ <code>4xx/5xx</code> в исключение <code class="inl">HTTPStatusError</code> — иначе <code>client.get</code> считает ошибкой только транспорт. <code class="inl">RequestError</code> — это таймаут, обрыв, отказ в соединении: ответа не было вообще.</p>
+      <p>Ретраим ровно два случая: <code class="inl">RequestError</code> и ответы <code>5xx</code> — сосед мог моргнуть. Любой <code>4xx</code> — окончательный ответ: повторять <code>404</code> бессмысленно, страница не появится, а клиент ждёт лишние полсекунды. Поэтому в обработчике <code class="inl">HTTPStatusError</code> вторая ветка смотрит на статус: <code>exc.response.status_code &lt; 500</code> — сразу наверх.</p>
+      <p>Пауза перед повтором нужна, чтобы не бить по упавшему соседу в ту же миллисекунду. <code class="inl">0.5 * attempt</code> даёт 0.5 с перед второй попыткой. Две попытки с паузой — вежливый минимум; больше — только если внешний API это разрешает.</p>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Ретрай — не всегда</div>
+        <p>Повторять <code>POST</code>, который создаёт заказ, опасно: первая попытка могла дойти, но ответ потеряться. Получится два заказа. Ретраи — для чтения; для записи нужна идемпотентность, о ней в дне 41.</p>
+      </div>
+    </section>
+
+    <section class="section" id="breaker">
+      <div class="kicker">Защита</div>
+      <h2 class="h2"><span class="badge">⛔</span>Предохранитель</h2>
+      <p>Ретраи спасают от случайного сбоя. Но если сайт лежит стабильно, каждый наш запрос — это снова две попытки и снова ожидание. Предохранитель (circuit breaker) считает подряд идущие неудачи и после порога перестаёт трогать хост совсем.</p>
+
+      <div class="term">
+        <div class="term__word">Предохранитель</div>
+        <p>Механизм, который после N ошибок подряд на время блокирует обращения к ресурсу и сразу возвращает ошибку, не тратя время на сеть.</p>
+        <p class="term__example">Пробка в щитке: при коротком замыкании выбивает, и дальше ток не идёт, пока не починишь.</p>
+      </div>
+
+      <p>В нашем коде <code class="inl">Breaker(limit=3, cooldown=30.0)</code>: три финальные неудачи подряд — и на 30 секунд <code class="inl">ensure_closed</code> бросает <code class="inl">BreakerOpen</code>. Любой успех сбрасывает счётчик в ноль.</p>
+
+      <p>В демо предохранитель один на весь процесс — так проще показать механику. В реальном сервисе, который ходит в разные API, предохранитель делают отдельным на каждый хост: падение одного сайта не должно блокировать загрузку метаданных с другого.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py · фрагмент</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@app.post("/links/{link_id}/refresh", response_model=LinkRead)
+async def refresh_link(
+    link_id: int,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+) -&gt; LinkRow:
+    row = await session.get(LinkRow, link_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Ссылка не найдена")
+    try:
+        meta = await fetch_meta(request.app.state.client, row.url)
+    except BreakerOpen as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(
+            status_code=502, detail=f"Сайт ответил {exc.response.status_code}"
+        ) from exc
+    except httpx.RequestError as exc:
+        raise HTTPException(
+            status_code=504, detail=f"Сайт не ответил: {type(exc).__name__}"
+        ) from exc
+    row.title = meta.title or row.title
+    row.favicon_url = meta.favicon_url
+    row.og_image_url = meta.og_image_url
+    row.meta_status = "ready"
+    await session.commit()
+    return row</code></pre>
+      </div>
+
+      <p>Обрати внимание: чужие ошибки не «пробрасываются» наружу как есть. <code class="inl">502 Bad Gateway</code> — сосед ответил ошибкой; <code class="inl">504 Gateway Timeout</code> — сосед не ответил; <code class="inl">503</code> — мы сами временно не идём к нему. Клиент «Полки» видит понятную ошибку нашего API, а не внутренности httpx.</p>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Что случилось</th><th>Исключение</th><th>Ответ API</th></tr></thead>
+          <tbody>
+            <tr><td>Сайт ответил 500</td><td><code>HTTPStatusError</code></td><td><code>502</code>, «Сайт ответил 500»</td></tr>
+            <tr><td>Сайт не ответил за 2 с</td><td><code>RequestError</code> (ReadTimeout)</td><td><code>504</code>, «Сайт не ответил»</td></tr>
+            <tr><td>Сайт не принял соединение</td><td><code>RequestError</code> (ConnectError)</td><td><code>504</code>, «Сайт не ответил»</td></tr>
+            <tr><td>Предохранитель разомкнут</td><td><code>BreakerOpen</code></td><td><code>503</code>, «хост временно заблокирован»</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="measure">
+      <div class="kicker">Замеры</div>
+      <h2 class="h2"><span class="badge">⏱️</span>Сколько это стоит</h2>
+      <p>Чтобы числа не зависели от чужого интернета, я поднял локальный «соседний сайт» на <code class="inl">127.0.0.1:8099</code>. У него есть быстрый ответ, ответ с задержкой 5 секунд, сервер 500, 404 и «не отвечает» на закрытом порту. Ссылки в базе указывают на него.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">probe37.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import time
+
+import httpx
+
+BASE = "http://127.0.0.1:8012"
+
+
+def refresh(link_id: int) -&gt; None:
+    started = time.perf_counter()
+    response = httpx.post(f"{BASE}/links/{link_id}/refresh")
+    elapsed = time.perf_counter() - started
+    body = response.json()
+    if response.status_code == 200:
+        print(f"id={link_id} код=200 {elapsed:.2f}s title={body['title']!r} "
+              f"favicon={bool(body['favicon_url'])} og={bool(body['og_image_url'])}")
+    else:
+        print(f"id={link_id} код={response.status_code} {elapsed:.2f}s "
+              f"detail={body['detail']!r}")
+
+
+for link_id in (1, 3, 2, 4, 5, 7, 1, 6):
+    refresh(link_id)</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">id=1 код=200 0.04s title='FastAPI — документация' favicon=True og=True
+id=3 код=200 0.52s title='FastAPI — документация' favicon=True og=True
+id=2 код=504 4.52s detail='Сайт не ответил: ReadTimeout'
+id=4 код=502 0.52s detail='Сайт ответил 500'
+id=5 код=502 0.01s detail='Сайт ответил 404'
+id=7 код=503 0.01s detail='хост временно заблокирован'
+id=1 код=503 0.01s detail='хост временно заблокирован'
+id=6 код=503 0.01s detail='хост временно заблокирован'</code></pre>
+      </div>
+
+      <p>Читаем цифры. Быстрый сайт — <b>0.04 с</b>. «Флаки» ответил 503, ретрай через 0.5 с получил 200 — итого <b>0.52 с</b>, и ссылка всё-таки получила заголовок. Зависший сайт: две попытки по 2 секунды плюс пауза 0.5 — <b>4.52 с</b> и <code>504</code>. Ответ <code>404</code> — <b>0.01 с</b> и <code>502</code>: одна попытка, никакого ретрая. После трёх неудач предохранитель разомкнулся: следующие вызовы отвечают за <b>0.01 с</b>.</p>
+
+      <p>А вот отдельная проверка «сайт вообще не отвечает» на свежем процессе — чтобы предохранитель не заслонил настоящую причину:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">id=7 код=504 0.53s detail='Сайт не ответил: ConnectError'
+id=1 код=200 0.01s title='FastAPI — документация' favicon=True og=True</code></pre>
+      </div>
+
+      <p>Вывод, ради которого всё это: одна внешняя задержка в 2 секунды умножается на число попыток. Без таймаута в 30 секунд на каждый refresh сервис просто перестанет отвечать. С таймаутом и предохранителем стоимость известна заранее и ограничена.</p>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Лаборатория</div>
+      <h2 class="h2"><span class="badge">🧪</span>Свой сосед для проверок</h2>
+      <p>Подними локальный «медленный сайт» и проверь на нём три сценария: быстрый ответ, задержка дольше таймаута, ответ 500. Так ты не зависишь ни от чужого API, ни от интернета.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">fake_site.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HTML = (
+    "&lt;html&gt;&lt;head&gt;&lt;title&gt;FastAPI — документация&lt;/title&gt;"
+    "&lt;link rel='icon' href='/static/favicon.png'&gt;"
+    "&lt;meta property='og:image' content='/static/og.png'&gt;"
+    "&lt;/head&gt;&lt;/html&gt;"
+)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/slow":
+            time.sleep(5)
+        body = HTML.encode()
+        self.send_response(500 if self.path == "/500" else 200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+ThreadingHTTPServer(("127.0.0.1", 8099), Handler).serve_forever()</code></pre>
+      </div>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Что проверить</th><th>Ожидание</th></tr></thead>
+          <tbody>
+            <tr><td>refresh на быстрый ответ</td><td><code>200</code>, поля меты заполнены</td></tr>
+            <tr><td>refresh с задержкой 5 с</td><td><code>504</code>, «Сайт не ответил: ReadTimeout»</td></tr>
+            <tr><td>refresh на <code>/500</code></td><td><code>502</code>, «Сайт ответил 500»</td></tr>
+            <tr><td>Три неудачи подряд</td><td>Четвёртый вызов — <code>503</code> быстрее 0.02 с</td></tr>
+            <tr><td>Повторный refresh после успеха</td><td>Счётчик предохранителя сброшен</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Четыре способа подвесить сервис</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ Таймаут не задан</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">client.get(...)</code> без <code class="inl">timeout</code> ждёт ответа, пока его дают. Зависший сосед забирает обработчик целиком.</div>
+          <div class="error-card__row"><b>Лечение:</b> задать таймаут в клиенте один раз: <code class="inl">httpx.Timeout(2.0, connect=1.0)</code>. Не на каждый запрос — на пул.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Ретрай на POST</div>
+          <div class="error-card__row"><b>Причина:</b> первая попытка могла дойти до сервера, а ответ потеряться. Повтор создаёт второй заказ.</div>
+          <div class="error-card__row"><b>Лечение:</b> ретраить только идемпотентные запросы; для POST — <code class="inl">Idempotency-Key</code> (день 41).</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Клиент создаётся на каждый запрос</div>
+          <div class="error-card__row"><b>Причина:</b> каждый раз новый пул, соединения не переиспользуются, лишние рукопожатия; вдобавок их надо закрывать.</div>
+          <div class="error-card__row"><b>Лечение:</b> один клиент в <code class="inl">lifespan</code>, закрытие в <code class="inl">aclose()</code>, доступ через <code class="inl">app.state</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Внешняя ошибка не переведена</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">HTTPStatusError</code> вылетел из обработчика, и FastAPI вернул <code>500</code> — будто сломался наш код.</div>
+          <div class="error-card__row"><b>Лечение:</b> ловить и переводить: <code class="inl">502</code> для статуса, <code class="inl">504</code> для отсутствия ответа, <code class="inl">503</code> для предохранителя.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 25 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Научи «Полку» ходить к внешнему сайту.</b> Добавь <code class="inl">app/http.py</code> с одним клиентом в <code class="inl">lifespan</code> и предохранителем, <code class="inl">app/meta.py</code> с <code class="inl">fetch_meta</code> и эндпоинт <code class="inl">POST /links/{link_id}/refresh</code>.</p>
+        <ul class="criteria">
+          <li><code class="inl">app/http.py</code>: <code class="inl">make_client()</code> с таймаутом 2 с и лимитами, <code class="inl">Breaker</code> на 3 неудачи.</li>
+          <li><code class="inl">app/meta.py</code>: <code class="inl">fetch_meta(client, url)</code> возвращает заголовок, иконку и og-картинку; повтор только при <code class="inl">RequestError</code> и <code>5xx</code>, <code>4xx</code> — сразу ошибка.</li>
+          <li><code class="inl">lifespan</code> создаёт клиент на старте и закрывает на остановке.</li>
+          <li>Ошибки внешнего сайта переводятся в <code class="inl">502</code>/<code class="inl">504</code>, разомкнутый предохранитель — в <code class="inl">503</code>.</li>
+          <li>Проверено: успешный refresh, таймаут, ответ 500 и сработавший предохранитель.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>Ссылка на быстрый локальный сайт</td><td><code>200</code>, заполнены title/favicon/og</td></tr>
+              <tr><td>Ссылка на «медленный» ответ</td><td><code>504</code>, около 4–5 с</td></tr>
+              <tr><td>Сайт отвечает 500</td><td><code>502</code></td></tr>
+              <tr><td>Третья неудача подряд</td><td>Следующий refresh — <code>503</code> мгновенно</td></tr>
+              <tr><td>Сервис после успешного refresh</td><td>Счётчик предохранителя сброшен</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/http.py · ключевое</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">breaker = Breaker(limit=3, cooldown=30.0)
+
+
+def make_client() -&gt; httpx.AsyncClient:
+    return httpx.AsyncClient(
+        timeout=httpx.Timeout(2.0, connect=1.0),
+        limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+        headers={"User-Agent": "polka/0.3"},
+        follow_redirects=True,
+    )</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/main.py · lifespan</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">@asynccontextmanager
+async def lifespan(app: FastAPI):
+    app.state.client = make_client()
+    yield
+    await app.state.client.aclose()
+
+
+app = FastAPI(title="Полка", lifespan=lifespan)</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text">id=1 код=200 0.04s title='FastAPI — документация' favicon=True og=True
+id=2 код=504 4.52s detail='Сайт не ответил: ReadTimeout'
+id=4 код=502 0.52s detail='Сайт ответил 500'
+id=7 код=503 0.01s detail='хост временно заблокирован'</code></pre>
+          </div>
+          <p>Числа зависят от машины и сети: у тебя они будут другими, важны соотношения — успех десятки миллисекунд, таймаут секунды, предохранитель меньше 0.02 с.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 4 минуты · клиент и ошибки</div>
+      <p>По памяти: создай один <code class="inl">httpx.AsyncClient</code> на приложение, объясни, зачем таймаут и лимиты, назови три кода, которыми «Полка» отвечает на чужие ошибки, и что делает предохранитель после третьей неудачи.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>Клиент в <code class="inl">lifespan</code> через <code class="inl">app.state</code>; таймаут — чтобы не ждать вечно, лимиты — чтобы не открывать тысячи соединений; <code class="inl">502</code> — сосед ответил ошибкой, <code class="inl">504</code> — не ответил, <code class="inl">503</code> — наш предохранитель; после трёх неудач на 30 секунд перестаём ходить к хосту.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>Один <code class="inl">AsyncClient</code> на приложение, создаётся в <code class="inl">lifespan</code> и закрывается при остановке.</li>
+        <li>Таймаут и лимиты задаются на клиенте, а не на отдельном запросе.</li>
+        <li><code class="inl">HTTPStatusError</code> — сайт ответил ошибкой; <code class="inl">RequestError</code> — ответа не было.</li>
+        <li>Ретрай — только <code class="inl">RequestError</code> и <code>5xx</code>; <code>4xx</code> не ретраим, POST без идемпотентности — тоже.</li>
+        <li>Предохранитель после N неудач перестаёт тратить время на мёртвый хост.</li>
+        <li>Чужие ошибки переводятся в <code class="inl">502</code>/<code class="inl">504</code>/<code class="inl">503</code>, а не в <code class="inl">500</code>.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 38</div>
+        <p>Звонки работают: я знаю, сколько ждать и когда прекратить. Но гостю не нужно ждать, пока я дозвонюсь: он должен получить ответ сразу.</p>
+        <p>Завтра перенесём звонок «на после обеда»: ответ уходит немедленно со статусом «метаданные ещё грузятся», а телефон звонит уже после того, как гость ушёл довольным.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 37 · «Внешние API»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+</body>
+</html>

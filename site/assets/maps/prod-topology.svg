@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 720" width="1000" height="720" role="img" aria-labelledby="t d">
+  <title id="t">Прод-топология: клиент, Caddy с TLS, два воркера uvicorn, Postgres, Redis и arq</title>
+  <desc id="d">Схема прода: клиент идёт по HTTPS на порт 443, Caddy терминирует TLS и как reverse proxy передаёт запрос на app:8000; два воркера uvicorn в одном контейнере делят порт, каждый держит свой event loop и видит реальный IP клиента благодаря --proxy-headers. Оба воркера ходят в общую базу Postgres (users, links, том pgdata) и общий Redis (кэш и очередь); отдельный процесс arq worker забирает задачи из Redis. Справа карточка наблюдаемости: request_id связывает строки логов одного запроса, /metrics отдаёт RPS, p95 и ошибки 4xx/5xx. Внизу последовательность graceful shutdown: SIGTERM от docker stop, новые запросы не принимаются, активные доигрываются, соединения с базой закрываются, процесс выходит сам с кодом 0.</desc>
+
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#3d2b1f"/>
+    </marker>
+  </defs>
+
+  <!-- заголовок -->
+  <rect x="32" y="22" width="6" height="28" rx="3" fill="#e3530f"/>
+  <text x="52" y="45" font-family="Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#241d16">Прод: Caddy, два воркера, база и очередь</text>
+  <text x="52" y="72" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">клиент идёт по TLS через Caddy в один из двух воркеров; сбоку — что смотреть и как останавливать</text>
+
+  <!-- ==================== ряд 1: запрос ==================== -->
+  <g>
+    <rect x="24" y="136" width="150" height="124" rx="12" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <text x="44" y="166" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#241d16">клиент</text>
+    <text x="44" y="194" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">HTTPS :443</text>
+    <text x="44" y="218" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">браузер</text>
+
+    <path d="M 174 198 H 190" fill="none" stroke="#3d2b1f" stroke-width="2.4" marker-end="url(#arr)"/>
+
+    <rect x="196" y="128" width="206" height="140" rx="12" fill="#fdf0d5" stroke="#b45309" stroke-width="2"/>
+    <text x="216" y="158" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#8a4b08">Caddy</text>
+    <text x="216" y="182" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">TLS :443</text>
+    <text x="216" y="206" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">reverse_proxy</text>
+    <text x="216" y="230" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">app:8000</text>
+    <text x="216" y="254" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">--proxy-headers</text>
+
+    <path d="M 402 198 H 418" fill="none" stroke="#3d2b1f" stroke-width="2.4" marker-end="url(#arr)"/>
+
+    <rect x="422" y="120" width="272" height="156" rx="12" fill="#d9f1ef" stroke="#0f766e" stroke-width="2"/>
+    <text x="442" y="150" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#0f766e">uvicorn --workers 2</text>
+
+    <rect x="438" y="166" width="240" height="44" rx="8" fill="#fffdf7" stroke="#0f766e" stroke-width="1.6"/>
+    <text x="456" y="186" font-family="JetBrains Mono, Menlo, monospace" font-size="16" font-weight="700" fill="#241d16">worker 1</text>
+    <text x="456" y="206" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">event loop + ASGI</text>
+
+    <rect x="438" y="218" width="240" height="44" rx="8" fill="#fffdf7" stroke="#0f766e" stroke-width="1.6"/>
+    <text x="456" y="238" font-family="JetBrains Mono, Menlo, monospace" font-size="16" font-weight="700" fill="#241d16">worker 2</text>
+    <text x="456" y="258" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">event loop + ASGI</text>
+
+    <rect x="714" y="120" width="262" height="156" rx="12" fill="#ddf3e4" stroke="#15803d" stroke-width="2"/>
+    <text x="734" y="150" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#15803d">наблюдаемость</text>
+    <text x="734" y="178" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">request_id</text>
+    <text x="734" y="202" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">один id на весь путь</text>
+    <text x="734" y="226" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">/metrics</text>
+    <text x="734" y="250" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">RPS, p95, 4xx/5xx</text>
+  </g>
+
+  <!-- ==================== ряд 2: данные ==================== -->
+  <text x="24" y="306" font-family="Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#3d3328">общие данные</text>
+
+  <g>
+    <path d="M 480 276 V 300 H 265 V 318" fill="none" stroke="#3d2b1f" stroke-width="2.4" marker-end="url(#arr)"/>
+    <path d="M 558 276 V 318" fill="none" stroke="#3d2b1f" stroke-width="2.4" marker-end="url(#arr)"/>
+    <path d="M 680 399 H 716" fill="none" stroke="#3d2b1f" stroke-width="2.4" marker-end="url(#arr)"/>
+
+    <rect x="140" y="324" width="250" height="150" rx="12" fill="#fdf0d5" stroke="#b45309" stroke-width="2"/>
+    <text x="160" y="354" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#8a4b08">Postgres</text>
+    <text x="160" y="382" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">users, links</text>
+    <text x="160" y="406" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">том pgdata</text>
+    <text x="160" y="430" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">миграции отдельным шагом</text>
+    <text x="160" y="454" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">не в lifespan</text>
+
+    <rect x="430" y="324" width="250" height="150" rx="12" fill="#fdf0d5" stroke="#b45309" stroke-width="2"/>
+    <text x="450" y="354" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#8a4b08">Redis</text>
+    <text x="450" y="382" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">кэш + очередь arq</text>
+    <text x="450" y="406" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">том redisdata</text>
+    <text x="450" y="430" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">общий для воркеров</text>
+    <text x="450" y="454" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">кэш не в памяти процесса</text>
+
+    <rect x="720" y="324" width="256" height="150" rx="12" fill="#d9f1ef" stroke="#0f766e" stroke-width="2"/>
+    <text x="740" y="354" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#0f766e">arq worker</text>
+    <text x="740" y="382" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">отдельный процесс</text>
+    <text x="740" y="406" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">читает задачи из Redis</text>
+    <text x="740" y="430" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">повторяет упавшие</text>
+    <text x="740" y="454" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">живёт отдельно от app</text>
+  </g>
+
+  <!-- ==================== graceful shutdown ==================== -->
+  <g>
+    <rect x="24" y="496" width="952" height="192" rx="14" fill="#fdf0d5" stroke="#b45309" stroke-width="2"/>
+    <text x="44" y="526" font-family="Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#8a4b08">graceful shutdown: SIGTERM — не выдёргиваем вилку</text>
+
+    <rect x="44" y="548" width="210" height="64" rx="10" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <text x="60" y="574" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#241d16">1 · SIGTERM</text>
+    <text x="60" y="598" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">docker stop</text>
+
+    <path d="M 254 580 H 278" fill="none" stroke="#3d2b1f" stroke-width="2.4" marker-end="url(#arr)"/>
+
+    <rect x="282" y="548" width="230" height="64" rx="10" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <text x="298" y="574" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#241d16">2 · новые запросы</text>
+    <text x="298" y="598" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">не принимаем</text>
+
+    <path d="M 512 580 H 536" fill="none" stroke="#3d2b1f" stroke-width="2.4" marker-end="url(#arr)"/>
+
+    <rect x="540" y="548" width="230" height="64" rx="10" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <text x="556" y="574" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#241d16">3 · активные</text>
+    <text x="556" y="598" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">доигрываем</text>
+
+    <path d="M 770 580 H 794" fill="none" stroke="#3d2b1f" stroke-width="2.4" marker-end="url(#arr)"/>
+
+    <rect x="798" y="548" width="158" height="64" rx="10" fill="#ddf3e4" stroke="#15803d" stroke-width="2"/>
+    <text x="814" y="574" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#15803d">4 · выход</text>
+    <text x="814" y="598" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">код 0</text>
+
+    <path d="M 44 632 H 956" fill="none" stroke="#e8d3a9" stroke-width="1.5"/>
+    <text x="44" y="660" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">активные запросы получают ответ, соединения с базой закрываются, процесс выходит сам</text>
+  </g>
+</svg>

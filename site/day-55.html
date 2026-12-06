@@ -1,0 +1,535 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 55. Docker — Не жди</title>
+<meta name="description" content="Multi-stage Dockerfile для «Полки»: builder с зависимостями, тонкий runtime, non-root USER, HEALTHCHECK и .dockerignore. Реальный docker build, сравнение размеров образов, docker compose с app, db и redis, healthcheck, тома и перезапуск.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+</head>
+<body data-page="day-55" data-part="7">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐳</span>
+      <span class="brand__title">Не жди<small>День 55 · Docker</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>55</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 55 · Часть VII. Качество и прод</div>
+      <h1>Docker</h1>
+      <p class="dayhead__lead">Проверки зелёные, но приложение всё ещё требует «поставь Python, Postgres и Redis, потом запусти uvicorn». Сегодня упаковываем «Полку» в образ: multi-stage Dockerfile, non-root, healthcheck, затем <code class="inl">docker compose</code> с app, db и redis. И проверяем главное — что данные переживают <code class="inl">docker compose down</code>.</p>
+      <div class="meta">
+        <span class="chip">⏱ 30–35 минут · урок</span>
+        <span class="chip">🐳 multi-stage</span>
+        <span class="chip">📦 compose: app + db + redis</span>
+        <span class="chip">🎯 задача: образ и стек</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Контейнер — это коробка, в которой уже лежит всё нужное: интерпретатор, библиотеки, код, инструкция запуска. На чужой машине коробку не надо собирать заново — её достают и открывают.</p>
+        <p>Multi-stage — два помещения: в цеху шумно и грязно (сборка), на витрину выносят только готовый товар. Покупатель не видит ни стружек, ни инструментов.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 4 минуты</div>
+      <p class="small">Три вопроса из дня 54. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Чем <code class="inl">ruff check</code> отличается от <code class="inl">ruff format --check</code>? <details><summary>Показать ответ</summary><p><code class="inl">check</code> ищет нарушения правил, <code class="inl">format --check</code> — расхождения с форматтером, не переписывая файлы.</p></details></li>
+        <li>Почему <code class="inl">mypy</code> без strict может быть зелёным на плохом коде? <details><summary>Показать ответ</summary><p>Он не требует аннотаций и не проверяет нетипизированные функции — проверять просто нечего.</p></details></li>
+        <li>Зачем нужен CI, если есть pre-commit? <details><summary>Показать ответ</summary><p>Хуки обходятся флагом <code class="inl">--no-verify</code>, а CI проверяет код на чистой машине с другой версией Python и без твоего окружения.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="why">
+      <div class="kicker">Зачем</div>
+      <h2 class="h2"><span class="badge">📦</span>Образ и контейнер</h2>
+      <p>Docker решает старую беду «на моей машине работает». Образ — неизменяемый слепок файловой системы: базовый Python, установленные пакеты, твой код. Контейнер — запущенный образ с собственным процессом и сетью. Из одного образа можно поднять десять контейнеров, и все будут одинаковыми.</p>
+
+      <div class="term">
+        <div class="term__word">Слой</div>
+        <p>Каждая инструкция Dockerfile добавляет слой — как прозрачная плёнка поверх предыдущей. Слои кэшируются: если <code class="inl">requirements.txt</code> не менялся, установка пакетов не повторяется. Поэтому порядок инструкций важен.</p>
+        <p class="term__example">Пирог собирают снизу вверх: нижний корж испёкся один раз, верхний крем можно менять сколько угодно.</p>
+      </div>
+
+      <p>Базу фиксируем тегом <code class="inl">python:3.15-slim</code>: этот тег соответствует нашей версии Python, а <code class="inl">slim</code> — урезанный вариант без компиляторов и лишних утилит. Локально он уже скачан и занимает 210 МБ. В <code class="inl">pyproject.toml</code> при этом стоит <code class="inl">requires-python = "&gt;=3.13"</code>: образ 3.15 этому удовлетворяет, а ruff и mypy целятся в минимальную 3.13 — ту же, что в CI.</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Образ</th><th>Размер</th><th>Зачем</th></tr></thead>
+          <tbody>
+            <tr><td><code class="inl">python:3.15-slim</code></td><td>210 МБ</td><td>база: Python и pip, ничего лишнего</td></tr>
+            <tr><td><code class="inl">postgres:16-alpine</code></td><td>412 МБ</td><td>база данных для compose</td></tr>
+            <tr><td><code class="inl">redis:7-alpine</code></td><td>58.7 МБ</td><td>очередь и кэш для compose</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="single">
+      <div class="kicker">Одна ступень</div>
+      <h2 class="h2"><span class="badge">1️⃣</span>Dockerfile в один этап</h2>
+      <p>Начнём с простого варианта: базовый образ, установка зависимостей, копирование кода, команда запуска. Так делают в половине туториалов.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Dockerfile.single</span><span class="codecard__badge">dockerfile</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">FROM python:3.15-slim
+
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY . .
+EXPOSE 8000
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]</code></pre>
+      </div>
+
+      <p>Собираем — и сразу обращаем внимание на размер контекста и время. В контекст попадает только то, что не отсечено <code class="inl">.dockerignore</code>: без него <code class="inl">.git</code> и виртуальное окружение утащили бы сотни мегабайт.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal · сборка одноступенчатого образа</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ docker build -f Dockerfile.single -t polka:single .
+Sending build context to Docker daemon  37.38kB
+...
+Successfully tagged polka:single
+
+real	0m22.771s</code></pre>
+      </div>
+
+      <p>Тридцать семь килобайт контекста вместо десятков мегабайт — это <code class="inl">.dockerignore</code> в работе. Сам образ после сборки весит 346 МБ. Неплохо, но в нём лежит всё, что было в папке: тесты, конфиги, кэши линтеров. А если завтра для сборки понадобится компилятор, он тоже останется внутри навсегда.</p>
+    </section>
+
+    <section class="section" id="multi">
+      <div class="kicker">Две ступени</div>
+      <h2 class="h2"><span class="badge">2️⃣</span>Multi-stage: builder и runtime</h2>
+      <p>Разделим сборку и запуск. В этапе <code class="inl">builder</code> ставятся зависимости, в этапе <code class="inl">runtime</code> остаётся только необходимое. В нашем случае зависимости — готовые колёса, поэтому выигрыш не космический, но принцип запомнить важнее: в финальный образ не должны попадать инструменты сборки.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Dockerfile</span><span class="codecard__badge">dockerfile</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash"># ---------- builder: только зависимости ----------
+FROM python:3.15-slim AS builder
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
+
+# ---------- runtime: приложение и ничего лишнего ----------
+FROM python:3.15-slim AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /app
+COPY --from=builder /install /usr/local
+
+RUN groupadd --system app &amp;&amp; useradd --system --gid app --home /app app
+COPY --chown=app:app app ./app
+
+USER app
+EXPOSE 8000
+
+HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"
+
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]</code></pre>
+      </div>
+
+      <p>Здесь есть ловушка, на которую легко попасться. Первая версия multi-stage копировала в runtime готовые колёса, ставила из них пакеты и удаляла каталог <code class="inl">/wheels</code>. Образ получился 368 МБ — больше одноступенчатого. Удаление в отдельном <code class="inl">RUN</code> не уменьшает образ: колёса остаются в нижнем слое, а верхний лишь прячет их.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal · сравнение реальных размеров</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ docker build -f Dockerfile.single -t polka:single .
+Successfully tagged polka:single
+
+# наивный multi-stage: COPY /wheels, установка, rm -rf /wheels
+$ docker build -f Dockerfile.naive -t polka:multi .
+Successfully tagged polka:multi
+
+# правильный: builder ставит в /install, runtime копирует результат
+$ docker build -t polka:prefix .
+Successfully tagged polka:prefix
+
+$ docker images polka --format '{{.Repository}}:{{.Tag}} {{.Size}}'
+polka:single 346MB
+polka:multi 368MB
+polka:prefix 330MB</code></pre>
+      </div>
+
+      <p>Вывод сборки у тебя может выглядеть иначе: Docker печатает по-разному в зависимости от builder, но теги и размеры те же. Итог: одноступенчатый — 346 МБ, наивный multi-stage — 368 МБ, аккуратный — 330 МБ. Разница с одноступенчатым небольшая, потому что все наши зависимости — колёса, и компилятор в образе не нужен. На проекте, где собирается что-то из исходников, разрыв будет куда заметнее. Но даже здесь финальный образ чище: в нём нет тестов, конфигов линтеров и мусора из контекста.</p>
+
+      <figure class="art">
+        <img src="assets/maps/docker-layers.svg" alt="Схема Docker: слева multi-stage сборка с builder и тонким runtime, справа слои Dockerfile и compose из app, db, redis и Caddy" width="1000" height="720" loading="lazy">
+        <figcaption>Builder собирает зависимости, runtime получает только результат; compose связывает сервисы и healthcheck-зависимости.</figcaption>
+      </figure>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Слои не исчезают</div>
+        <p>Удаление файлов в следующем слое не уменьшает образ: файлы остаются в нижнем слое. Поэтому зависимости ставятся в builder, а в runtime копируется уже установленный результат — каталог <code class="inl">/install</code>, а не промежуточные колёса.</p>
+      </div>
+    </section>
+
+    <section class="section" id="security">
+      <div class="kicker">Безопасность</div>
+      <h2 class="h2"><span class="badge">🔒</span>Non-root, healthcheck, .dockerignore</h2>
+      <p>Три вещи, без которых образ «работает», но в прод его выпускать рано. Запуск от <code class="inl">root</code> внутри контейнера — лишний риск: процесс с правами суперпользователя внутри контейнера всё ещё ограничен, но защита в глубину никто не отменял. Создаём системного пользователя <code class="inl">app</code> и переключаемся на него.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal · кто внутри контейнера</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ docker run --rm polka:prefix id
+uid=999(app) gid=999(app) groups=999(app)
+
+$ docker run --rm polka:prefix ls -a /app
+.
+..
+app</code></pre>
+      </div>
+
+      <p>Второй вывод важен не меньше: в <code class="inl">/app</code> только каталог приложения. Ни <code class="inl">.env</code>, ни тестов, ни конфигов линтеров. Секреты не должны попадать в образ — их передают при запуске через переменные окружения.</p>
+
+      <div class="term">
+        <div class="term__word">HEALTHCHECK</div>
+        <p>Инструкция, которая говорит Docker, как проверять живость контейнера. Если проверка несколько раз подряд не проходит, статус становится <code class="inl">unhealthy</code>, и compose может перезапустить сервис или не пустить к нему зависимые.</p>
+        <p class="term__example">Медсестра, которая каждые десять секунд стучится в палату: молчит — значит, плохо.</p>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">.dockerignore</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">.git
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+.mypy_cache
+tests
+.env
+*.md</code></pre>
+      </div>
+
+      <p><code class="inl">.env</code> здесь — не формальность: без строки в <code class="inl">.dockerignore</code> файл с паролями уедет в образ и останется в нём навсегда, даже если потом удалить его из папки. Проверить, что попало в образ, можно командой <code class="inl">docker run --rm polka:prefix ls -a /app</code>.</p>
+    </section>
+
+    <section class="section" id="compose">
+      <div class="kicker">Стек</div>
+      <h2 class="h2"><span class="badge">🧩</span>Compose: app + db + redis</h2>
+      <p>Один контейнер — это приложение без базы. <code class="inl">docker compose</code> описывает весь набор сервисов в одном YAML: база, кэш, приложение, тома и порядок запуска. Файл <code class="inl">.env</code> рядом с compose подставляет значения в переменные.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">docker-compose.yml</span><span class="codecard__badge">yaml</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-yaml">services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build: .
+    env_file: .env
+    ports:
+      - "${APP_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  pgdata:</code></pre>
+      </div>
+
+      <p>Ключевая строка — <code class="inl">depends_on</code> с <code class="inl">condition: service_healthy</code>. Без неё app стартует одновременно с базой, пытается подключиться и падает с «connection refused». С ней compose ждёт, пока <code class="inl">pg_isready</code> и <code class="inl">redis-cli ping</code> не ответят, и только потом запускает приложение.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">.env</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">POSTGRES_USER=polka
+POSTGRES_PASSWORD=polka
+POSTGRES_DB=polka
+DATABASE_URL=postgresql+asyncpg://polka:polka@db:5432/polka
+SECRET_KEY=dev-only-not-for-production-0123456789</code></pre>
+      </div>
+
+      <p>Обрати внимание на <code class="inl">SECRET_KEY</code>: здесь это dev-значение длиной 38 символов, не настоящий секрет. В дне 57 конфиг потребует минимум 32 — иначе приложение не стартует, и это правильно: короткий ключ для HS256 небезопасен. В прод значение приходит из переменных окружения или секретов платформы, а не из файла в репозитории.</p>
+
+      <p>Обрати внимание на хост в <code class="inl">DATABASE_URL</code>: <code class="inl">db</code>, а не <code class="inl">127.0.0.1</code>. Внутри контейнера localhost — это сам контейнер приложения, а не хост с базой. Имя <code class="inl">db</code> — имя сервиса в compose, которое Docker превращает в сетевой адрес.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal · docker compose up</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ APP_PORT=8030 docker compose up -d --build
+ Container polka-db-1 Started
+ Container polka-db-1 Waiting
+ Container polka-redis-1 Started
+ Container polka-redis-1 Waiting
+ Container polka-db-1 Healthy
+ Container polka-redis-1 Healthy
+ Container polka-app-1 Starting
+ Container polka-app-1 Started</code></pre>
+      </div>
+
+      <p>Порт 8000 на этой машине оказался занят другим процессом — потому <code class="inl">APP_PORT=8030</code>. В файле остался дефолт <code class="inl">${APP_PORT:-8000}</code>, так что в обычной ситуации команда короче. Статусы и порты проверяются одной командой:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal · docker compose ps</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ docker compose ps --format 'table {{.Name}}\t{{.Image}}\t{{.Status}}'
+NAME            IMAGE                STATUS
+polka-app-1     polka-app            Up 2 minutes (healthy)
+polka-db-1      postgres:16-alpine   Up 2 minutes (healthy)
+polka-redis-1   redis:7-alpine       Up 2 minutes (healthy)</code></pre>
+      </div>
+
+      <p>Три <code class="inl">healthy</code> — это не декорация: healthcheck app проверяет настоящий HTTP-ответ <code class="inl">/health</code> каждые десять секунд, база отвечает на <code class="inl">pg_isready</code>, redis — на <code class="inl">ping</code>. Если приложение упадёт, compose покажет <code class="inl">unhealthy</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal · проверка живого API</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ curl -s -i http://127.0.0.1:8030/health | head -1
+HTTP/1.1 200 OK
+
+$ curl -s -X POST http://127.0.0.1:8030/links \
+    -H 'Content-Type: application/json' \
+    -d '{"url":"https://example.com/","title":"Первый день в Docker"}'
+{"id":1,"url":"https://example.com/","title":"Первый день в Docker","is_public":false,"created_at":"2026-12-05T21:03:19.483771Z"}
+
+$ curl -s http://127.0.0.1:8030/links
+[{"id":1,"url":"https://example.com/","title":"Первый день в Docker","is_public":false,"created_at":"2026-12-05T21:03:19.483771Z"}]</code></pre>
+      </div>
+    </section>
+
+    <section class="section" id="volume">
+      <div class="kicker">Данные</div>
+      <h2 class="h2"><span class="badge">💾</span>Переживёт ли база down</h2>
+      <p>У контейнера нет постоянной памяти: удалили контейнер — пропали файлы. Поэтому база пишет данные в том <code class="inl">pgdata</code>, который объявлен в compose. Том живёт отдельно от контейнеров и переживает их пересоздание.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal · down без -v и повторный up</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ docker compose down
+ Container polka-app-1 Removed
+ Container polka-db-1 Removed
+ Container polka-redis-1 Removed
+ Network polka_default Removed
+
+$ docker volume ls | grep polka
+local     polka_pgdata
+
+$ docker compose up -d
+ Container polka-db-1 Healthy
+ Container polka-redis-1 Healthy
+ Container polka-app-1 Started
+
+$ curl -s http://127.0.0.1:8030/links
+[{"id":1,"url":"https://example.com/","title":"Первый день в Docker","is_public":false,"created_at":"2026-12-05T21:03:19.483771Z"}]
+
+$ docker compose exec -T db psql -U polka -d polka -c "select id, title from links;"
+ id |        title
+----+----------------------
+  1 | Первый день в Docker
+(1 row)</code></pre>
+      </div>
+
+      <p>Ссылка на месте. А вот <code class="inl">docker compose down -v</code> удалил бы и том — вместе с данными. Флаг <code class="inl">-v</code> («volumes») нужен для чистого старта в лаборатории и опасен на чём-то живом. Разница между «перезапустил» и «стёр всё» — одна буква.</p>
+
+      <div class="note">
+        <div class="callout__title">📝 Таблица создаётся init.sql</div>
+        <p>При первом запуске пустой базы Postgres выполняет скрипты из <code class="inl">/docker-entrypoint-initdb.d/</code>. В нашем compose туда смонтирован <code class="inl">db/init.sql</code> с <code class="inl">CREATE TABLE links</code>. На существующем томе скрипт повторно не выполняется — в этом и смысл постоянных данных.</p>
+      </div>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что ломается в первый день</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ localhost внутри контейнера</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">DATABASE_URL=...@127.0.0.1:5432</code> — приложение ищет базу внутри собственного контейнера и получает connection refused.</div>
+          <div class="error-card__row"><b>Лечение:</b> хост — имя сервиса: <code class="inl">@db:5432</code>. Обратно из контейнера на хост — <code class="inl">host.docker.internal</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ .env не попал в контейнер</div>
+          <div class="error-card__row"><b>Причина:</b> переменные читаются из окружения, а не из файла рядом с кодом. Файл ещё и отсечён <code class="inl">.dockerignore</code> — в образ он не попадает намеренно.</div>
+          <div class="error-card__row"><b>Лечение:</b> <code class="inl">env_file: .env</code> в compose или <code class="inl">docker run --env-file .env</code>; секреты в образ не кладём.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Порт уже занят</div>
+          <div class="error-card__row"><b>Причина:</b> на 8000 отвечает другой процесс (в нашей лаборатории так и было) — контейнер может подняться, а запросы уходят не туда.</div>
+          <div class="error-card__row"><b>Лечение:</b> <code class="inl">APP_PORT=8030 docker compose up -d</code> или найти процесс, который держит порт, и остановить его.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Образ не видит правку</div>
+          <div class="error-card__row"><b>Причина:</b> после изменения кода пересобрали по старому кэшу или забыли пересобрать вообще.</div>
+          <div class="error-card__row"><b>Лечение:</b> <code class="inl">docker compose up -d --build</code>; если кэш мешает — <code class="inl">docker build --no-cache</code>.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 40 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Собери «Полку» в Docker и подними весь стек.</b> Нужен multi-stage Dockerfile, non-root, healthcheck, <code class="inl">.dockerignore</code> и compose с app, db и redis. Проверь, что данные переживают <code class="inl">down</code> и повторный <code class="inl">up</code>.</p>
+        <ul class="criteria">
+          <li>База зафиксирована тегом <code class="inl">python:3.15-slim</code>, зависимости ставятся с <code class="inl">--no-cache-dir</code>.</li>
+          <li>Два этапа: <code class="inl">builder</code> собирает зависимости, <code class="inl">runtime</code> копирует результат; в финальном образе нет лишних файлов.</li>
+          <li><code class="inl">USER app</code>, <code class="inl">HEALTHCHECK</code> на <code class="inl">/health</code>, <code class="inl">.dockerignore</code> с <code class="inl">.env</code>, <code class="inl">.venv</code>, кэшами.</li>
+          <li><code class="inl">docker compose up -d</code> поднимает три сервиса; <code class="inl">docker compose ps</code> показывает <code class="inl">healthy</code>.</li>
+          <li><code class="inl">depends_on</code> с <code class="inl">condition: service_healthy</code> для app.</li>
+          <li>Том базы переживает <code class="inl">docker compose down</code> и повторный <code class="inl">up</code>: созданная ссылка на месте.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td><code class="inl">docker compose up -d</code> на свежем томе</td><td>db и redis сначала <code class="inl">healthy</code>, затем стартует app</td></tr>
+              <tr><td><code class="inl">docker compose ps</code></td><td>три сервиса, у всех статус <code class="inl">healthy</code></td></tr>
+              <tr><td><code class="inl">curl /health</code></td><td><code class="inl">200</code>, <code class="inl">{"status":"ok"}</code></td></tr>
+              <tr><td>создали ссылку, сделали <code class="inl">down</code> и <code class="inl">up</code></td><td>ссылка на месте, том не удалён</td></tr>
+              <tr><td><code class="inl">down -v</code></td><td>том удалён, данные пропали</td></tr>
+              <tr><td><code class="inl">docker run --rm polka:prefix id</code></td><td><code class="inl">uid=999(app)</code>, не root</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Dockerfile</span><span class="codecard__badge">dockerfile</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-bash">FROM python:3.15-slim AS builder
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
+
+FROM python:3.15-slim AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /app
+COPY --from=builder /install /usr/local
+
+RUN groupadd --system app &amp;&amp; useradd --system --gid app --home /app app
+COPY --chown=app:app app ./app
+
+USER app
+EXPOSE 8000
+
+HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"
+
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">db/init.sql</span><span class="codecard__badge">sql</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-sql">CREATE TABLE IF NOT EXISTS links (
+    id BIGSERIAL PRIMARY KEY,
+    url VARCHAR(2048) NOT NULL,
+    title VARCHAR(255) NOT NULL,
+    is_public BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Проверка после перезапуска</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-bash">$ docker compose down
+$ docker compose up -d
+$ docker compose ps --format 'table {{.Name}}\t{{.Status}}'
+$ curl -s http://127.0.0.1:8030/links
+[{"id":1,"url":"https://example.com/","title":"Первый день в Docker"}]</code></pre>
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 3 минуты · что произойдёт</div>
+      <p>Ответь: (1) что покажет <code class="inl">docker compose ps</code> через пять секунд после <code class="inl">up</code>, пока база ещё стартует; (2) почему <code class="inl">DATABASE_URL</code> с <code class="inl">127.0.0.1</code> не работает из app; (3) что удалит <code class="inl">docker compose down -v</code>; (4) где взять данные базы после <code class="inl">down</code> без <code class="inl">-v</code>; (5) как убедиться, что процесс не под root?</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>(1) app ещё не запущен, db и redis в статусе <code class="inl">starting</code> или <code class="inl">health: starting</code>; (2) внутри контейнера <code class="inl">127.0.0.1</code> — это сам app, база доступна по имени сервиса <code class="inl">db</code>; (3) контейнеры, сеть и том <code class="inl">pgdata</code> — данные пропадут; (4) в томе <code class="inl">polka_pgdata</code>, он остаётся; (5) <code class="inl">docker run --rm polka:prefix id</code> — должен показать <code class="inl">uid=999(app)</code>.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>Образ — слепок файловой системы, контейнер — запущенный образ; слои кэшируются и не уменьшаются удалением в следующем слое.</li>
+        <li>Multi-stage: зависимости собираются в builder, runtime получает только готовый результат.</li>
+        <li>В финальном образе: pinned base <code class="inl">python:3.15-slim</code>, <code class="inl">USER app</code>, <code class="inl">HEALTHCHECK</code>, никаких секретов.</li>
+        <li><code class="inl">.dockerignore</code> отсекает <code class="inl">.git</code>, <code class="inl">.venv</code>, кэши и <code class="inl">.env</code>.</li>
+        <li>Compose поднимает app + db + redis; <code class="inl">depends_on: condition: service_healthy</code> ждёт готовности базы.</li>
+        <li>Тома переживают <code class="inl">down</code>, но не <code class="inl">down -v</code>. Внутри контейнера база — <code class="inl">db</code>, а не <code class="inl">127.0.0.1</code>.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 56</div>
+        <p>Стек поднимается одной командой — но наружу торчит только <code class="inl">uvicorn</code> на одном процессе, без TLS и без нескольких воркеров. Для учебной машины хватает, для прода — нет.</p>
+        <p>Завтра — прод-запуск: <code class="inl">uvicorn --workers 2</code>, graceful shutdown по SIGTERM, Caddy как reverse proxy с TLS и <code class="inl">--proxy-headers</code>, чтобы приложение видело настоящий адрес клиента.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 55 · «Docker»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+</body>
+</html>

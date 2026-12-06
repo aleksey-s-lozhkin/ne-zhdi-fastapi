@@ -1,0 +1,712 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 54. Линтеры и CI — Не жди</title>
+<meta name="description" content="ruff и mypy на настоящем проекте «Полки»: 25 замечаний без конфига, 19 после, 6 ошибок strict до Success; pre-commit с реальными хуками и GitHub Actions с Postgres, порогом покрытия 90% и сборкой образа.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+</head>
+<body data-page="day-54" data-part="7">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🧹</span>
+      <span class="brand__title">Не жди<small>День 54 · линтеры и CI</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>54</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 54 · Часть VII. Качество и прод</div>
+      <h1>Линтеры и CI</h1>
+      <p class="dayhead__lead">Тесты есть, но проверяются они только тогда, когда ты сам вспомнил их запустить. Сегодня ставим на вход три инструмента: <code class="inl">ruff</code> смотрит стиль и явные ошибки, <code class="inl">mypy</code> — типы, <code class="inl">pytest</code> — поведение. Потом закрепляем это в <code class="inl">pre-commit</code> и в GitHub Actions, чтобы набор команд не зависел от памяти и настроения.</p>
+      <div class="meta">
+        <span class="chip">⏱ 35–40 минут · урок</span>
+        <span class="chip">🧹 ruff</span>
+        <span class="chip">🐍 mypy strict</span>
+        <span class="chip">🎯 задача: CI на каждый пуш</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>На хорошей кухне повар солит по ходу и пробует каждую партию, а не ждёт жалобы гостя в конце смены.</p>
+        <p>Линтеры — санитарная проверка и проба на соль: дешёвые и быстрые, до того как блюдо унесли. CI — старший смены, который прогоняет ту же проверку без твоих поблажек.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 4 минуты</div>
+      <p class="small">Три вопроса из дней 52–53. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Что показывает <code class="inl">pytest --cov</code> и почему сто процентов — не цель? <details><summary>Показать ответ</summary><p>Долю строк, исполненных тестами. Полное покрытие не доказывает правильность: можно пройти все строки и не проверить ни одного результата.</p></details></li>
+        <li>Зачем нужен <code class="inl">dependency_overrides</code> в тестах FastAPI? <details><summary>Показать ответ</summary><p>Он подменяет зависимость (например, <code class="inl">get_session</code>) на тестовую, чтобы тест не лез в настоящую базу.</p></details></li>
+        <li>Чем плох тест без <code class="inl">assert</code>? <details><summary>Показать ответ</summary><p>Он зелёный всегда: запрос выполнился — уже успех. Такой тест не заметит ни сломанного кода ответа, ни неверного тела.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="ruff">
+      <div class="kicker">Проверки</div>
+      <h2 class="h2"><span class="badge">🧹</span>ruff: чистота за секунды</h2>
+      <p><code class="inl">ruff</code> заменяет связку flake8 + isort + pyupgrade: неиспользуемые импорты, длинные строки и десятки вещей, которые человек перестаёт замечать через месяц. Написан на Rust, на девятнадцать файлов проекта уходят доли секунды.</p>
+
+      <div class="term">
+        <div class="term__word">Линтер</div>
+        <p>Инструмент, который читает исходники без запуска и сообщает о подозрительных местах: стиль, неиспользуемый код, ловушки языка. Ничего не чинит сам, пока не попросишь.</p>
+        <p class="term__example">Корректор в издательстве: на полях пометки, но правки вносит автор.</p>
+      </div>
+
+      <p>В «Полке» до части VII линтер запускали руками и без конфига. Смотрим, что он говорит о настоящем проекте: двенадцать модулей в <code class="inl">app/</code> и семь файлов в <code class="inl">tests/</code>, из которых четыре — сами тесты. Всего девятнадцать файлов Python. Флаг <code class="inl">--statistics</code> печатает не каждое замечание, а счёт по правилам: по нему сразу видно, на что смотреть.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal · ruff check app tests --statistics</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ ruff check app tests --statistics
+17	B008  	[ ] function-call-in-default-argument
+6	UP017 	[*] datetime-timezone-utc
+1	BLE001	[ ] blind-except
+1	F401  	[*] unused-import
+Found 25 errors.
+[*] 7 fixable with `--fix`.</code></pre>
+      </div>
+
+      <p><code class="inl">F401</code> — реальный мусор: импорт, оставшийся от переписывания схем. Его правит сам линтер. <code class="inl">B008</code> — классическая ловушка: правило bugbear ругается на вызов функции в значении по умолчанию. В обычном Python это правда опасно, но <code class="inl">Depends(...)</code> в аргументах — штатный способ FastAPI, поэтому именно это правило в конфиге отключают. <code class="inl">UP017</code> — устаревшая запись <code class="inl">datetime.timezone.utc</code>, а <code class="inl">BLE001</code> — <code class="inl">except Exception</code>, который глушит всё подряд и прячет настоящие ошибки.</p>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Набор правил зависит от версии</div>
+        <p>У <code class="inl">ruff 0.17.6</code> набор по умолчанию шире, чем «E4, E7, E9, F» из старых руководств: в нём уже есть bugbear, isort, pyupgrade, async и security. Поэтому первый запуск «без настройки» — не эталон, а точка отсчёта. Что именно включено, видно командой <code class="inl">ruff check --show-settings</code>.</p>
+      </div>
+
+      <p>Настройки живут в том же <code class="inl">pyproject.toml</code>, рядом с зависимостями. Задаём длину строки, минимальную версию Python и явный список правил: так конфиг переживёт обновление ruff, и новые правила не начнут сыпаться в чужом пул-реквесте.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">pyproject.toml</span><span class="codecard__badge">toml</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-toml">[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC"]
+ignore = ["B008"]
+
+[tool.ruff.format]
+quote-style = "double"</code></pre>
+      </div>
+
+      <p><code class="inl">E</code> — ошибки стиля из pycodestyle, <code class="inl">F</code> — логика из pyflakes, <code class="inl">I</code> — порядок импортов, <code class="inl">B</code> — bugbear, <code class="inl">UP</code> — устаревшие конструкции, <code class="inl">ASYNC</code> — блокирующие вызовы внутри корутин. <code class="inl">target-version = "py313"</code> говорит линтеру, что минимальная поддерживаемая версия — 3.13: локальный интерпретатор может быть новее, набор правил от этого не меняется.</p>
+
+      <p>B008 и BLE001 ушли из отчёта, но чистым проект не стал: после конфига остаются девятнадцать замечаний.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal · ruff check app tests --statistics (с конфигом)</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ ruff check app tests --statistics
+9	E501 	[ ] line-too-long
+6	UP017	[*] datetime-timezone-utc
+3	E402 	[ ] module-import-not-at-top-of-file
+1	F401 	[*] unused-import
+Found 19 errors.
+[*] 7 fixable with `--fix`.</code></pre>
+      </div>
+
+      <p>Семь замечаний ruff исправит сам: шесть <code class="inl">UP017</code> заменят <code class="inl">timezone.utc</code> на <code class="inl">UTC</code>, и уйдёт неиспользуемый импорт. Заодно автоисправление пересортирует импорты после правки. Девять <code class="inl">E501</code> закроет форматтер: он разложит длинные строки по <code class="inl">line-length</code>. Три <code class="inl">E402</code> останутся — импорты, дописанные в конец тестовых файлов, надо перенести наверх руками.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal · автоисправление и формат</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ ruff check --fix app tests
+Found 25 errors (13 fixed, 12 remaining).
+
+$ ruff format app tests
+7 files reformatted, 12 files left unchanged</code></pre>
+      </div>
+
+      <p>Счётчик в первом выводе больше исходных девятнадцати, потому что ruff считает и замечания, которые сам же создал по пути: замена <code class="inl">timezone.utc</code> на <code class="inl">UTC</code> меняет строку импорта, и линтер тут же требует пересортировать её — и тут же сортирует. После форматтера длинные строки разложены, остаются три E402. Переносим импорты в начало тестовых файлов — и проект чистый:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal · проверка без правок</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ ruff check app tests
+All checks passed!
+
+$ ruff format --check app
+12 files already formatted
+
+$ ruff format --check tests
+7 files already formatted</code></pre>
+      </div>
+
+      <p>Порядок важен: сначала <code class="inl">check --fix</code>, потом <code class="inl">format</code>, иначе форматтер разложит строку, а линтер следом захочет её вернуть.</p>
+    </section>
+
+    <section class="section" id="mypy">
+      <div class="kicker">Типы</div>
+      <h2 class="h2"><span class="badge">🐍</span>mypy: то, что видно только машине</h2>
+      <p>Python не проверяет аннотации при запуске: <code class="inl">def add(x: int) -&gt; int</code> спокойно примет строку. <code class="inl">mypy</code> читает аннотации и ищет несоответствия до выполнения кода. Тесты проверяют поведение, типы — согласованность вызовов.</p>
+
+      <p>Первый сюрприз дня: на нашем проекте <code class="inl">mypy</code> без настройки проверяет двенадцать файлов и находит ровно одну ошибку. Зелёным это называть рано.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal · mypy без конфига</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ mypy app
+app/routers/links.py:43: error: Argument "total" to "LinkPage" has incompatible type "int | None"; expected "int"  [arg-type]
+Found 1 error in 1 file (checked 12 source files)</code></pre>
+      </div>
+
+      <p>Это не знак качества, а настройка по умолчанию: без флагов mypy проверяет только те функции, где аннотации уже есть, и не требует аннотировать остальное. Половина кода «нетипизирована» — и именно там ошибки, которых режим по умолчанию не видит.</p>
+
+      <div class="term">
+        <div class="term__word">--strict</div>
+        <p>Набор флагов, который включает максимум проверок: требовать аннотации у всех функций, запрещать «неявный Any», требовать параметры у <code class="inl">list</code> и <code class="inl">dict</code>, ругаться на вызовы нетипизированного кода. В <code class="inl">pyproject.toml</code> это одна строка <code class="inl">strict = true</code>.</p>
+        <p class="term__example">Не «проверь, что написано», а «покажи, где ты промолчал».</p>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">pyproject.toml · настройка mypy и pytest</span><span class="codecard__badge">toml</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-toml">[tool.mypy]
+python_version = "3.13"
+strict = true
+mypy_path = "."
+exclude = ["^tests/"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["tests"]
+pythonpath = ["."]</code></pre>
+      </div>
+
+      <p>Тесты в проверку типов не включаем: там допустимы вольности, а <code class="inl">pytest</code> и без mypy знает, что делать. Настройки pytest живут в том же файле, отдельный <code class="inl">pytest.ini</code> не нужен. <code class="inl">pythonpath = ["."]</code> нужен, чтобы <code class="inl">pytest</code> из корня проекта видел пакет <code class="inl">app</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal · mypy со strict</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ mypy app
+app/tasks.py:7: error: Missing type arguments for generic type "dict"  [type-arg]
+app/security.py:32: error: Missing type arguments for generic type "dict"  [type-arg]
+app/errors.py:23: error: Missing type arguments for generic type "dict"  [type-arg]
+app/routers/links.py:43: error: Argument "total" to "LinkPage" has incompatible type "int | None"; expected "int"  [arg-type]
+app/main.py:20: error: Function is missing a return type annotation  [no-untyped-def]
+app/main.py:20: error: Function is missing a type annotation for one or more parameters  [no-untyped-def]
+Found 6 errors in 5 files (checked 12 source files)</code></pre>
+      </div>
+
+      <p>Шесть ошибок — и ни одна не про логику. Три кода объясняют всё: <code class="inl">type-arg</code> — голый <code class="inl">dict</code> без параметров, <code class="inl">no-untyped-def</code> — у функции нет аннотаций (это middleware), <code class="inl">arg-type</code> — <code class="inl">int | None</code> подставили туда, где ждут <code class="inl">int</code>. Чинится это не «расстановкой заглушек», а нормальными типами.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/routers/links.py · было и стало</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python"># было: scalar() возвращает int | None — и «None» уезжает в арифметику
+total = await session.scalar(
+    select(func.count()).select_from(LinkRow).where(LinkRow.owner_id == user.id)
+)
+
+# стало: пустой результат — это ноль ссылок
+total = (
+    await session.scalar(
+        select(func.count()).select_from(LinkRow).where(LinkRow.owner_id == user.id)
+    )
+    or 0
+)</code></pre>
+      </div>
+
+      <p><code class="inl">int | None</code> — не украшение: mypy запомнит, что результат может быть пустым, и заставит обработать этот случай. Такую проверку чаще всего и забывают — получая <code class="inl">TypeError</code> на вычитании <code class="inl">None</code> вместо пустой страницы.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py · аннотации middleware</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python"># было: ни одного типа на ASGI-границе
+async def request_id_middleware(request, call_next):
+    ...
+
+# стало: типы у запроса, у продолжателя цепочки и у ответа
+from collections.abc import Awaitable, Callable
+
+from fastapi import Request, Response
+
+
+async def request_id_middleware(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -&gt; Response:
+    ...</code></pre>
+      </div>
+
+      <p><code class="inl">dict</code> без параметров чинится так же скучно: <code class="inl">dict[str, object]</code> в <code class="inl">app/tasks.py</code>, <code class="inl">app/security.py</code> и <code class="inl">app/errors.py</code>. После этих правок — тот же проект и та же команда:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal · после починки</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ mypy app
+Success: no issues found in 12 source files</code></pre>
+      </div>
+
+      <p>Тот же проект и команда — но теперь зелёный цвет что-то значит: <code class="inl">strict</code> включён, и «no issues» означает проверенные аннотации. Включать <code class="inl">strict</code> на старом проекте больно: там сразу сотни ошибок. Правильный путь — новый пакет или починка по файлу, начиная с самых изменяемых.</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Где бьёт strict</th><th>Пример</th><th>Что делать</th></tr></thead>
+          <tbody>
+            <tr><td><code class="inl">no-untyped-def</code></td><td><code class="inl">async def request_id_middleware(request, call_next):</code></td><td>аннотировать аргументы и возврат</td></tr>
+            <tr><td><code class="inl">type-arg</code></td><td><code class="inl">-&gt; list:</code> / <code class="inl">dict[str, object]</code></td><td>указать параметры generic-типа</td></tr>
+            <tr><td><code class="inl">arg-type</code></td><td><code class="inl">int | None</code> там, где ждут <code class="inl">int</code></td><td>обработать <code class="inl">None</code> или сузить тип</td></tr>
+            <tr><td><code class="inl">union-attr</code></td><td><code class="inl">row.title</code>, где <code class="inl">row: LinkRow | None</code></td><td>проверить на <code class="inl">None</code></td></tr>
+            <tr><td><code class="inl">return-value</code></td><td><code class="inl">-&gt; str</code>, а вернули <code class="inl">HttpUrl</code></td><td>привести тип явно: <code class="inl">str(payload.url)</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="precommit">
+      <div class="kicker">До коммита</div>
+      <h2 class="h2"><span class="badge">🪝</span>pre-commit: проверка на пороге</h2>
+      <p>Запускать три команды руками — привычка, которая заканчивается в пятницу вечером. <code class="inl">pre-commit</code> вешает проверки на момент коммита: пока хук не зелёный, <code class="inl">git commit</code> не проходит.</p>
+
+      <div class="term">
+        <div class="term__word">pre-commit</div>
+        <p>Менеджер git-хуков. Читает <code class="inl">.pre-commit-config.yaml</code>, запускает перечисленные проверки на изменённых файлах и не даёт закоммитить, пока они не пройдут. Хуки можно запустить и вручную — по всем файлам.</p>
+        <p class="term__example">Металлодетектор на входе: не «потом проверим», а «пока не пикнуло — не проходишь».</p>
+      </div>
+
+      <p>В «Полке» хуки локальные: они берут <code class="inl">ruff</code>, <code class="inl">mypy</code> и <code class="inl">pytest</code> из виртуального окружения. Версии точно совпадают с проектом, ничего не скачивается второй раз.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">.pre-commit-config.yaml</span><span class="codecard__badge">yaml</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-yaml">repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: ruff check app tests
+        language: system
+        types: [python]
+        pass_filenames: false
+      - id: ruff-format
+        name: ruff format --check
+        entry: ruff format --check app tests
+        language: system
+        types: [python]
+        pass_filenames: false
+      - id: mypy
+        name: mypy app
+        entry: mypy app
+        language: system
+        types: [python]
+        pass_filenames: false
+      - id: pytest
+        name: pytest
+        entry: pytest -q
+        language: system
+        types: [python]
+        pass_filenames: false</code></pre>
+      </div>
+
+      <p>Запуск без активированного окружения даёт честную ошибку: <code class="inl">pre-commit</code> ищет файлы в <code class="inl">PATH</code>, а там их нет.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal · забыл активировать venv</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ pre-commit run --all-files
+ruff check...............................................................Failed
+- hook id: ruff-check
+- exit code: 1
+
+Executable `ruff` not found
+
+ruff format --check......................................................Failed
+- hook id: ruff-format
+- exit code: 1
+
+Executable `ruff` not found
+
+mypy app.................................................................Failed
+- hook id: mypy
+- exit code: 1
+
+Executable `mypy` not found
+
+pytest...................................................................Failed
+- hook id: pytest
+- exit code: 1
+
+Executable `pytest` not found</code></pre>
+      </div>
+
+      <div class="tip">
+        <div class="callout__title">✅ Активируй окружение</div>
+        <p>Хук <code class="inl">language: system</code> работает с тем, что есть в <code class="inl">PATH</code>. Активируй <code class="inl">.venv</code> (или запускай <code class="inl">pre-commit</code> через <code class="inl">.venv/bin/pre-commit</code>), иначе получишь «Executable not found» даже при установленных инструментах.</p>
+      </div>
+
+      <p>Второй запуск поймал реальное расхождение: строку с <code class="inl">request_id</code> в middleware разместили вручную не по формату. Хук показал diff и не дал закоммитить.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal · хук поймал формат</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ pre-commit run --all-files
+ruff check...............................................................Passed
+ruff format --check......................................................Failed
+- hook id: ruff-format
+- exit code: 1
+
+unformatted: File would be reformatted
+  --&gt; app/main.py:23:32
+   |
+22 | ) -&gt; Response:
+   -     request.state.request_id = (
+   -         request.headers.get("X-Request-ID")
+   -         or uuid.uuid4().hex[:8]
+   -     )
+23 +     request.state.request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:8]
+24 |     response = await call_next(request)
+   |
+
+1 file would be reformatted, 18 files already formatted</code></pre>
+      </div>
+
+      <p>Лечится одной командой <code class="inl">ruff format app tests</code> — и хук снова зелёный. Дальше <code class="inl">pre-commit install</code> вешает эту проверку на <code class="inl">git commit</code>, и запускать вручную нужно только для проверки всех файлов:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal · всё зелёное</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ pre-commit run --all-files
+ruff check...............................................................Passed
+ruff format --check......................................................Passed
+mypy app.................................................................Passed
+pytest...................................................................Passed</code></pre>
+      </div>
+    </section>
+
+    <section class="section" id="ci">
+      <div class="kicker">Чистая машина</div>
+      <h2 class="h2"><span class="badge">⚙️</span>GitHub Actions: приёмка на чистой машине</h2>
+      <p>Хуки обходятся флагом <code class="inl">--no-verify</code>, а на чужой машине твоего окружения нет. Поэтому те же команды запускаются ещё раз на сервере GitHub — при каждом пуше и пул-реквесте. Файл workflow — <code class="inl">.github/workflows/ci.yml</code>. Здесь же появляется то, чего нет на ноутбуке: чистая база Postgres и порог покрытия, обещанный вчера.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">.github/workflows/ci.yml</span><span class="codecard__badge">yaml</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-yaml">name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: polka_test
+        ports:
+          - 5432:5432
+        options: &gt;-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@127.0.0.1:5432/polka_test
+      SECRET_KEY: ci-only-secret-0123456789abcdef0123456789
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Зависимости
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install ruff mypy pytest pytest-cov
+
+      - name: Линтер
+        run: |
+          ruff check app tests
+          ruff format --check app tests
+
+      - name: Типы
+        run: mypy app
+
+      - name: Тесты и покрытие
+        run: pytest --cov=app --cov-fail-under=90
+
+      - name: Сборка образа
+        run: docker build -t polka:ci .</code></pre>
+      </div>
+
+      <p><code class="inl">on</code> — когда запускать: пуш в любую ветку и пул-реквест. <code class="inl">ubuntu-latest</code> — свежая машина, которая после прогона уничтожается. <code class="inl">services.postgres</code> поднимает рядом с джобом отдельный контейнер базы: <code class="inl">DATABASE_URL</code> в <code class="inl">env</code> указывает на него, а healthcheck не даёт тестам полезть в ещё не готовую базу. <code class="inl">SECRET_KEY</code> из окружения — потому что после дня 57 конфиг без него не соберётся.</p>
+
+      <p><code class="inl">requirements.txt</code> собираем в лаборатории (шаг 0) — он поедет и в CI, и в образ дня 55. Четвёртый шаг — сборка образа. Dockerfile появится в дне 55; до этого шаг в CI заведомо красный, поэтому локально сегодня сверяем первые три проверки, а сборку добавим, когда появится файл.</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Шаг</th><th>Что делает</th><th>Зачем</th></tr></thead>
+          <tbody>
+            <tr><td><code class="inl">checkout</code></td><td>клонирует код на чистую машину</td><td>проверяется именно то, что уехало в репозиторий</td></tr>
+            <tr><td><code class="inl">setup-python</code></td><td>ставит Python 3.13 и кэш pip</td><td>версия задана явно, кэш экономит минуты</td></tr>
+            <tr><td><code class="inl">postgres</code></td><td>поднимает PostgreSQL 16 с тестовой базой</td><td>тестам нужна настоящая база, как локально</td></tr>
+            <tr><td><code class="inl">pip install</code></td><td>ставит <code class="inl">requirements.txt</code> и dev-инструменты</td><td>список зависимостей — часть кода</td></tr>
+            <tr><td><code class="inl">ruff</code></td><td><code class="inl">check</code> и <code class="inl">format --check</code></td><td>стиль и мусор ловятся до тестов</td></tr>
+            <tr><td><code class="inl">mypy</code></td><td>проверка типов пакета <code class="inl">app</code></td><td>контракты между модулями</td></tr>
+            <tr><td><code class="inl">pytest</code></td><td>тесты API и порог покрытия 90%</td><td>поведение на тестовой базе, регрессии</td></tr>
+            <tr><td><code class="inl">docker build</code></td><td>собирает образ</td><td>проверяется, что проект собирается с нуля</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Чем это отличается от «у меня работает»? Локально Python 3.15.2, в CI — 3.13: на раннере GitHub стабильный 3.13, локально новее. В <code class="inl">pyproject.toml</code> поэтому стоит <code class="inl">requires-python = "&gt;=3.13"</code> — обе версии проходят, а ruff и mypy целятся в минимальную. Локально в окружении могли остаться пакеты от экспериментов, в CI их нет. Локально есть <code class="inl">.env</code>, в CI его нет. Локально кэши и история твои, в CI — чистый пользователь.</p>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ CI здесь не запускался</div>
+        <p>У нас нет GitHub-раннера и аккаунта для этого курса. Workflow написан по документации GitHub Actions, но не исполнялся — ниже мы прогнали ровно те же команды локально, на этой машине. Это честная репетиция, а не отчёт о зелёной галочке на GitHub.</p>
+      </div>
+
+      <figure class="art">
+        <img src="assets/maps/test-pipeline.svg" alt="Схема конвейера проверок: локально pytest, ruff и mypy, затем те же шаги в CI — ruff, mypy, pytest и сборка образа" width="1000" height="720" loading="lazy">
+        <figcaption>Один и тот же набор проверок: сначала на своей машине, потом на чистой машине CI.</figcaption>
+      </figure>
+
+      <p>Правило простое: если команда есть в workflow, она должна выполняться локально одной строкой. Тогда «упало в CI» — реальная проблема, а не «другая вселенная».</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal · локально те же команды</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ ruff check app tests &amp;&amp; ruff format --check app &amp;&amp; ruff format --check tests &amp;&amp; mypy app &amp;&amp; pytest -q
+All checks passed!
+12 files already formatted
+7 files already formatted
+Success: no issues found in 12 source files
+......................................                                   [100%]
+38 passed in 3.67s
+
+$ pytest --cov=app --cov-fail-under=90 -q --cov-report=
+......................................                                   [100%]
+================================ tests coverage ================================
+_______________ coverage: platform darwin, python 3.15.2-final-0 _______________
+
+Required test coverage of 90% reached. Total coverage: 95.70%
+38 passed in 3.71s</code></pre>
+      </div>
+
+      <p>Вся эта пачка — и есть «CI» руками, и порог покрытия из дня 53 здесь уже работает: 95,7% выше девяноста. CI запустит те же команды без тебя и не даст влить красный пул-реквест. Потому порядок в файле и совпадает с порядком команд: сначала дешёвый ruff, потом mypy, потом тесты.</p>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Руками</div>
+      <h2 class="h2"><span class="badge">🧪</span>Лаборатория: три инструмента на «Полке»</h2>
+      <p>Повтори на своём проекте: сначала почини замечания линтера, потом включи strict и разберись с типами, в конце прогони всё одной строкой.</p>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal · порядок работы</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash"># 0. список зависимостей — он поедет и в CI, и в образ дня 55
+pip freeze &gt; requirements.txt
+
+# 1. смотрим, что не так
+ruff check app tests
+ruff format --check app tests
+
+# 2. безопасные правки
+ruff check --fix app tests
+ruff format app tests
+
+# 3. типы
+mypy app
+
+# 4. тесты и покрытие
+pytest --cov=app --cov-fail-under=90
+
+# 5. всё вместе, как в CI
+ruff check app tests &amp;&amp; ruff format --check app tests &amp;&amp; mypy app &amp;&amp; pytest -q</code></pre>
+      </div>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Почему проверки врут</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ mypy зелёный, но ничего не проверял</div>
+          <div class="error-card__row"><b>Причина:</b> нет <code class="inl">strict = true</code> — mypy пропускает функции без аннотаций и не требует типов у <code class="inl">list</code>.</div>
+          <div class="error-card__row"><b>Лечение:</b> включить strict и посмотреть на реальное число ошибок до того, как радоваться Success.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ B008 на FastAPI-зависимостях</div>
+          <div class="error-card__row"><b>Причина:</b> bugbear запрещает вызовы в значениях по умолчанию, а <code class="inl">Depends(get_session)</code> — ровно такой вызов.</div>
+          <div class="error-card__row"><b>Лечение:</b> <code class="inl">ignore = ["B008"]</code> в конфиге ruff: для FastAPI это не ошибка.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Executable `ruff` not found в pre-commit</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">language: system</code> ищет инструменты в <code class="inl">PATH</code>, а виртуальное окружение не активировано.</div>
+          <div class="error-card__row"><b>Лечение:</b> активировать <code class="inl">.venv</code> или вызывать <code class="inl">.venv/bin/pre-commit</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Хук pytest пишет «files were modified»</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">pytest</code> создал <code class="inl">.pytest_cache</code>, а каталог не в <code class="inl">.gitignore</code> — хук считает, что проверка изменила файлы.</div>
+          <div class="error-card__row"><b>Лечение:</b> добавить кэши линтеров и pytest в <code class="inl">.gitignore</code>: <code class="inl">.pytest_cache/</code>, <code class="inl">.ruff_cache/</code>, <code class="inl">.mypy_cache/</code>.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 35 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Поставь «Полку» на рельсы проверок.</b> Настрой ruff и mypy, добавь pre-commit и workflow, прогони всё локально.</p>
+        <ul class="criteria">
+          <li><code class="inl">ruff check app tests</code> и <code class="inl">ruff format --check app tests</code> проходят без правок.</li>
+          <li>В <code class="inl">pyproject.toml</code> заданы <code class="inl">line-length</code>, <code class="inl">target-version = "py313"</code>, <code class="inl">select</code> и <code class="inl">ignore = ["B008"]</code> с комментарием, почему.</li>
+          <li><code class="inl">mypy app</code> со <code class="inl">strict = true</code> — <code class="inl">Success: no issues found</code>.</li>
+          <li><code class="inl">.pre-commit-config.yaml</code> с четырьмя хуками: ruff check, ruff format, mypy, pytest.</li>
+          <li><code class="inl">.github/workflows/ci.yml</code>: сервис <code class="inl">postgres:16</code>, <code class="inl">DATABASE_URL</code> и <code class="inl">SECRET_KEY</code> в <code class="inl">env</code>, установка <code class="inl">requirements.txt</code> и dev-инструментов, ruff, mypy, <code class="inl">pytest --cov-fail-under=90</code>, сборка образа.</li>
+          <li>Три проверки workflow локально дают зелёный результат; <code class="inl">requirements.txt</code> собран.</li>
+        </ul>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>добавили неиспользуемый импорт</td><td><code class="inl">ruff check app tests</code> вернул <code>F401</code> и код выхода 1</td></tr>
+              <tr><td>строка длиннее <code class="inl">line-length</code></td><td><code>E501</code> в отчёте ruff</td></tr>
+              <tr><td>функция без аннотации</td><td><code class="inl">mypy app</code> вернул <code>no-untyped-def</code></td></tr>
+              <tr><td>покрытие ниже 90%</td><td><code class="inl">pytest --cov-fail-under=90</code> завершился с кодом 1</td></tr>
+              <tr><td>коммит с ошибкой ruff</td><td>pre-commit не дал закоммитить</td></tr>
+              <tr><td>все проверки чистые</td><td>четыре <code class="inl">Passed</code> и <code class="inl">pytest</code> зелёный</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">pyproject.toml</span><span class="codecard__badge">toml</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-toml">[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC"]
+ignore = ["B008"]  # Depends() в аргументах — штатный паттерн FastAPI
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+mypy_path = "."
+exclude = ["^tests/"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["tests"]
+pythonpath = ["."]</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">.pre-commit-config.yaml</span><span class="codecard__badge">yaml</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-yaml">repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: ruff check app tests
+        language: system
+        types: [python]
+        pass_filenames: false
+      - id: ruff-format
+        name: ruff format --check
+        entry: ruff format --check app tests
+        language: system
+        types: [python]
+        pass_filenames: false
+      - id: mypy
+        name: mypy app
+        entry: mypy app
+        language: system
+        types: [python]
+        pass_filenames: false
+      - id: pytest
+        name: pytest
+        entry: pytest -q
+        language: system
+        types: [python]
+        pass_filenames: false</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Проверка</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-bash">$ pre-commit run --all-files
+ruff check...............................................................Passed
+ruff format --check......................................................Passed
+mypy app.................................................................Passed
+pytest...................................................................Passed</code></pre>
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 3 минуты · что произойдёт</div>
+      <p>Ответь: (1) что вернёт <code class="inl">ruff check app tests</code>, если в файле остался неиспользуемый импорт; (2) чему равен код выхода <code class="inl">ruff format --check app tests</code> на неотформатированном файле; (3) что покажет <code class="inl">mypy app</code> без strict на коде без аннотаций; (4) почему pre-commit не видит ruff; (5) какую команду запустить, чтобы исправить формат?</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>(1) <code class="inl">F401</code>, <code class="inl">Found 1 error</code>, код 1; (2) код 1 и список файлов, которые надо переформатировать; (3) <code class="inl">Success: no issues found</code> — потому что проверять нечего; (4) не активировано виртуальное окружение, инструмента нет в <code class="inl">PATH</code>; (5) <code class="inl">ruff format app tests</code>.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li><code class="inl">ruff check</code> ищет проблемы, <code class="inl">ruff format</code> приводит код к одному виду; <code class="inl">--check</code> — режим без правок.</li>
+        <li>Правила и длину строки задаём явно в <code class="inl">pyproject.toml</code>; <code class="inl">B008</code> для FastAPI отключаем.</li>
+        <li>Без <code class="inl">strict</code> mypy часто зелёный просто потому, что не проверяет нетипизированный код.</li>
+        <li><code class="inl">pre-commit</code> ловит проблемы до коммита, но требует активированного окружения.</li>
+        <li>CI прогоняет те же команды на чистой машине с другой версией Python — поэтому локальный зелёный не гарантирует серверный.</li>
+        <li>Порядок проверок: ruff → mypy → pytest, от дешёвого к дорогому.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 55</div>
+        <p>Проверки зелёные, но приложение по-прежнему живёт только там, где ты вручную поставил Python, Postgres и Redis. У нового человека на это уйдёт вечер, а у сервера — другой набор версий.</p>
+        <p>Завтра — Docker: соберём «Полку» в образ, разделим сборку и запуск на два этапа, поднимем app + db + redis одной командой и проверим, что данные переживают перезапуск.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 54 · «Линтеры и CI»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+</body>
+</html>

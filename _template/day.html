@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День NN. Название — Не жди</title>
+<meta name="description" content="ОДНА ФРАЗА: о чём день и что читатель унесёт.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+</head>
+<body data-page="day-NN" data-part="N">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num">НЖ</span>
+      <span class="brand__title">Не жди<small>День NN · короткая тема</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>NN</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День NN · Часть N. Название части</div>
+      <h1>Название дня</h1>
+      <p class="dayhead__lead">Лид: 2–3 предложения. Что читатель поймёт к концу дня и зачем это в «Полке».</p>
+      <div class="meta">
+        <span class="chip">⏱ 35–40 минут</span>
+        <span class="chip">🧰 тема</span>
+        <span class="chip">🧪 лаборатория</span>
+        <span class="chip">🎯 задача</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Реплика Оси: зачем этот день и что будет больно.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <ol>
+        <li>Вопрос из вчерашнего дня. <details><summary>Показать ответ</summary><p>Ответ.</p></details></li>
+        <li>Вопрос из 3 дней назад. <details><summary>Показать ответ</summary><p>Ответ.</p></details></li>
+        <li>Вопрос из неделю назад. <details><summary>Показать ответ</summary><p>Ответ.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="s1">
+      <div class="kicker">Раздел</div>
+      <h2 class="h2"><span class="badge">💡</span>Заголовок раздела</h2>
+      <p>Текст: короткие абзацы по 2–4 строки.</p>
+      <div class="term">
+        <div class="term__word">Термин</div>
+        <p>Определение.</p>
+        <p class="term__example">Пример/аналогия.</p>
+      </div>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Руками</div>
+      <h2 class="h2"><span class="badge">🧪</span>Лаборатория</h2>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">echo "команда"</code></pre>
+      </div>
+      <p>Что увидишь и почему.</p>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Ошибки</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ Ошибка</div>
+          <div class="error-card__row"><b>Причина:</b> …</div>
+          <div class="error-card__row"><b>Лечение:</b> …</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">10 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p>Что сделать.</p>
+        <ul class="criteria">
+          <li>Критерий приёмки.</li>
+        </ul>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <p>Решение.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 3 минуты</div>
+      <p>Упражнение.</p>
+      <details><summary>Проверить себя</summary><p>Ответ.</p></details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>Пункт.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день NN+1</div>
+        <p>Что будет завтра и зачем.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День NN · «Название»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a></span>
+    </footer>
+  </div>
+</main>
+</body>
+</html>
