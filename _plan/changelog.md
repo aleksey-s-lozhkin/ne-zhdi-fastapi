@@ -219,3 +219,10 @@ PWA под подкаталогом: scope `…/ne-zhdi-fastapi/`, кэш 102 ф
   canonical-ссылки и этот единственный внешний скрипт.
 - `tools/indexnow.cjs` + ключ `site/<key>.txt` — отправка всех URL в Bing/Yandex/Seznam
   через IndexNow после публикации (запускается вручную, требует доступ к api.indexnow.org).
+- IndexNow: отправлены все 66 URL (ответ 202, ключ `site/1f035fa48bac72c9203055db8124b023.txt`
+  доступен по живому URL) — поисковики Bing/Yandex/Seznam получили карту сайта.
+- Проверка живого сайта после выкладки: sitemap/robots/og-cover — 200, JSON-LD разбирается
+  (`Course` + `WebSite`), canonical на каждой странице; PWA не сломалась: 0 ошибок
+  установки, SW active, офлайн-кэш 112 файлов. Единственный неудачный запрос в headless —
+  сам beacon Cloudflare (в песочнице нет DNS на static.cloudflareinsights.com); в браузере
+  пользователя он либо грузится, либо тихо игнорируется — на страницу не влияет.
