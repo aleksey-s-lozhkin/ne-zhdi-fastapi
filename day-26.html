@@ -1,0 +1,561 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 26. SQL и Postgres — Не жди</title>
+<meta name="description" content="PostgreSQL вместо списка в памяти: кластер Postgres, createdb и psql, таблица links руками, типы serial/text/timestamptz, ключи и индексы, BEGIN/ROLLBACK, EXPLAIN, данные после рестарта.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-26.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="День 26. SQL и Postgres — Не жди">
+<meta property="og:description" content="PostgreSQL вместо списка в памяти: кластер Postgres, createdb и psql, таблица links руками, типы serial/text/timestamptz, ключи и индексы, BEGIN/ROLLBACK, EXPLAIN, данные после рестарта.">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-26.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="День 26. SQL и Postgres — Не жди">
+<meta name="twitter:description" content="PostgreSQL вместо списка в памяти: кластер Postgres, createdb и psql, таблица links руками, типы serial/text/timestamptz, ключи и индексы, BEGIN/ROLLBACK, EXPLAIN, данные после рестарта.">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="day-26" data-part="4">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 26 · SQL и Postgres</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>26</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 26 · Часть IV. Данные</div>
+      <h1>SQL и Postgres</h1>
+      <p class="dayhead__lead">«Полка v1» держит ссылки в списке Python: перезапустил сервер — данные исчезли. Часть IV начинается с замены памяти на настоящую базу. Сегодня — никакой ORM: поднимем Postgres, заведём таблицу руками и поймём, какой SQL будут генерировать библиотеки дальше.</p>
+      <div class="meta">
+        <span class="chip">⏱ 35–40 минут · урок</span>
+        <span class="chip">🐘 PostgreSQL 14</span>
+        <span class="chip">🧪 psql и SQL</span>
+        <span class="chip">🎯 задача: таблица links</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Пока гостей было двое, я писал заказы на грифельной доске. Утром доска чистая — и никто не помнит, что вчера заказывали.</p>
+        <p>Сегодня привозят шкаф с полками: на каждой полке — своя таблица, у каждой записи — номер. Доска остаётся для мелочей, учёт переезжает в шкаф.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Три вопроса из части III. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Что случится со ссылками после перезапуска uvicorn? <details><summary>Показать ответ</summary><p>Они исчезнут: <code class="inl">LINKS</code> жил в памяти процесса. Созданные ссылки восстановятся до двух начальных из кода.</p></details></li>
+        <li>Где «Полка» хранила данные к концу дня 25? <details><summary>Показать ответ</summary><p>В памяти: <code class="inl">LinkRepo</code> с обычным списком словарей или Pydantic-моделей. Никакого диска, никакой базы.</p></details></li>
+        <li>Зачем в репозитории были методы <code class="inl">all/get/add/update/delete</code>? <details><summary>Показать ответ</summary><p>Чтобы HTTP-слой не знал, где именно лежат данные. Сегодня мы поменяем «где», не трогая эндпоинты.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="why">
+      <div class="kicker">Зачем</div>
+      <h2 class="h2"><span class="badge">💾</span>Память кончается при рестарте</h2>
+      <p>Список в памяти хорош ровно до первого перезапуска. За ним — ещё несколько стен: два процесса uvicorn не увидят ссылки друг друга, а при деплое новая версия кода стартует с пустым списком. Пользователь создал закладку, вернулся через день — и она исчезла.</p>
+      <p>База данных решает три задачи сразу. Хранит данные на диске и переживает рестарт. Даёт доступ нескольким процессам и клиентам через один сервер. Умеет искать и фильтровать без того, чтобы гонять всё содержимое в Python.</p>
+      <p>Есть и четвёртая: транзакции. Можно изменить несколько записей так, что либо сохранятся все изменения, либо ни одного. Это пригодится, когда ссылка и её теги должны появиться вместе.</p>
+
+      <div class="term">
+        <div class="term__word">СУБД</div>
+        <p>Система управления базами данных — сервер, который хранит данные, следит за целостностью и выполняет SQL-запросы. PostgreSQL — одна из таких систем.</p>
+        <p class="term__example">Шкаф с картотекой и кладовщиком: шкаф хранит, кладовщик находит и следит за порядком.</p>
+      </div>
+
+      <p>Postgres выбран не «потому что модно»: он бесплатный, ставится одной командой, поддерживает настоящие транзакции и богатые типы — JSON, массивы, интервалы. Для «Полки» хватит базовых: строка, число, флаг, время.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Когда базы ещё не нужно</div>
+        <p>Если данных десятки и они не важны — хватит файла JSON. База добавляет сервер, схему, бэкапы и миграции. Но как только появляется «создал и вернулся» — пора в базу.</p>
+      </div>
+    </section>
+
+    <section class="section" id="start">
+      <div class="kicker">Запуск</div>
+      <h2 class="h2"><span class="badge">🚀</span>Кластер и psql</h2>
+      <p>В этой части курса Postgres ставится локально: тот же сервер, что у тебя на машине и на боевом хосте, без Docker-слоя. На macOS через Homebrew:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">brew install postgresql@14
+psql --version</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">psql (PostgreSQL) 14.20 (Homebrew)</code></pre>
+      </div>
+
+      <p>Установка — это только бинарники. Нужен ещё кластер: папка с данными и конфигами, которой управляет один серверный процесс. Для учёбы поднимем отдельный кластер в <code class="inl">/tmp</code> на порту <b>5544</b>. Не 5432: стандартный порт может быть занят другим Postgres, а этот мы точно узнаем.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">initdb -D /tmp/pg-a -U postgres --auth=trust
+pg_ctl -D /tmp/pg-a -o "-p 5544 -k /tmp" -l /tmp/pg-a.log start
+createdb -h 127.0.0.1 -p 5544 -U postgres polka</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">syncing data to disk ... ok
+
+Success. You can now start the database server using:
+
+    pg_ctl -D /tmp/pg-a -l logfile start
+
+waiting for server to start.... done
+server started</code></pre>
+      </div>
+
+      <div class="term">
+        <div class="term__word">Кластер</div>
+        <p>Папка с данными и настройками одного сервера Postgres плюс сам процесс. Один кластер может содержать несколько баз данных, но управляется как одно целое.</p>
+        <p class="term__example">Отдельный филиал склада: свой подвал, свои стеллажи, свой кладовщик.</p>
+      </div>
+
+      <div class="term">
+        <div class="term__word">psql</div>
+        <p>Клиент командной строки для Postgres. Через него отправляют SQL-запросы, смотрят структуру таблиц и данные.</p>
+        <p class="term__example">Телефонная трубка к кладовщику: говоришь запрос — получаешь ответ.</p>
+      </div>
+
+      <p>Флаг <code class="inl">--auth=trust</code> означает «верить любому локальному подключению без пароля». Для одноразового кластера в <code class="inl">/tmp</code> это удобно и безопасно: снаружи он не открыт. В настоящем проекте так нельзя — там пароли и роли.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">psql -h 127.0.0.1 -p 5544 -U postgres -d polka</code></pre>
+      </div>
+
+      <p>Мы внутри интерактивной сессии. Строка приглашения <code class="inl">polka=#</code> говорит, к какой базе подключены. Выход — <code class="inl">\q</code>. Первое, что стоит проверить: список таблиц.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">psql</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">polka=# \dt
+Did not find any relations.</code></pre>
+      </div>
+    </section>
+
+    <section class="section" id="ddl">
+      <div class="kicker">Схема</div>
+      <h2 class="h2"><span class="badge">🏗️</span>Таблица links руками</h2>
+      <p>Таблица — это набор строк с одинаковыми колонками. Колонка объявляет тип и правила: обязательна ли, есть ли значение по умолчанию. Создаём таблицу для ссылок.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">schema.sql · фрагмент</span><span class="codecard__badge">sql</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-sql">CREATE TABLE links (
+  id          serial primary key,
+  url         text not null unique,
+  title       text not null,
+  description text,
+  is_public   boolean not null default false,
+  created_at  timestamptz not null default now()
+);</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">CREATE TABLE</code></pre>
+      </div>
+
+      <p>Разберём типы. <code class="inl">serial</code> — не отдельный тип хранения, а сокращение: целое число с автоинкрементом, за которым стоит последовательность. <code class="inl">text</code> — строка без ограничения длины; в Postgres нет смысла брать <code class="inl">varchar(255)</code> «на всякий случай». <code class="inl">timestamptz</code> — момент времени с часовым поясом, а <code class="inl">now()</code> подставляет текущий момент при вставке.</p>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Тип</th><th>Что хранит</th><th>Почему такой</th></tr></thead>
+          <tbody>
+            <tr><td><code>serial</code></td><td>число с автоинкрементом</td><td>id выдаётся сервером, руками не считаем</td></tr>
+            <tr><td><code>text</code></td><td>строку любой длины</td><td>URL и описания не имеют разумного лимита</td></tr>
+            <tr><td><code>boolean</code></td><td>true/false</td><td>признак «публичная» с дефолтом false</td></tr>
+            <tr><td><code>timestamptz</code></td><td>дату и время с зоной</td><td>один момент, а показывать можно в любой зоне</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Посмотрим, что получилось на самом деле. Метакоманда <code class="inl">\d+</code> показывает колонки, типы, значения по умолчанию и индексы — это твоя карта таблицы.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">psql · фрагмент</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">polka=# \d+ links
+                                 Table "public.links"
+   Column    |           Type           | Nullable | Default
+-------------+--------------------------+----------+-----------------------------------
+ id          | integer                  | not null | nextval('links_id_seq'::regclass)
+ url         | text                     | not null |
+ title       | text                     | not null |
+ description | text                     |          |
+ is_public   | boolean                  | not null | false
+ created_at  | timestamp with time zone | not null | now()
+Indexes:
+    "links_pkey" PRIMARY KEY, btree (id)
+    "links_url_key" UNIQUE CONSTRAINT, btree (url)</code></pre>
+      </div>
+
+      <div class="term">
+        <div class="term__word">Ключ и индекс</div>
+        <p>Первичный ключ (<code class="inl">primary key</code>) делает колонку уникальной и непустой. Уникальное ограничение (<code class="inl">unique</code>) запрещает повторы. Оба автоматически получают индекс — структуру для быстрого поиска.</p>
+        <p class="term__example">Номерки в гардеробе: номер уникален, и по нему сразу находят пальто, не перебирая все.</p>
+      </div>
+
+      <p>Обрати внимание на <code class="inl">links_url_key</code>: Postgres сам создал уникальный индекс по <code class="inl">url</code>. Это не украшение — на дне 34 он поймает попытку вставить дубликат и превратится в <code class="inl">IntegrityError</code>. А ещё он ускорит поиск по URL: индекс — это не только запрет, но и скорость.</p>
+
+      <p>Про ключ <code class="inl">id</code> и последовательность: значение выдаёт сервер, а не Python. Значит, две вставки из разных процессов не получат один и тот же номер. Это первая причина, по которой база лучше списка.</p>
+    </section>
+
+    <section class="section" id="data">
+      <div class="kicker">Данные</div>
+      <h2 class="h2"><span class="badge">✍️</span>INSERT, SELECT, ROLLBACK</h2>
+      <p>Вставим две ссылки и прочитаем их.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">psql</span><span class="codecard__badge">sql</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-sql">INSERT INTO links (url, title, description) VALUES
+  ('https://fastapi.tiangolo.com/', 'FastAPI', 'Документация'),
+  ('https://www.python.org/', 'Python', NULL);</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">INSERT 0 2</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">psql</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">polka=# SELECT id, title, url, is_public, created_at FROM links ORDER BY id;
+ id |  title  |              url              | is_public |          created_at
+----+---------+-------------------------------+-----------+-------------------------------
+  1 | FastAPI | https://fastapi.tiangolo.com/ | f         | 2026-12-01 21:39:53.169166+03
+  2 | Python  | https://www.python.org/       | f         | 2026-12-01 21:39:53.169166+03
+(2 rows)</code></pre>
+      </div>
+
+      <p>Мы не передавали <code class="inl">id</code>, <code class="inl">is_public</code> и <code class="inl">created_at</code> — их подставили правила таблицы. Значения <code class="inl">f</code> и время с <code class="inl">+03</code> — уже настоящие данные из базы, а не из Python.</p>
+
+      <p>Теперь главное: <b>транзакция</b>. Это группа команд, которая применяется целиком или не применяется вовсе. Начнём транзакцию, вставим строку и откатим её.</p>
+
+      <div class="term">
+        <div class="term__word">Транзакция</div>
+        <p>Группа изменений, которые фиксируются вместе (<code class="inl">COMMIT</code>) или отменяются вместе (<code class="inl">ROLLBACK</code>). Пока транзакция не завершена, другие сессии изменений не видят.</p>
+        <p class="term__example">Заказ целиком: либо все блюда унесли на стол, либо весь поднос вернули на кухню.</p>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">psql</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">polka=# BEGIN;
+BEGIN
+polka=# INSERT INTO links (url, title) VALUES ('https://example.com/tmp', 'Временная');
+INSERT 0 1
+polka=# SELECT count(*) FROM links;
+ count
+-------
+     3
+(1 row)
+
+polka=# ROLLBACK;
+ROLLBACK
+polka=# SELECT count(*) FROM links;
+ count
+-------
+     2
+(1 row)</code></pre>
+      </div>
+
+      <p>Внутри транзакции строка видна только своему соединению — поэтому счётчик в выводе стал 3. Другая сессия, заглянувшая в базу между <code class="inl">INSERT</code> и <code class="inl">ROLLBACK</code>, увидела бы 2: незакоммиченные строки ей не видны. После <code class="inl">ROLLBACK</code> строки нет и у нас. Представь, что приложение упало между вставкой ссылки и вставкой её тегов: транзакция откатит всё, и «полуссылки» в базе не останется.</p>
+
+      <p>Что ещё умеет база — не давать сохранить мусор. Попробуем вставить тот же URL ещё раз:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">ERROR:  duplicate key value violates unique constraint "links_url_key"
+DETAIL:  Key (url)=(https://www.python.org/) already exists.</code></pre>
+      </div>
+
+      <p>Ошибка пришла от Postgres, а не от Python. Позже SQLAlchemy завернёт её в своё исключение, а FastAPI превратит в <code class="inl">409</code>. Пока запомним: уникальность — это правило базы, оно работает даже если клиент «забыл» проверить.</p>
+    </section>
+
+    <section class="section" id="index">
+      <div class="kicker">План</div>
+      <h2 class="h2"><span class="badge">🔎</span>Индекс и EXPLAIN</h2>
+      <p>Посмотрим, как база ищет строки. Сначала наполним таблицу — на двух строках оптимизатору неинтересно, он всё равно прочитает целиком.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">psql</span><span class="codecard__badge">sql</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-sql">INSERT INTO links (url, title)
+SELECT 'https://example.com/' || g, 'Example ' || g
+FROM generate_series(1, 1000) g;
+ANALYZE links;</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">INSERT 0 1000
+ANALYZE</code></pre>
+      </div>
+
+      <p><code class="inl">EXPLAIN</code> показывает план запроса, не выполняя его. Сравним поиск по индексированному полю и по полю без индекса.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">psql</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">polka=# EXPLAIN SELECT * FROM links WHERE url = 'https://example.com/999';
+                                 QUERY PLAN
+----------------------------------------------------------------------------
+ Index Scan using links_url_key on links  (cost=0.28..8.29 rows=1 width=72)
+   Index Cond: (url = 'https://example.com/999'::text)
+(2 rows)
+
+polka=# EXPLAIN SELECT * FROM links WHERE description = 'Документация';
+                      QUERY PLAN
+-------------------------------------------------------
+ Seq Scan on links  (cost=0.00..23.52 rows=1 width=72)
+   Filter: (description = 'Документация'::text)
+(2 rows)</code></pre>
+      </div>
+
+      <p><code class="inl">Index Scan</code> — база открыла индекс и сразу нашла нужную строку. <code class="inl">Seq Scan</code> — читает таблицу целиком и проверяет каждую строку. Разница на тысяче строк незаметна, на миллионе — огромна.</p>
+
+      <div class="term">
+        <div class="term__word">Индекс</div>
+        <p>Структура (чаще всего btree), которая хранит отсортированные значения колонки и ссылки на строки. Ускоряет поиск и сортировку, но занимает место и замедляет вставку.</p>
+        <p class="term__example">Алфавитный указатель в книге: не листаешь все страницы, чтобы найти слово.</p>
+      </div>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Индекс — не бесплатно</div>
+        <p>Каждая вставка обновляет и таблицу, и индексы. Поэтому индекс ставят под конкретные запросы, а не «на все колонки». У нас пока два индекса: по первичному ключу и по <code class="inl">url</code>, и оба нужны.</p>
+      </div>
+    </section>
+
+    <section class="section" id="persist">
+      <div class="kicker">Надёжность</div>
+      <h2 class="h2"><span class="badge">🔁</span>Данные переживают рестарт</h2>
+      <p>Главная проверка дня: остановим сервер и запустим снова. Данные должны остаться на месте.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">pg_ctl -D /tmp/pg-a restart -m fast -o "-p 5544 -k /tmp" -l /tmp/pg-a.log
+psql -h 127.0.0.1 -p 5544 -U postgres -d polka -c "SELECT count(*) AS links_after_restart FROM links;"</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">waiting for server to shut down.... done
+server stopped
+waiting for server to start.... done
+server started
+ links_after_restart
+---------------------
+                1002
+(1 row)</code></pre>
+      </div>
+
+      <p>Строки на месте. Для «Полки» это означает: репозиторий можно переписать на базу, не меняя HTTP-контракт, а пользователь перестанет терять закладки. С этого дня база — источник правды, а Python-словари — только промежуточный формат.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Кластер в /tmp — только для учёбы</div>
+        <p>Данные в <code class="inl">/tmp</code> могут исчезнуть после перезагрузки или очистки. Для настоящего проекта папку кластера выбирают в домашней директории и делают бэкапы. Нам достаточно, чтобы пережить <code class="inl">pg_ctl restart</code>.</p>
+      </div>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Лаборатория</div>
+      <h2 class="h2"><span class="badge">🧪</span>Свой SQL-сеанс</h2>
+      <p>Повтори всё руками: заведи базу, создай таблицу, вставь строки, откати одну, посмотри структуру и план. Команды собирай сам, подсказки — в таблице.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">psql</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">polka=# \dt           -- какие таблицы есть
+polka=# \d+ links     -- структура таблицы
+polka=# \l           -- какие базы есть
+polka=# \q           -- выйти</code></pre>
+      </div>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Что проверить</th><th>Ожидание</th></tr></thead>
+          <tbody>
+            <tr><td><code>\dt</code> после <code>CREATE TABLE</code></td><td><code>public | links | table</code></td></tr>
+            <tr><td><code>\d+ links</code></td><td>6 колонок, <code>links_pkey</code> и <code>links_url_key</code></td></tr>
+            <tr><td>Вставка без <code>id</code></td><td>Номер выдаётся сам, <code>created_at</code> заполнен</td></tr>
+            <tr><td><code>BEGIN</code> … <code>ROLLBACK</code></td><td>Строка была видна внутри, после отката исчезла</td></tr>
+            <tr><td>Повтор <code>url</code></td><td>Ошибка <code>unique constraint</code></td></tr>
+            <tr><td><code>EXPLAIN</code> по <code>url</code> и <code>description</code></td><td><code>Index Scan</code> против <code>Seq Scan</code></td></tr>
+            <tr><td><code>pg_ctl restart</code></td><td>Строки на месте</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Четыре ошибки при старте</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ connection to server ... failed: Connection refused</div>
+          <div class="error-card__row"><b>Причина:</b> сервер Postgres не запущен или ты стучишься не на тот порт. <code class="inl">pg_ctl start</code> не выполнялся, либо кластер слушает другой порт.</div>
+          <div class="error-card__row"><b>Лечение:</b> <code class="inl">pg_ctl -D /tmp/pg-a status</code>, затем <code class="inl">start</code> с тем же <code class="inl">-p</code>, что и в <code class="inl">psql</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ FATAL: database "polkaa" does not exist</div>
+          <div class="error-card__row"><b>Причина:</b> опечатка в имени базы. Postgres запущен, но базы с таким именем в кластере нет.</div>
+          <div class="error-card__row"><b>Лечение:</b> посмотреть список через <code class="inl">\l</code> или создать базу: <code class="inl">createdb -h 127.0.0.1 -p 5544 -U postgres polka</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ relation "links" already exists</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">CREATE TABLE</code> запущен второй раз. Таблица уже есть, Postgres не перезаписывает её молча.</div>
+          <div class="error-card__row"><b>Лечение:</b> либо <code class="inl">DROP TABLE links;</code> и создать заново, либо не запускать DDL повторно. Для повторяемых скриптов позже возьмём миграции.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ initdb: directory "/tmp/pg-a" exists but is not empty</div>
+          <div class="error-card__row"><b>Причина:</b> кластер уже инициализирован. <code class="inl">initdb</code> отказывается затирать существующие данные.</div>
+          <div class="error-card__row"><b>Лечение:</b> если нужен новый кластер — другая папка (<code class="inl">/tmp/pg-b</code>). Если тот же — просто запускай <code class="inl">pg_ctl start</code>.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 25 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Заведи базу «Полки» и таблицу ссылок.</b> Подними кластер, создай базу <code class="inl">polka</code>, сохрани DDL в файл <code class="inl">schema.sql</code> в проекте и выполни его. Вставь три ссылки, проверь структуру и откат транзакции.</p>
+        <ul class="criteria">
+          <li>Кластер запущен на порту 5544, база <code class="inl">polka</code> существует.</li>
+          <li>Файл <code class="inl">schema.sql</code> содержит <code class="inl">CREATE TABLE links</code> с колонками <code>id, url, title, description, is_public, created_at</code>.</li>
+          <li><code>url</code> — <code>text not null unique</code>, <code>is_public</code> — с дефолтом <code>false</code>, <code>created_at</code> — <code>timestamptz</code> с <code>now()</code>.</li>
+          <li>В таблице три строки, вставленные без указания <code>id</code>.</li>
+          <li>Проверены <code>\d+ links</code>, <code>BEGIN</code>/<code>ROLLBACK</code> и <code>EXPLAIN</code>.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td><code>psql -f schema.sql</code></td><td><code>CREATE TABLE</code>, таблица появилась в <code>\dt</code></td></tr>
+              <tr><td><code>SELECT count(*) FROM links;</code></td><td>3</td></tr>
+              <tr><td>Повторная вставка того же url</td><td>Ошибка unique constraint</td></tr>
+              <tr><td><code>BEGIN</code> + <code>INSERT</code> + <code>ROLLBACK</code></td><td>Количество строк не изменилось</td></tr>
+              <tr><td><code>pg_ctl restart</code></td><td>Строки на месте</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">schema.sql</span><span class="codecard__badge">sql</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-sql">CREATE TABLE links (
+  id          serial primary key,
+  url         text not null unique,
+  title       text not null,
+  description text,
+  is_public   boolean not null default false,
+  created_at  timestamptz not null default now()
+);</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-bash">psql -h 127.0.0.1 -p 5544 -U postgres -d polka -f schema.sql
+psql -h 127.0.0.1 -p 5544 -U postgres -d polka -c "SELECT count(*) FROM links;"</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text">CREATE TABLE
+ count
+-------
+     3
+(1 row)</code></pre>
+          </div>
+          <p><code class="inl">schema.sql</code> — временный файл: на дне 33 его заменит Alembic. Пока он документирует схему и даёт повторить её на другой машине.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 4 минуты · psql по памяти</div>
+      <p>Не подглядывая: подключись к базе, покажи таблицы, структуру <code class="inl">links</code>, вставь строку внутри транзакции и откати её, посмотри план запроса по <code class="inl">url</code>.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p><code class="inl">psql -h 127.0.0.1 -p 5544 -U postgres -d polka</code>, затем <code class="inl">\dt</code>, <code class="inl">\d+ links</code>, <code class="inl">BEGIN;</code> <code class="inl">INSERT ...;</code> <code class="inl">ROLLBACK;</code>, <code class="inl">EXPLAIN SELECT * FROM links WHERE url = '...';</code></p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>Память процесса не переживает рестарт; база — переживает и доступна нескольким клиентам.</li>
+        <li>Кластер — папка с данными и сервер; база — набор таблиц внутри кластера.</li>
+        <li>Таблица объявляет типы и правила: <code class="inl">serial</code>, <code class="inl">text</code>, <code class="inl">timestamptz</code>, <code class="inl">default</code>.</li>
+        <li>Первичный ключ и <code class="inl">unique</code> — это ограничения, и они автоматически получают индексы.</li>
+        <li><code class="inl">BEGIN</code>/<code class="inl">ROLLBACK</code> отменяют изменения целиком; ошибки целостности приходят от Postgres.</li>
+        <li><code class="inl">\d+</code> показывает структуру, <code class="inl">EXPLAIN</code> — план: <code class="inl">Index Scan</code> против <code class="inl">Seq Scan</code>.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 27</div>
+        <p>Шкаф стоит, полки подписаны. Но заказы я всё ещё пишу на языке SQL вручную: каждая строчка — вручную, каждая опечатка — в консоль.</p>
+        <p>Завтра появится переводчик: класс Python станет таблицей, а обычный код — запросами. SQL он всё равно генерирует, и мы будем смотреть на него через лог.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 26 · «SQL и Postgres»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

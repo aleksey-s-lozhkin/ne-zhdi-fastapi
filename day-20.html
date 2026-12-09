@@ -1,0 +1,913 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 20. Зависимости Depends — Не жди</title>
+<meta name="description" content="Depends в FastAPI: функция-зависимость, кэш в рамках запроса и use_cache=False, зависимости с yield и очистка, классы-зависимости, вложенность, зависимости на APIRouter, канон get_links и get_settings для «Полки».">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-20.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="День 20. Зависимости Depends — Не жди">
+<meta property="og:description" content="Depends в FastAPI: функция-зависимость, кэш в рамках запроса и use_cache=False, зависимости с yield и очистка, классы-зависимости, вложенность, зависимости на APIRouter, канон get_links и get_settings для «Полки».">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-20.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="День 20. Зависимости Depends — Не жди">
+<meta name="twitter:description" content="Depends в FastAPI: функция-зависимость, кэш в рамках запроса и use_cache=False, зависимости с yield и очистка, классы-зависимости, вложенность, зависимости на APIRouter, канон get_links и get_settings для «Полки».">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="day-20" data-part="3">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 20 · зависимости</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>20</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 20 · Часть III. FastAPI с нуля</div>
+      <h1>Зависимости Depends</h1>
+      <p class="dayhead__lead">Обработчик редко начинается с работы. Сначала нужно достать настройки, подготовить список ссылок, проверить токен, разобрать пагинацию. <code class="inl">Depends</code> — способ описать эту подготовку один раз и получать готовые параметры. Сегодня разберём его до конца, включая кэш, <code class="inl">yield</code> и зависимости на роутер.</p>
+      <div class="meta">
+        <span class="chip">⏱ 35–40 минут · урок</span>
+        <span class="chip">🔌 функции и классы</span>
+        <span class="chip">♻️ кэш и yield</span>
+        <span class="chip">🧱 канон «Полки»</span>
+        <span class="chip">🎯 задача: deps.py</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Раньше я ходил на кухню за каждой мелочью: за солью, за меню, за списком гостей. Теперь у меня есть помощник, который приносит всё нужное до того, как я начну готовить.</p>
+        <p><code class="inl">Depends</code> — это и есть помощник: скажи ему, что тебе понадобится, и он положит это на стол. Один раз объясняешь — и во всех заказах одинаково.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Три вопроса из вчерашнего дня. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Когда обработчик пишут как <code class="inl">def</code>, а не <code class="inl">async def</code>? <details><summary>Показать ответ</summary><p>Когда внутри блокирующая библиотека: <code class="inl">requests</code>, <code class="inl">psycopg2</code>, <code class="inl">open()</code>. FastAPI уведёт такой обработчик в поток из пула, и event loop не встанет.</p></details></li>
+        <li>Откуда берётся <code class="inl">422</code> с <code class="inl">loc</code> в ответе? <details><summary>Показать ответ</summary><p>Из Pydantic-валидации: FastAPI проверяет параметры и тело до вызова обработчика. Если не подошло — обработчик не запускается, ошибка уходит клиенту.</p></details></li>
+        <li>Почему блокирующий вызов в <code class="inl">async def</code> виден только под конкуренцией? <details><summary>Показать ответ</summary><p>Потому что время одного запроса не меняется: он всё равно занимает секунду. Страдают соседние запросы — они ждут освобождения event loop.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="idea">
+      <div class="kicker">Идея</div>
+      <h2 class="h2"><span class="badge">🔌</span>Зависимость — это параметр, который готовит FastAPI</h2>
+      <p>Смотри на повторение. В <code class="inl">/search</code>, <code class="inl">/links</code> и ещё десятке обработчиков ты разбираешь одни и те же query-параметры, достаёшь одни и те же настройки, проверяешь один и тот же токен. Копировать код подготовки в каждый обработчик — путь к расхождениям: в одном месте поправил, в трёх забыл.</p>
+      <p><code class="inl">Depends</code> переворачивает ситуацию. Обработчик объявляет параметр с пометкой «это зависимость», FastAPI вызывает указанную функцию до обработчика и передаёт её результат. Всё, что нужно зависимости, — тоже параметры функции, и они точно так же становятся query-параметрами, заголовками или путями.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">deps_lab.py — простейшая зависимость</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">def common_params(q: str | None = None, skip: int = 0, limit: int = 10) -> dict:
+    calls.append("common_params")
+    return {"q": q, "skip": skip, "limit": limit}
+
+
+@app.get("/search")
+def search(params: Annotated[dict, Depends(common_params)]):
+    calls.append("обработчик")
+    result = {"params": params, "вызовы": list(calls)}
+    calls.clear()
+    return result</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -s 'http://127.0.0.1:8000/search?q=fastapi&amp;skip=2&amp;limit=5'</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">{"params":{"q":"fastapi","skip":2,"limit":5},"вызовы":["common_params","обработчик"]}</code></pre>
+      </div>
+
+      <p>Порядок <code class="inl">["common_params", "обработчик"]</code> — не случайность. FastAPI сначала решает граф зависимостей, потом вызывает обработчик. Если зависимость не пройдёт валидацию, обработчик не начнётся: клиент получит <code class="inl">422</code>.</p>
+
+      <p>Форма записи важна. <code class="inl">Annotated[dict, Depends(common_params)]</code> — современный способ: тип и зависимость вместе, значение по умолчанию не занимается. Старая запись <code class="inl">params: dict = Depends(common_params)</code> тоже работает и ещё встречается в коде; смысл тот же, но в этом курсе пишем через <code class="inl">Annotated</code>.</p>
+
+      <div class="term">
+        <div class="term__word">Зависимость (dependency)</div>
+        <p>Функция или класс, который FastAPI вызывает перед обработчиком, чтобы подготовить значение. Зависимость может сама иметь зависимости; результат передаётся параметром в обработчик. Описывается через <code class="inl">Depends</code>.</p>
+        <p class="term__example">Помощник, который приносит на стол соль, меню и список гостей до начала готовки. Ты один раз сказал, что тебе нужно, — и не повторяешь это в каждом заказе.</p>
+      </div>
+    </section>
+
+    <section class="section" id="cache">
+      <div class="kicker">Кэш</div>
+      <h2 class="h2"><span class="badge">♻️</span>Один вызов на запрос</h2>
+      <p>FastAPI кэширует результат зависимости внутри одного запроса. Объявил <code class="inl">get_settings</code> дважды в разных параметрах — функция вызовется один раз, оба параметра получат один и тот же объект. Проверим: обработчик возвращает, одинаковые ли это объекты, и сколько было вызовов.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">deps_lab.py — кэш</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">SettingsDep = Annotated[Settings, Depends(get_settings)]
+NoCacheSettingsDep = Annotated[Settings, Depends(get_settings, use_cache=False)]
+
+
+@app.get("/cache")
+def cache(settings1: SettingsDep, settings2: SettingsDep):
+    result = {"одинаковые объекты": settings1 is settings2, "вызовы": list(calls)}
+    calls.clear()
+    return result
+
+
+@app.get("/no-cache")
+def no_cache(settings1: SettingsDep, settings2: NoCacheSettingsDep):
+    result = {"одинаковые объекты": settings1 is settings2, "вызовы": list(calls)}
+    calls.clear()
+    return result</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · два запроса подряд</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">GET /cache  -&gt;  200
+{"одинаковые объекты":true,"вызовы":["get_settings"]}
+
+GET /no-cache  -&gt;  200
+{"одинаковые объекты":false,"вызовы":["get_settings","get_settings"]}</code></pre>
+      </div>
+
+      <p>В первом случае <code class="inl">is</code> вернул <code class="inl">true</code>: второй параметр получил уже готовый объект, <code class="inl">get_settings</code> вызвался один раз. Во втором — <code class="inl">use_cache=False</code> заставил вызвать функцию ещё раз, объекты разные, вызовов два.</p>
+      <p>Кэш живёт ровно один запрос. Следующий запрос начнёт с чистого листа: на дне 21 ты увидишь, как настройки кэшируют между запросами через <code class="inl">lru_cache</code>. Но это кэш функции, а не механизма зависимостей.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Когда нужен use_cache=False</div>
+        <p>Почти никогда. Смысл появляется, когда зависимость обязана выполниться для каждого объявления: например, две независимые операции обновления или два разных подключения. Если сомневаешься — оставь кэш: он экономит работу и делает состояние запроса согласованным.</p>
+      </div>
+    </section>
+
+    <section class="section" id="yield">
+      <div class="kicker">Открыть и закрыть</div>
+      <h2 class="h2"><span class="badge">🧹</span>Зависимости с yield</h2>
+      <p>Зависимости бывают не только «до», но и «после». Функция с <code class="inl">yield</code> — это генератор: код до <code class="inl">yield</code> выполняется перед обработчиком, код после — когда ответ уже отправлен. Так открывают и закрывают соединения, сессии, временные файлы.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">deps_lab.py — сессия с очисткой</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">def get_session():
+    calls.append("открыли сессию")
+    try:
+        yield "session"
+    finally:
+        calls.append("закрыли сессию")
+
+
+@app.get("/yield")
+def yield_endpoint(session: Annotated[str, Depends(get_session)]):
+    calls.append("обработчик")
+    return {"вызовы": list(calls)}</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">GET /yield  -&gt;  200
+{"вызовы":["открыли сессию","обработчик"]}
+
+GET /log  -&gt;  200
+{"вызовы":["открыли сессию","обработчик","закрыли сессию"]}</code></pre>
+      </div>
+
+      <p>В ответе на <code class="inl">/yield</code> закрытия ещё нет: FastAPI отдаёт ответ и только потом завершает зависимость. Следующий запрос к <code class="inl">/log</code> показывает весь журнал — с «закрыли сессию» в конце. Это и есть контракт: ресурс живёт ровно столько, сколько нужно обработчику, и освобождается после ответа.</p>
+
+      <p>Если зависимостей несколько, порядок обратный объявлению. Проверим на двух генераторах:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">deps_lab.py — порядок закрытия</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">def dep_x():
+    calls.append("dep_x старт")
+    yield "X"
+    calls.append("dep_x финиш")
+
+
+def dep_y():
+    calls.append("dep_y старт")
+    yield "Y"
+    calls.append("dep_y финиш")
+
+
+@app.get("/yield-order")
+def yield_order(x: Annotated[str, Depends(dep_x)], y: Annotated[str, Depends(dep_y)]):
+    calls.append("обработчик")
+    return {"вызовы": list(calls)}</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">GET /yield-order  -&gt;  200
+{"вызовы":["dep_x старт","dep_y старт","обработчик"]}
+
+GET /log  -&gt;  200
+{"вызовы":["dep_x старт","dep_y старт","обработчик","dep_y финиш","dep_x финиш"]}</code></pre>
+      </div>
+
+      <p>Старт — в порядке объявления: <code class="inl">dep_x</code>, потом <code class="inl">dep_y</code>. Финиш — в обратном: <code class="inl">dep_y</code>, потом <code class="inl">dep_x</code>. Это стек: что открыли последним, то закрываем первым. Привыкай к этому порядку, когда зависимость зависит от другой.</p>
+
+      <p>И самое важное: очистка должна быть в <code class="inl">finally</code>. Проверим на упавшем обработчике:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">deps_lab.py — исключение в обработчике</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@app.get("/yield-error")
+def yield_error(session: Annotated[str, Depends(get_session)]):
+    calls.append("обработчик упал")
+    raise HTTPException(status_code=500, detail="внутренняя ошибка")</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">GET /yield-error  -&gt;  500
+{"detail":"внутренняя ошибка"}
+
+GET /log  -&gt;  200
+{"вызовы":["открыли сессию","обработчик упал","закрыли сессию"]}</code></pre>
+      </div>
+
+      <p>Обработчик упал, ответ ушёл с кодом <code class="inl">500</code>, но сессия всё равно закрылась. <code class="inl">finally</code> сработал при исключении. Без него «закрыли сессию» не появилось бы — проверишь в граблях.</p>
+    </section>
+
+    <section class="section" id="classdep">
+      <div class="kicker">Класс</div>
+      <h2 class="h2"><span class="badge">📦</span>Класс как зависимость</h2>
+      <p>Когда параметров много и они ходят вместе, их складывают в класс. Класс становится зависимостью: поля конструктора — это параметры запроса, а обработчик получает готовый объект. Пишется <code class="inl">Depends()</code> без аргумента — FastAPI вызывает конструктор сам.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">deps_lab.py — пагинация</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">class Pagination:
+    def __init__(self, limit: int = 10, offset: int = 0) -&gt; None:
+        self.limit = limit
+        self.offset = offset
+        calls.append(f"pagination limit={limit} offset={offset}")
+
+
+@app.get("/links-list")
+def links_list(page: Annotated[Pagination, Depends()]):
+    calls.append("обработчик")
+    result = {"limit": page.limit, "offset": page.offset, "вызовы": list(calls)}
+    calls.clear()
+    return result</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">GET /links-list?limit=2&amp;offset=5  -&gt;  200
+{"limit":2,"offset":5,"вызовы":["pagination limit=2 offset=5","обработчик"]}
+
+GET /links-list?limit=abc  -&gt;  422
+{"detail":[{"type":"int_parsing","loc":["query","limit"],"msg":"Input should be a valid integer, unable to parse string as an integer","input":"abc"}]}</code></pre>
+      </div>
+
+      <p>Валидация работает так же, как у обычных параметров: поля класса объявлены с типами, значит <code class="inl">limit=abc</code> получает <code class="inl">422</code> с путём <code class="inl">["query","limit"]</code> — и обработчик не вызывается. Один класс обслуживает все эндпоинты, где нужна пагинация; имена и границы можно менять в одном месте.</p>
+    </section>
+
+    <section class="section" id="router">
+      <div class="kicker">Роутер</div>
+      <h2 class="h2"><span class="badge">🛡️</span>Зависимости на весь роутер</h2>
+      <p>Проверка токена нужна не одному обработчику, а всем админским. Повторять <code class="inl">Depends(check_token)</code> в каждом — та же копипаста. У <code class="inl">APIRouter</code> есть параметр <code class="inl">dependencies</code>: перечисленные зависимости выполняются для каждого маршрута роутера.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">deps_lab.py — админский роутер</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">def check_token(x_token: Annotated[str | None, Header()] = None):
+    calls.append("проверили токен")
+    if x_token != "secret":
+        raise HTTPException(status_code=401, detail="нужен токен")
+
+
+admin = APIRouter(prefix="/admin", dependencies=[Depends(check_token)])
+
+
+@admin.get("/ping")
+def admin_ping():
+    calls.append("админский обработчик")
+    result = {"вызовы": list(calls)}
+    calls.clear()
+    return result
+
+
+app.include_router(admin)</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">GET /admin/ping  -&gt;  401
+{"detail":"нужен токен"}
+
+GET /admin/ping  (X-Token: secret)  -&gt;  200
+{"вызовы":["проверили токен","админский обработчик"]}</code></pre>
+      </div>
+
+      <p>Без заголовка зависимость выбрасывает <code class="inl">401</code>, и обработчик не вызывается — в журнале даже нет «админский обработчик». С правильным токеном всё проходит. Обрати внимание: значение, которое вернула <code class="inl">check_token</code>, никуда не передаётся. Это зависимость-«сторож»: её дело — пропустить или остановить.</p>
+
+      <p>Если значение нужно обработчику, объяви его обычным способом — параметром <code class="inl">Annotated[..., Depends(check_token)]</code> уже внутри функции. Зависимость на роутере этого не заменит. Заодно <code class="inl">APIRouter</code> здесь показывает префикс: путь получается <code class="inl">/admin/ping</code>. Подробнее про роутеры — завтра.</p>
+    </section>
+
+    <section class="section" id="nested">
+      <div class="kicker">Вложенность</div>
+      <h2 class="h2"><span class="badge">🪆</span>Зависимость внутри зависимости</h2>
+      <p>Зависимость может сама попросить зависимость — как функция вызывает функцию. В учебном приложении размеру страницы нужны настройки, поэтому <code class="inl">get_page_size</code> объявляет <code class="inl">get_settings</code> параметром.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">deps_lab.py — вложенная зависимость</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">def get_page_size(settings: Annotated[Settings, Depends(get_settings)]) -&gt; int:
+    calls.append("get_page_size")
+    return settings.page_size
+
+
+PageSizeDep = Annotated[int, Depends(get_page_size)]
+
+
+@app.get("/limit")
+def limit_endpoint(size: PageSizeDep):
+    calls.append("обработчик")
+    result = {"вызовы": list(calls), "page_size": size}
+    calls.clear()
+    return result
+
+
+@app.get("/limit-plus-settings")
+def limit_plus_settings(size: PageSizeDep, settings: SettingsDep):
+    calls.append("обработчик")
+    result = {"вызовы": list(calls), "same_settings": size == settings.page_size}
+    calls.clear()
+    return result</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">GET /limit  -&gt;  200
+{"вызовы":["get_settings","get_page_size","обработчик"],"page_size":10}
+
+GET /limit-plus-settings  -&gt;  200
+{"вызовы":["get_settings","get_page_size","обработчик"],"same_settings":true}</code></pre>
+      </div>
+
+      <p>Цепочка вызовов разворачивается сверху вниз: сначала <code class="inl">get_settings</code>, потом <code class="inl">get_page_size</code>, потом обработчик. На <code class="inl">/limit-plus-settings</code> кэш снова экономит работу: <code class="inl">get_settings</code> вызвался один раз и для вложенной зависимости, и для параметра обработчика — <code class="inl">same_settings</code> равно <code class="inl">true</code>.</p>
+
+      <p>Порядок независимых зависимостей тоже предсказуем — слева направо по параметрам:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">deps_lab.py — порядок</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@app.get("/order")
+def order(a: Annotated[str, Depends(dep_a)], b: Annotated[str, Depends(dep_b)]):
+    calls.append("обработчик")
+    result = {"вызовы": list(calls)}
+    calls.clear()
+    return result</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">GET /order  -&gt;  200
+{"вызовы":["dep_a","dep_b","обработчик"]}</code></pre>
+      </div>
+
+      <p>Держи граф зависимостей плоским. Когда <code class="inl">get_page_size</code> тянет <code class="inl">get_settings</code>, который тянет <code class="inl">get_env</code>, который тянет ещё три функции, отладка превращается в археологию. Три-четыре уровня — уже повод пересмотреть устройство.</p>
+    </section>
+
+    <section class="section" id="canon">
+      <div class="kicker">Канон</div>
+      <h2 class="h2"><span class="badge">🧱</span>Зависимости в «Полке»</h2>
+      <p>До сегодняшнего дня обработчики брали список <code class="inl">LINKS</code> из <code class="inl">app/links.py</code> напрямую. Теперь у «Полки» появляется <code class="inl">app/deps.py</code>: файл с функциями, которые отдают настройки и список ссылок через <code class="inl">Depends</code>. Отдельный экземпляр не нужен — список один на процесс; зависимость делает доступ к нему явным в сигнатуре и подменяемым в тестах.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/settings.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Settings:
+    app_name: str = "polka"
+    page_size: int = 10</code></pre>
+      </div>
+
+      <p><code class="inl">get_links</code> — простая функция без аргументов: она возвращает тот же список, что и раньше. <code class="inl">get_settings</code> пока тоже без аргументов; на дне 21 он начнёт читать <code class="inl">.env</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/deps.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from typing import Annotated
+
+from fastapi import Depends
+
+from app.links import LINKS
+from app.settings import Settings
+
+
+def get_links() -&gt; list[dict]:
+    return LINKS
+
+
+def get_settings() -&gt; Settings:
+    return Settings()
+
+
+LinksDep = Annotated[list[dict], Depends(get_links)]
+SettingsDep = Annotated[Settings, Depends(get_settings)]</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py — старт приложения</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+from app.deps import LinksDep
+from app.links import LINKS
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    LINKS.clear()
+    yield
+
+
+app = FastAPI(title="Полка", lifespan=lifespan)</code></pre>
+      </div>
+
+      <p>Обработчику остаётся попросить <code class="inl">LinksDep</code> — и не думать, откуда он взялся:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py — эндпоинт</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@app.get("/links", response_model=list[LinkRead])
+async def list_links(
+    links: LinksDep,
+    tag: str | None = None,
+    limit: int = 10,
+    offset: int = 0,
+) -&gt; list[dict]:
+    found = links
+    if tag is not None:
+        found = [link for link in found if tag in link["tags"]]
+    return found[offset : offset + limit]</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -s http://127.0.0.1:8000/health
+curl -s http://127.0.0.1:8000/links
+curl -s -X POST http://127.0.0.1:8000/links \
+  -H 'content-type: application/json' \
+  -d '{"url": "https://example.com/article", "title": "Про asyncio", \
+       "description": "Коротко о цикле событий", "tags": ["python", "async"], \
+       "is_public": true}'
+curl -s http://127.0.0.1:8000/links</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">{"status":"ok"}
+
+[]
+
+{"id":1,"url":"https://example.com/article","title":"Про asyncio","description":"Коротко о цикле событий","tags":["python","async"],"is_public":true,"created_at":"2026-12-01T18:31:59.994746Z"}
+
+[{"id":1,"url":"https://example.com/article","title":"Про asyncio","description":"Коротко о цикле событий","tags":["python","async"],"is_public":true,"created_at":"2026-12-01T18:31:59.994746Z"}]</code></pre>
+      </div>
+
+      <p>Ссылка, созданная через <code class="inl">POST</code>, видна следующему <code class="inl">GET</code> — значит, список действительно один на приложение, а не новый на каждый запрос. На старте <code class="inl">lifespan</code> его очищает, поэтому первый <code class="inl">GET</code> возвращает <code>[]</code> даже после перезапуска сервера.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 get_settings пока не используется</div>
+        <p>Функция уже живёт в <code class="inl">deps.py</code>, но ни один эндпоинт её не просит: настройки понадобятся на дне 21, когда появятся <code class="inl">.env</code> и <code class="inl">pydantic-settings</code>. Так бывает: слой готовят до того, как у него появляется потребитель. Пока проверяем <code class="inl">get_links</code>: создал ссылку и увидел её в следующем <code class="inl">GET</code> — значит, список действительно один.</p>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 30 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Вынести зависимости из main.py.</b> Сейчас обработчики берут <code class="inl">LINKS</code> из <code class="inl">app/links.py</code> напрямую, а список живёт с прошлых дней. Сделай так, чтобы обработчики получали его через <code class="inl">Depends(get_links)</code> из нового файла <code class="inl">app/deps.py</code>, а <code class="inl">lifespan</code> очищал список при старте. Поведение эндпоинтов при этом не должно измениться ни на байт.</p>
+        <ul class="criteria">
+          <li>Создан <code class="inl">app/deps.py</code> с <code class="inl">get_links</code>, <code class="inl">get_settings</code> и алиасами <code class="inl">LinksDep</code>, <code class="inl">SettingsDep</code>.</li>
+          <li>В <code class="inl">lifespan</code> список <code class="inl">LINKS</code> очищается при старте: каждый запуск начинается с пустой «Полки».</li>
+          <li>Обработчики <code class="inl">GET /links</code>, <code class="inl">GET /links/{id}</code> и <code class="inl">POST /links</code> получают список через <code class="inl">LinksDep</code>, а не читают глобальную переменную.</li>
+          <li>Сигнатуры путей и параметры не меняются: <code class="inl">tag</code>, <code class="inl">limit</code>, <code class="inl">offset</code> остаются там же.</li>
+          <li>Данные переживают запросы: созданная ссылка видна в следующем <code class="inl">GET</code>.</li>
+          <li>Проверь, что <code class="inl">/docs</code> по-прежнему показывает все маршруты и параметры; вывод <code>curl</code> запиши в <code class="inl">notes/deps-audit.md</code>.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Запрос</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td><code>GET /health</code></td><td><code>200</code>, <code>{"status":"ok"}</code> — как раньше</td></tr>
+              <tr><td><code>POST /links</code> с валидным телом</td><td><code>201</code>, тело из <code>LinkRead</code></td></tr>
+              <tr><td><code>GET /links</code> после создания</td><td><code>200</code>, созданная ссылка в списке — список один</td></tr>
+              <tr><td><code>GET /links?limit=abc</code></td><td><code>422</code>, ошибка в обработчик не доходит</td></tr>
+              <tr><td>Перезапуск uvicorn</td><td>Список снова пуст — память умирает вместе с процессом</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <p>Новый файл <code class="inl">app/deps.py</code> и правка <code class="inl">main.py</code> показаны в разделе «Канон». Здесь — итоговый <code class="inl">main.py</code> целиком, чтобы было с чем сверить:</p>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/main.py — целиком</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+
+from fastapi import FastAPI, HTTPException
+
+from app.deps import LinksDep
+from app.links import LINKS, next_id
+from app.models import LinkCreate, LinkRead
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    LINKS.clear()
+    yield
+
+
+app = FastAPI(title="Полка", lifespan=lifespan)
+
+
+@app.get("/health")
+async def health():
+    return {"status": "ok"}
+
+
+@app.get("/links", response_model=list[LinkRead])
+async def list_links(
+    links: LinksDep,
+    tag: str | None = None,
+    limit: int = 10,
+    offset: int = 0,
+) -&gt; list[dict]:
+    found = links
+    if tag is not None:
+        found = [link for link in found if tag in link["tags"]]
+    return found[offset : offset + limit]
+
+
+@app.post("/links", response_model=LinkRead, status_code=201)
+async def create_link(payload: LinkCreate, links: LinksDep) -&gt; dict:
+    link = {
+        "id": next_id(),
+        **payload.model_dump(mode="json"),
+        "created_at": datetime.now(timezone.utc),
+    }
+    links.append(link)
+    return link
+
+
+@app.get("/links/{link_id}", response_model=LinkRead)
+async def get_link(link_id: int, links: LinksDep) -&gt; dict:
+    for link in links:
+        if link["id"] == link_id:
+            return link
+    raise HTTPException(status_code=404, detail="Ссылка не найдена")</code></pre>
+          </div>
+          <p>Проверки после переноса — те же <code>curl</code>, что в разделе «Канон»: <code>/health</code> отвечает, список пуст на старте, <code>POST</code> создаёт ссылку, следующий <code>GET</code> её видит. Ошибка <code>limit=abc</code> по-прежнему приходит как <code>422</code> и до обработчика не доходит.</p>
+          <p>В <code class="inl">notes/deps-audit.md</code> запиши три строки: что было (обработчики читали <code class="inl">LINKS</code> напрямую), что стало (<code class="inl">LinksDep</code> из <code class="inl">app/deps.py</code>), и один факт проверки — «создал ссылку, перезапросил список, <code>id</code> на месте».</p>
+        </details>
+      </div>
+    </div>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что идёт не так</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ Depends(get_settings()) — с вызовом</div>
+          <div class="error-card__row"><b>Причина:</b> скобки вызывают функцию на этапе импорта и передают в <code class="inl">Depends</code> готовый объект. FastAPI ждёт функцию и падает при старте: <code class="inl">TypeError: {'app_name': 'polka'} is not a callable object</code>.</div>
+          <div class="error-card__row"><b>Лечение:</b> передавать саму функцию: <code class="inl">Depends(get_settings)</code>. Для класса-зависимости работают оба варианта — <code class="inl">Depends()</code> и <code class="inl">Depends(Pagination)</code>, — но в курсе пишем короткое <code class="inl">Depends()</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Код после yield без finally</div>
+          <div class="error-card__row"><b>Причина:</b> если обработчик упал, исключение выбрасывается в генератор в точке <code class="inl">yield</code>. Строки после <code class="inl">yield</code> вне <code class="inl">try/finally</code> не выполняются: ресурс остаётся открытым. В проверке журнал показал <code class="inl">["открыли","обработчик упал"]</code> — без «закрыли».</div>
+          <div class="error-card__row"><b>Лечение:</b> очистку — в <code class="inl">finally</code>. Тогда она сработает и при успехе, и при исключении, и при отмене запроса.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Зависимость на роутере «передаёт» значение</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">APIRouter(dependencies=[Depends(check_token)])</code> только запускает проверку. Возвращённое значение никуда не попадает — обработчик, который ждёт токен параметром, его не получит.</div>
+          <div class="error-card__row"><b>Лечение:</b> для значения — параметр в обработчике с <code class="inl">Depends(check_token)</code>; для сторожа — зависимость на роутере. Это разные роли.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Блокирующая зависимость в async def</div>
+          <div class="error-card__row"><b>Причина:</b> правило дня 19 действует и на зависимости. Если <code class="inl">get_settings</code> читает файл или ходит по сети синхронно, а объявлена как <code class="inl">async def</code>, она держит event loop до и после обработчика.</div>
+          <div class="error-card__row"><b>Лечение:</b> синхронную зависимость пиши через <code class="inl">def</code> — FastAPI уведёт её в threadpool, как и обработчик.</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Лаборатория</div>
+      <h2 class="h2"><span class="badge">🧪</span>Собери трассировку своими руками</h2>
+      <p>Все примеры дня собраны в одном учебном файле <code class="inl">deps_lab.py</code>. Он держит список <code class="inl">calls</code> и записывает каждый шаг — удобно смотреть, кто когда вызвался. Собери файл по частям: первая — настройки, зависимости, порядок и кэш.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">deps_lab.py — часть 1</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from typing import Annotated
+
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException
+from pydantic import BaseModel
+
+app = FastAPI()
+calls: list[str] = []
+
+
+class Settings(BaseModel):
+    app_name: str = "polka"
+    page_size: int = 10
+
+
+def get_settings() -&gt; Settings:
+    calls.append("get_settings")
+    return Settings()
+
+
+def get_page_size(settings: Annotated[Settings, Depends(get_settings)]) -&gt; int:
+    calls.append("get_page_size")
+    return settings.page_size
+
+
+SettingsDep = Annotated[Settings, Depends(get_settings)]
+NoCacheSettingsDep = Annotated[Settings, Depends(get_settings, use_cache=False)]
+PageSizeDep = Annotated[int, Depends(get_page_size)]
+
+
+def common_params(q: str | None = None, skip: int = 0, limit: int = 10) -&gt; dict:
+    calls.append("common_params")
+    return {"q": q, "skip": skip, "limit": limit}
+
+
+@app.get("/search")
+def search(params: Annotated[dict, Depends(common_params)]):
+    calls.append("обработчик")
+    result = {"params": params, "вызовы": list(calls)}
+    calls.clear()
+    return result
+
+
+def dep_a():
+    calls.append("dep_a")
+    return "A"
+
+
+def dep_b():
+    calls.append("dep_b")
+    return "B"
+
+
+@app.get("/order")
+def order(a: Annotated[str, Depends(dep_a)], b: Annotated[str, Depends(dep_b)]):
+    calls.append("обработчик")
+    result = {"вызовы": list(calls)}
+    calls.clear()
+    return result
+
+
+@app.get("/cache")
+def cache(settings1: SettingsDep, settings2: SettingsDep):
+    result = {"одинаковые объекты": settings1 is settings2, "вызовы": list(calls)}
+    calls.clear()
+    return result
+
+
+@app.get("/no-cache")
+def no_cache(settings1: SettingsDep, settings2: NoCacheSettingsDep):
+    result = {"одинаковые объекты": settings1 is settings2, "вызовы": list(calls)}
+    calls.clear()
+    return result</code></pre>
+      </div>
+
+      <p>Вторая часть — класс-зависимость, <code class="inl">yield</code>, роутер и вложенные примеры с настройками.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">deps_lab.py — часть 2</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">class Pagination:
+    def __init__(self, limit: int = 10, offset: int = 0) -&gt; None:
+        self.limit = limit
+        self.offset = offset
+        calls.append(f"pagination limit={limit} offset={offset}")
+
+
+@app.get("/links-list")
+def links_list(page: Annotated[Pagination, Depends()]):
+    calls.append("обработчик")
+    result = {"limit": page.limit, "offset": page.offset, "вызовы": list(calls)}
+    calls.clear()
+    return result
+
+
+def get_session():
+    calls.append("открыли сессию")
+    try:
+        yield "session"
+    finally:
+        calls.append("закрыли сессию")
+
+
+@app.get("/yield")
+def yield_endpoint(session: Annotated[str, Depends(get_session)]):
+    calls.append("обработчик")
+    return {"вызовы": list(calls)}
+
+
+@app.get("/yield-error")
+def yield_error(session: Annotated[str, Depends(get_session)]):
+    calls.append("обработчик упал")
+    raise HTTPException(status_code=500, detail="внутренняя ошибка")
+
+
+def dep_x():
+    calls.append("dep_x старт")
+    yield "X"
+    calls.append("dep_x финиш")
+
+
+def dep_y():
+    calls.append("dep_y старт")
+    yield "Y"
+    calls.append("dep_y финиш")
+
+
+@app.get("/yield-order")
+def yield_order(x: Annotated[str, Depends(dep_x)], y: Annotated[str, Depends(dep_y)]):
+    calls.append("обработчик")
+    return {"вызовы": list(calls)}
+
+
+@app.get("/log")
+def log():
+    return {"вызовы": list(calls)}
+
+
+@app.get("/reset")
+def reset():
+    calls.clear()
+    return {"calls": []}
+
+
+def check_token(x_token: Annotated[str | None, Header()] = None):
+    calls.append("проверили токен")
+    if x_token != "secret":
+        raise HTTPException(status_code=401, detail="нужен токен")
+
+
+admin = APIRouter(prefix="/admin", dependencies=[Depends(check_token)])
+
+
+@admin.get("/ping")
+def admin_ping():
+    calls.append("админский обработчик")
+    result = {"вызовы": list(calls)}
+    calls.clear()
+    return result
+
+
+app.include_router(admin)
+
+
+@app.get("/limit")
+def limit_endpoint(size: PageSizeDep):
+    calls.append("обработчик")
+    result = {"вызовы": list(calls), "page_size": size}
+    calls.clear()
+    return result
+
+
+@app.get("/limit-plus-settings")
+def limit_plus_settings(size: PageSizeDep, settings: SettingsDep):
+    calls.append("обработчик")
+    result = {"вызовы": list(calls), "same_settings": size == settings.page_size}
+    calls.clear()
+    return result</code></pre>
+      </div>
+
+      <p>Запусти сервер и проверь порядок вызовов. В скрипте после каждого изменения состояния — <code class="inl">/reset</code>, чтобы журнал не тянулся с прошлого запроса.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">deps_trace.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import httpx
+
+BASE = "http://127.0.0.1:8000"
+
+
+def get(path, headers=None):
+    with httpx.Client(timeout=10) as client:
+        response = client.get(BASE + path, headers=headers or {})
+    print(f"GET {path}  -&gt;  {response.status_code}")
+    print(response.text)
+    print()
+
+
+get("/cache")
+get("/no-cache")
+get("/repo")
+get("/repo-plus-settings")
+get("/yield")
+get("/log")
+get("/reset")
+get("/yield-error")
+get("/log")
+get("/reset")
+get("/yield-order")
+get("/log")
+get("/reset")
+get("/admin/ping")
+get("/admin/ping", headers={"X-Token": "secret"})</code></pre>
+      </div>
+
+      <p><b>Что попробовать:</b> убери <code class="inl">use_cache=False</code> и посмотри, как исчезнет второй вызов; поменяй порядок <code class="inl">dep_x</code> и <code class="inl">dep_y</code> в обработчике — старт и финиш развернутся; убери <code class="inl">finally</code> — «закрыли сессию» пропадёт при ошибке; добавь <code class="inl">Depends(get_settings)</code> параметр в <code class="inl">/repo</code> и проверь, что <code class="inl">get_settings</code> всё равно вызван один раз.</p>
+    </section>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 5 минут · что произойдёт</div>
+      <p>Ответь, не запуская код. Потом проверь себя.</p>
+      <ol>
+        <li>В обработчике два параметра с <code class="inl">SettingsDep</code>. Сколько раз вызовется <code class="inl">get_settings</code>?</li>
+        <li>А если второй параметр объявлен с <code class="inl">use_cache=False</code>?</li>
+        <li>Обработчик упал с <code class="inl">500</code>. Выполнится ли код после <code class="inl">yield</code> в зависимости?</li>
+        <li>У <code class="inl">APIRouter</code> стоит <code class="inl">dependencies=[Depends(check_token)]</code>. Попадёт ли токен в обработчик?</li>
+        <li>Зависимость <code class="inl">async def</code> делает <code class="inl">requests.get</code>. Что не так?</li>
+        <li>Порядок закрытия двух <code class="inl">yield</code>-зависимостей?</li>
+        <li><code class="inl">get_settings</code> и <code class="inl">get_links</code> — зачем объявлять их зависимостями, если они просто возвращают объект?</li>
+        <li>Почему после перезапуска uvicorn список ссылок пуст?</li>
+      </ol>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>1 — один раз, кэш в рамках запроса. 2 — дважды: второй вызов принудительный. 3 — да, если очистка в <code class="inl">finally</code>; без него — нет. 4 — нет, значение роутерной зависимости не передаётся; нужен параметр в обработчике. 5 — она держит event loop до и после обработчика; правильнее <code class="inl">def</code> или <code class="inl">to_thread</code>. 6 — в обратном порядке объявления: закрывается последняя открытая. 7 — чтобы не тянуть глобальную переменную в каждый обработчик: зависимость видно в сигнатуре, её легко подменить в тестах через <code class="inl">dependency_overrides</code>. 8 — список живёт в памяти процесса, а не на диске.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li><code class="inl">Depends</code> описывает подготовку данных один раз; обработчик получает готовый параметр.</li>
+        <li>Зависимость может иметь свои зависимости; граф разворачивается до вызова обработчика.</li>
+        <li>Кэш зависимостей — в рамках одного запроса; <code class="inl">use_cache=False</code> отключает его точечно.</li>
+        <li><code class="inl">yield</code> открывает ресурс до обработчика и закрывает после ответа; очистка — в <code class="inl">finally</code>; порядок закрытия обратный.</li>
+        <li>Класс-зависимость собирает пачку параметров; <code class="inl">Depends()</code> вызывает конструктор.</li>
+        <li>Зависимость на <code class="inl">APIRouter</code> — сторож для всех маршрутов, значение она не передаёт.</li>
+        <li>В «Полке»: <code class="inl">app/deps.py</code> с <code class="inl">get_links</code>/<code class="inl">get_settings</code>; список <code class="inl">LINKS</code> один на процесс и очищается в <code class="inl">lifespan</code>.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 21</div>
+        <p>Помощник появился, но все маршруты пока лежат в одном <code class="inl">main.py</code>. Скоро туда же захотят попасть <code class="inl">.env</code>, настройки, middleware и роутеры.</p>
+        <p>Завтра разложим «Полку» по слоям: <code class="inl">routers/</code>, <code class="inl">settings.py</code> на pydantic-settings и <code class="inl">lifespan</code> для старта.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 20 · «Зависимости Depends»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

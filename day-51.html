@@ -1,0 +1,646 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 51. Сборка №6 и Петля №5 — Не жди</title>
+<meta name="description" content="Сборка №6 и Петля №5: «Полка v4» — пользователи, argon2id, JWT, refresh-токены, свои ссылки и 404 на чужую; миграция, 23 проверки, живые curl 401/200/404, отчёт; затем петля — вопросы по всей части VI, карточки, ретро и шаблон notes/retro-05.md.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-51.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="День 51. Сборка №6 и Петля №5 — Не жди">
+<meta property="og:description" content="Сборка №6 и Петля №5: «Полка v4» — пользователи, argon2id, JWT, refresh-токены, свои ссылки и 404 на чужую; миграция, 23 проверки, живые curl 401/200/404, отчёт; затем петля — вопросы по всей части VI, карточки, ретро и шаблон notes/retro-05.md.">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-51.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="День 51. Сборка №6 и Петля №5 — Не жди">
+<meta name="twitter:description" content="Сборка №6 и Петля №5: «Полка v4» — пользователи, argon2id, JWT, refresh-токены, свои ссылки и 404 на чужую; миграция, 23 проверки, живые curl 401/200/404, отчёт; затем петля — вопросы по всей части VI, карточки, ретро и шаблон notes/retro-05.md.">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="day-51" data-part="6">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 51 · сборка №6 и петля №5</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>51</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 51 · Часть VI. Пользователи</div>
+      <h1>Сборка №6 и Петля №5</h1>
+      <p class="dayhead__lead">Часть VI заканчивается. Появились пользователи: пароли, вход по токену, refresh и владение ссылками. Осталось собрать из этого «Полку v4» — не меняя старые пути, а только закрывая их токеном и привязывая данные к владельцу.</p>
+      <p class="dayhead__lead"><b>Сегодня страница длиннее обычного:</b> сначала сборка, потом петля №5 на всю часть VI. Это два вечера — сборку и коммит можно сделать сегодня, петлю перенести на следующий.</p>
+      <div class="meta">
+        <span class="chip">⏱ 45–60 минут</span>
+        <span class="chip">🔧 сборка</span>
+        <span class="chip">🔑 argon2 и JWT</span>
+        <span class="chip">🧱 миграция</span>
+        <span class="chip">🧪 тесты 401/403/404</span>
+        <span class="chip">🔄 петля №5</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>До этой части «Полка» была общей: кто угодно открывал список, правил и удалял любую ссылку. Теперь у полки появляются хозяева. Кухня та же, но у каждой полки — замок, а ключ знает только владелец.</p>
+        <p>Сборка проверяет две вещи сразу: старые гости не должны потерять доступ к своим блюдам, а чужой не должен увидеть даже строчки из чужой полки. Это два разных теста — и оба обязательны.</p>
+      </div>
+    </div>
+
+    <section class="section" id="plan">
+      <div class="kicker">Чертёж</div>
+      <h2 class="h2"><span class="badge">🗂️</span>Что появляется в проекте</h2>
+      <p>Правило прежнее: старые пути и схемы не ломаем. <code class="inl">/links</code> остаётся, но теперь требует Bearer-токен; внутри появляются пользователи, владелец ссылки и два вида токенов.</p>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Структура после сборки</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">app/
+  security.py     argon2id для пароля, access-JWT (HS256)
+  tokens.py       refresh: выпуск, проверка, отзыв; в базе только sha256
+  auth.py         OAuth2PasswordBearer(auto_error=False) → get_current_user → 403
+  orm.py          + UserRow, RefreshTokenRow, links.owner_id
+  main.py         /auth/register, /token, /refresh, /logout, /me и /links
+alembic/versions/0004_users.py           users + links.owner_id
+alembic/versions/0005_refresh_tokens.py  refresh_tokens
+tests/test_links.py   14 старых + 9 новых
+seed.py, notes/build-06.md</code></pre>
+      </div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>шаг</th><th>что делаем</th><th>чем проверяем</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><td>проверить миграции <code class="inl">0004_users</code> и <code class="inl">0005_refresh_tokens</code> (новых в сборке нет)</td><td><code class="inl">alembic current</code> = <code class="inl">d080fbddce60 (head)</code> (у тебя id будет свой), <code class="inl">alembic check</code></td></tr>
+            <tr><td>2</td><td>пароли: argon2id, хеш и проверка</td><td>в psql <code class="inl">$argon2id$…</code>, замер verify</td></tr>
+            <tr><td>3</td><td>регистрация и вход по форме OAuth2</td><td>201, 200, Set-Cookie, <code class="inl">expires_in</code></td></tr>
+            <tr><td>4</td><td>JWT и текущий пользователь</td><td>401 без токена, 200 с токеном</td></tr>
+            <tr><td>5</td><td>владение ссылками и IDOR</td><td>свои в списке, чужой id → 404</td></tr>
+            <tr><td>6</td><td>refresh-ротация и выход</td><td>повтор старого refresh → 401</td></tr>
+            <tr><td>7</td><td>тесты, коммит и отчёт</td><td>23 проверки, <code class="inl">git show --stat</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="migration">
+      <div class="kicker">Шаг 1</div>
+      <h2 class="h2"><span class="badge">🧱</span>Пользователи и владелец ссылки</h2>
+      <p>Новых ревизий в сборке нет. Таблицу <code class="inl">users</code> и nullable <code class="inl">links.owner_id</code> создала миграция <code class="inl">0004_users</code> (день 46), <code class="inl">refresh_tokens</code> — <code class="inl">0005_refresh_tokens</code> (день 50). Задача сборки — убедиться, что база на голове и модели не разъехались с миграциями. Если <code class="inl">alembic check</code> что-то находит, значит в проекте опять появилось «added column» или «create table» для уже созданного.</p>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод: база на голове</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">$ alembic current
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+d080fbddce60 (head)
+$ alembic check
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+No new upgrade operations detected.</code></pre>
+      </div>
+      <p>Это и есть «No changes detected» автогенерации: пустую ревизию создавать незачем. Повторно создавать <code class="inl">users</code>, <code class="inl">link_idempotency</code> и добавлять <code class="inl">links.owner_id</code> нечего: они уже созданы миграциями <code class="inl">0003</code>–<code class="inl">0005</code>. Проверим обратимость: <code class="inl">downgrade -1</code> снимает только <code class="inl">refresh_tokens</code>, <code class="inl">upgrade head</code> возвращает её.</p>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод: откат и повторный накат</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">$ alembic downgrade -1
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running downgrade d080fbddce60 -&gt; e93c24ac6b3a, refresh tokens
+$ alembic upgrade head
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade e93c24ac6b3a -&gt; d080fbddce60, refresh tokens
+$ alembic current
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+d080fbddce60 (head)</code></pre>
+      </div>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод psql: \d users</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">                                        Table "public.users"
+    Column     |           Type           | Collation | Nullable |              Default
+---------------+--------------------------+-----------+----------+-----------------------------------
+ id            | integer                  |           | not null | nextval('users_id_seq'::regclass)
+ email         | text                     |           | not null |
+ password_hash | text                     |           | not null |
+ is_active     | boolean                  |           | not null | true
+ created_at    | timestamp with time zone |           | not null | now()
+Indexes:
+    "users_pkey" PRIMARY KEY, btree (id)
+    "users_email_key" UNIQUE CONSTRAINT, btree (email)
+Referenced by:
+    TABLE "links" CONSTRAINT "fk_links_owner_id_users" FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
+    TABLE "refresh_tokens" CONSTRAINT "fk_refresh_tokens_user_id_users" FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE</code></pre>
+      </div>
+      <p>Внешний ключ назван руками — <code class="inl">fk_links_owner_id_users</code>: <code class="inl">drop_constraint(None, ...)</code> в downgrade не работает, а Alembic иногда генерирует именно его. <code class="inl">owner_id</code> nullable, поэтому старые анонимные ссылки пережили миграцию.</p>
+    </section>
+
+    <section class="section" id="passwords">
+      <div class="kicker">Шаг 2</div>
+      <h2 class="h2"><span class="badge">🔑</span>Пароли: argon2id</h2>
+      <p>В базе не должно быть пароля. Должен быть медленный хеш с солью: даже если базу украдут, перебирать пароли будет дорого. <code class="inl">pwdlib[argon2]</code> даёт <code class="inl">argon2id</code> с параметрами по умолчанию: память 64 МБ, три прохода, четыре потока.</p>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/security.py (фрагмент)</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from pwdlib import PasswordHash
+
+password_hash = PasswordHash.recommended()
+
+def hash_password(password: str) -> str:
+    return password_hash.hash(password)
+
+def verify_password(password: str, hashed: str) -> bool:
+    return password_hash.verify(password, hashed)</code></pre>
+      </div>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод: замер и хеш в базе</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">hash: 26 мс, verify: 23 мс, верно: True
+
+таблица users:
+ id |       email       |            hash_prefix
+----+-------------------+------------------------------------
+  1 | alice@example.com | $argon2id$v=19$m=65536,t=3,p=4$+Qr
+  2 | bob@example.com   | $argon2id$v=19$m=65536,t=3,p=4$xps
+
+plain:
+ 0</code></pre>
+      </div>
+      <p>Тридцать миллисекунд — это нормально: вход бывает редко, а перебор паролей дорожает в тысячи раз. Соль внутри хеша, отдельно её хранить не нужно. Наружу <code class="inl">password_hash</code> не отдаём никогда: в <code class="inl">UserRead</code> его просто нет.</p>
+    </section>
+
+    <section class="section" id="register">
+      <div class="kicker">Шаг 3</div>
+      <h2 class="h2"><span class="badge">📝</span>Регистрация и вход</h2>
+      <p>Регистрация — обычный JSON: email и пароль не короче восьми. Вход — форма OAuth2, как ждёт <code class="inl">OAuth2PasswordBearer</code>: <code class="inl">username</code> и <code class="inl">password</code> в <code class="inl">application/x-www-form-urlencoded</code>. В ответ приходят access и refresh, а refresh ещё и в HttpOnly-cookie.</p>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод: регистрация и вход</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">POST /auth/register → 201 за 0.041 с
+{"id":1,"email":"alice@example.com","is_active":true,"created_at":"2026-12-05T22:39:24.228541Z"}
+
+POST /auth/token → 200 за 0.029 с
+token_type: bearer | expires_in: 900
+access (первые 60): eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxIiwiaWF0Ijo ...
+refresh (первые 24): 8L7_5KTNbHNxHzDOpPppVIew ...
+set-cookie: refresh_token=8L7_5KTN...; HttpOnly; Max-Age=604800; Path=/auth; SameSite=lax</code></pre>
+      </div>
+      <p>Почему форма, а не JSON: так устроен стандартный OAuth2 password flow, и в <code class="inl">/docs</code> появляется кнопка Authorize. Это не «некрасиво», это совместимость с инструментами.</p>
+      <div class="note">
+        <div class="callout__title">⚠️ Один ответ на неверный вход</div>
+        <p>На неверный пароль и на несуществующий email отвечаем одинаково: <code class="inl">401</code> «Неверный email или пароль» с <code class="inl">WWW-Authenticate: Bearer</code>. Иначе по разным ответам можно перебрать, какие email зарегистрированы.</p>
+      </div>
+    </section>
+
+    <section class="section" id="jwt">
+      <div class="kicker">Шаг 4</div>
+      <h2 class="h2"><span class="badge">🎫</span>JWT и текущий пользователь</h2>
+      <p>Access-токен — JWT из трёх частей: <code class="inl">header.payload.signature</code>. В payload лежит <code class="inl">sub</code> (id пользователя) и <code class="inl">exp</code>. Подпись HS256 считается секретом сервера: изменить <code class="inl">sub</code> и остаться тем же пользователем нельзя — подпись не сойдётся.</p>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/auth.py (фрагмент)</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/token", auto_error=False)
+
+
+async def get_current_user(
+    token: str | None = Depends(oauth2_scheme),
+    session: AsyncSession = Depends(get_session),
+) -&gt; UserRow:
+    unauthorized = HTTPException(
+        status_code=401,
+        detail="Could not validate credentials",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    if token is None:
+        raise unauthorized
+    try:
+        user_id = decode_access_token(token)   # algorithms=["HS256"], проверка exp
+    except (jwt.InvalidTokenError, KeyError, ValueError):
+        raise unauthorized from None
+    user = await session.get(UserRow, user_id)
+    if user is None:
+        raise unauthorized
+    if not user.is_active:                     # только после подписи и exp
+        raise HTTPException(status_code=403, detail="Пользователь отключён")
+    return user</code></pre>
+      </div>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод: без токена и с токеном</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">GET /links без токена → 401
+{"error":{"code":"unauthorized","message":"Could not validate credentials","request_id":"21568aab"}}
+www-authenticate: Bearer
+
+GET /auth/me с токеном → 200
+{"id":1,"email":"alice@example.com","is_active":true,"created_at":"2026-12-05T22:39:24.228541Z"}
+
+GET /auth/me с токеном отключённого пользователя → 403
+{"error":{"code":"forbidden","message":"Пользователь отключён","request_id":"ac732849"}}</code></pre>
+      </div>
+      <p>В цепочке две разные ошибки: нет/битый/истёкший токен — <code class="inl">401</code> с одинаковым телом <code class="inl">code: unauthorized</code>; токен валиден, но пользователь отключён — <code class="inl">403</code> с <code class="inl">code: forbidden</code>. Порядок важен: сначала подпись и <code class="inl">exp</code>, потом <code class="inl">is_active</code>. Это разные ситуации: «представься» и «тебе нельзя».</p>
+      <p>Можно было пойти другим путём — хранить сессии на сервере и проверять cookie на каждом запросе. Тогда любой запрос — это ещё один поход в базу или в Redis. JWT платит за это другим: сервер не хранит access-токены и проверяет только подпись, зато не может отозвать отдельный access до истечения <code class="inl">exp</code>. Поэтому доступ короткий, а долгая сессия живёт в refresh-токене, который в базе есть и который можно отозвать.</p>
+    </section>
+
+    <section class="section" id="ownership">
+      <div class="kicker">Шаг 5</div>
+      <h2 class="h2"><span class="badge">🔒</span>Свои ссылки и IDOR</h2>
+      <p>Каждая новая ссылка получает <code class="inl">owner_id</code> из токена. Список фильтруется по владельцу, а любая операция над чужой ссылкой отвечает <code class="inl">404</code> — не <code class="inl">403</code>. Если отвечать <code class="inl">403</code>, мы подтверждаем, что ссылка существует: это и есть IDOR — подбор чужих id.</p>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/repo.py и app/main.py (фрагменты)</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@app.get("/links", response_model=LinkPage)
+async def list_links(
+    tag: str | None = None, q: str | None = None,
+    limit: int = 10, offset: int = 0,
+    user=Depends(get_current_user), session=Depends(get_session),
+):
+    repo = LinkRepo(session)
+    rows = await repo.all_owned(user.id, tag=tag, q=q, limit=limit, offset=offset)
+    return LinkPage(
+        items=[LinkRead.model_validate(row) for row in rows],
+        total=await repo.count_owned(user.id, tag=tag, q=q),
+        limit=limit,
+        offset=offset,
+    )
+
+
+@app.post("/links", status_code=201, response_model=LinkRead)
+async def create_link(payload: LinkCreate, user=Depends(get_current_user),
+                      session=Depends(get_session)):
+    row = await LinkRepo(session).add(payload, user.id)    # владелец из токена
+    await session.commit()
+    await session.refresh(row, ["tags"])
+    return row
+
+
+async def _own_or_404(repo, link_id, user_id) -> LinkRow:
+    link = await repo.get_visible(link_id, user_id)        # своя или публичная
+    if link is None or (link.owner_id != user_id and not link.is_public):
+        raise HTTPException(status_code=404, detail=f"Ссылка {link_id} не найдена")
+    return link</code></pre>
+      </div>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод: чужой токен — 404</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">$ B GET /links           → {"items":[],"total":0,"limit":10,"offset":0}   # чужих не видит
+$ B GET /links/1         → 404 {"error":{"code":"not_found","message":"Ссылка 1 не найдена","request_id":"ddb4ac2b"}}
+$ B PATCH /links/1       → 404
+$ B DELETE /links/1      → 404
+
+psql: links
+ id |            url             | owner_id | is_public
+----+----------------------------+----------+-----------
+  1 | https://alice.example.com/ |        1 | f</code></pre>
+      </div>
+      <p>Публичная ссылка — исключение: её видно и чужому, но в список «мои ссылки» она ему не попадёт. Владение и видимость — разные вещи, и в коде это две разные функции: <code class="inl">all(owner_id)</code> и <code class="inl">get_visible(link_id, user_id)</code>.</p>
+      <p>Старые ссылки из v3 остались с <code class="inl">owner_id = null</code>: миграция это разрешает, и они не пропали. Ничейные ссылки не видны в списках новых пользователей — это честно: у них не было владельца, когда их создавали.</p>
+    </section>
+
+    <section class="section" id="refresh">
+      <div class="kicker">Шаг 6</div>
+      <h2 class="h2"><span class="badge">♻️</span>Refresh, ротация и выход</h2>
+      <p>Access живёт 15 минут — украденный токен быстро протухает. Refresh живёт неделю, но в базе лежит только его sha256: по украденной базе токен не восстановить. При каждом обмене старый refresh отзывается, выдаётся новый — это ротация.</p>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/tokens.py (фрагмент)</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">async def refresh(request, response, session=Depends(get_session)):
+    raw = request.cookies.get(REFRESH_COOKIE)
+    row = await get_active_token(session, raw) if raw else None
+    if row is None:
+        raise HTTPException(401, "refresh-токен недействителен",
+                            headers={"WWW-Authenticate": "Bearer"})
+    user_id = row.user_id
+    await revoke_token(session, row)                # коммит №1: старый отозван
+    new_raw = await issue_refresh_token(session, user_id)  # коммит №2
+    set_refresh_cookie(response, new_raw, get_settings().refresh_token_ttl)
+    return Token(...)   # новый access + новый refresh</code></pre>
+      </div>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод: ротация и выход</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">первый refresh → 200 (новая пара)
+повтор старым refresh → 401 {"error":{"code":"unauthorized","message":"refresh-токен недействителен","request_id":"..."}}
+
+logout → 204
+refresh после logout → 401 {"error":{"code":"unauthorized","message":"refresh-токен недействителен","request_id":"..."}}</code></pre>
+      </div>
+      <p>Повтор старым токеном — не просто ошибка, а сигнал: возможно, токен украли. В настоящем проде здесь отзывают всю цепочку токенов пользователя. Клиент хранит refresh в HttpOnly-cookie (недоступна JS), а access — в памяти: cookie отправляется сама, и для неё нужна защита от CSRF.</p>
+      <p>Cookie выставили с <code class="inl">Path=/auth</code>: она уезжает только на эндпоинты обновления и выхода, а не на каждый <code class="inl">/links</code>. Так меньше мест, где её можно перехватить, и жить ей спокойнее. Флаг <code class="inl">Secure</code> включаем в проде, когда появится https: по http браузер такую cookie просто не сохранит.</p>
+    </section>
+
+    <section class="section" id="tests">
+      <div class="kicker">Шаг 7</div>
+      <h2 class="h2"><span class="badge">🧪</span>Тесты: старые и новые</h2>
+      <p>Главное доказательство, что контракт не сломан, — прежние проверки. Сценарии и assert-ы те же; изменилась только обвязка: клиент регистрирует пользователя и подставляет Bearer-токен. Девять новых проверяют то, что появилось в части VI.</p>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">tests/test_links.py: новые проверки</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">test_register_login_me     201, токен и cookie, /auth/me 200
+test_wrong_password_401    401 + WWW-Authenticate, code unauthorized
+test_links_require_token   без токена: GET/POST/PATCH/DELETE и /me → 401
+test_foreign_link_404      чужой GET/PATCH/DELETE → 404, список пуст
+test_public_link_visible   публичную видно, но не в «моих»
+test_inactive_user_403     выключенный пользователь → 403
+test_refresh_rotation      повтор старым refresh → 401
+test_logout_revokes_refresh logout → refresh → 401
+test_duplicate_email_409   повторная регистрация → 409</code></pre>
+      </div>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод: прогон тестов</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ python -m pytest -q -p no:warnings tests/test_links.py
+.......................                                                  [100%]
+23 passed in 2.23s</code></pre>
+      </div>
+      <div class="note">
+        <div class="callout__title">💡 Обвязка, а не проверки</div>
+        <p>Старые тесты пришлось тронуть в обвязке: <code class="inl">client</code> теперь перед запросами регистрирует пользователя и ставит <code class="inl">Authorization</code>. Diff в <code class="inl">tests/test_links.py</code> — <b>211 строк прибавилось и 31 удалилось</b>: в основном новые тесты и два хелпера, «новый пользователь» и «чистое состояние». Ни один прежний assert не изменился.</p>
+        <p>Ещё нюанс: фикстура <code class="inl">clean_db</code> один раз очищает таблицы, а каждый тест заводит нового пользователя — иначе тесты зависели бы от порядка запуска.</p>
+      </div>
+    </section>
+
+    <section class="section" id="report">
+      <div class="kicker">Отчёт</div>
+      <h2 class="h2"><span class="badge">📝</span>Что изменилось</h2>
+      <p>Отчёт — таблица «было / стало» и реальные числа: по нему видно, зачем появились пользователи, владение и два токена.</p>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>что</th><th>было (v3)</th><th>стало (v4)</th></tr></thead>
+          <tbody>
+            <tr><td>Пользователи</td><td>нет</td><td><code class="inl">users</code>: email, argon2id-хеш, is_active</td></tr>
+            <tr><td>Владение</td><td>нет</td><td><code class="inl">links.owner_id</code>, каскад при удалении</td></tr>
+            <tr><td>Вход</td><td>нет</td><td><code class="inl">/auth/register</code>, <code class="inl">/token</code>, <code class="inl">/refresh</code>, <code class="inl">/logout</code>, <code class="inl">/me</code></td></tr>
+            <tr><td>Токены</td><td>нет</td><td>access-JWT 15 мин, refresh 7 дней с ротацией и sha256 в базе</td></tr>
+            <tr><td>/links</td><td>открыт, плоский список</td><td>Bearer обязателен; список только свой в конверте <code class="inl">LinkPage</code>; чужой id → 404</td></tr>
+            <tr><td>Тесты</td><td>14</td><td>23: 14 старых + 9 новых</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод: git show --stat</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">13 files changed, 704 insertions(+), 49 deletions(-)
+ .env.example                            |   4 +
+ alembic/versions/0004_users.py          |  44 ++++++
+ alembic/versions/0005_refresh_tokens.py |  42 +++++
+ app/auth.py                             |  40 ++++++
+ app/main.py                             | 154 ++++++++++++++++++--
+ app/models.py                           |  24 +++-
+ app/orm.py                              |  34 +++++
+ app/repo.py                             |  35 ++++-
+ app/security.py                         |  41 ++++++
+ app/settings.py                         |   6 +-
+ app/tokens.py                           |  67 +++++++++
+ notes/build-06.md                       |  20 +++
+ tests/test_links.py                     | 242 ++++++++++++++++++++++++++++----</code></pre>
+      </div>
+      <p>Коммит <code class="inl">e3082e3</code> «Сборка №6: Полка v4 — пользователи, JWT, refresh и свои ссылки». <code class="inl">alembic current</code> — <code class="inl">d080fbddce60 (head)</code>, рабочее дерево чистое, <code class="inl">ruff</code> молчит, <code class="inl">notes/build-06.md</code> на месте.</p>
+    </section>
+
+    <section class="section" id="checklist">
+      <div class="kicker">Приёмка</div>
+      <h2 class="h2"><span class="badge">✅</span>Чек-лист сдачи</h2>
+      <p>Сборка сдана, когда выполнены все пункты: каждый — реальная ошибка, которая однажды случилась в чужом проекте.</p>
+      <div class="checklist">
+        <label class="check"><input type="checkbox" data-check="s1"><span>Таблицы <code class="inl">users</code> и <code class="inl">refresh_tokens</code> созданы миграциями <code class="inl">0004_users</code>/<code class="inl">0005_refresh_tokens</code>; <code class="inl">links.owner_id</code> nullable.</span></label>
+        <label class="check"><input type="checkbox" data-check="s2"><span>В базе только <code class="inl">$argon2id$…</code>, пароля и refresh-токена в открытом виде нет.</span></label>
+        <label class="check"><input type="checkbox" data-check="s3"><span>Регистрация 201, вход 200, access и refresh выдаются, refresh в HttpOnly-cookie.</span></label>
+        <label class="check"><input type="checkbox" data-check="s4"><span>Без токена все <code class="inl">/links</code> и <code class="inl">/auth/me</code> → 401 с <code class="inl">WWW-Authenticate</code>.</span></label>
+        <label class="check"><input type="checkbox" data-check="s5"><span>Список показывает только свои ссылки; чужая → 404 на GET/PATCH/DELETE.</span></label>
+        <label class="check"><input type="checkbox" data-check="s6"><span>Публичная ссылка видна чужому, но не попадает в его список.</span></label>
+        <label class="check"><input type="checkbox" data-check="s7"><span>Refresh ротируется: повтор старым → 401; logout отзывает токен.</span></label>
+        <label class="check"><input type="checkbox" data-check="s8"><span>23 проверки зелёные; 14 старых сценариев без изменений в assert-ах.</span></label>
+        <label class="check"><input type="checkbox" data-check="s9"><span>Коммит и <code class="inl">notes/build-06.md</code> с таблицей «было / стало» на месте.</span></label>
+      </div>
+    </section>
+
+    <section class="section" id="quiz">
+      <div class="kicker">Проверка</div>
+      <h2 class="h2"><span class="badge">❓</span>Почему на чужую ссылку отвечаем 404, а не 403?</h2>
+      <div class="quiz" data-answer="b">
+        <div class="quiz__opts">
+          <button data-letter="A" class="quiz__opt" type="button" data-opt="a">404 короче и быстрее</button>
+          <button data-letter="B" class="quiz__opt" type="button" data-opt="b">403 подтвердил бы, что ссылка существует</button>
+          <button data-letter="C" class="quiz__opt" type="button" data-opt="c">403 нельзя отдать с JSON</button>
+          <button data-letter="D" class="quiz__opt" type="button" data-opt="d">Так требует JWT</button>
+        </div><p class="quiz__why" hidden>403 говорит «существует, но нельзя» — это подсказка для подбора id. 404 не раскрывает существование чужой записи.</p>
+      </div>
+    </section>
+
+    <section class="section" id="task">
+      <div class="kicker">Задача дня</div>
+      <h2 class="h2"><span class="badge">🛠️</span>Собери «Полку v4» и оформи отчёт</h2>
+      <p>Повтори сборку по шагам, не переписывая проект заново. После каждого шага — живая проверка: curl, psql, прогон тестов. В конце — коммит и отчёт.</p>
+      <ul>
+        <li>Миграции <code class="inl">0004_users</code>/<code class="inl">0005_refresh_tokens</code> на голове, <code class="inl">alembic check</code> молчит; <code class="inl">downgrade -1</code> и повторный <code class="inl">upgrade</code> проходят.</li>
+        <li>Пароль хранится как <code class="inl">$argon2id$…</code>; <code class="inl">verify</code> занимает десятки миллисекунд.</li>
+        <li>Регистрация и вход работают; <code class="inl">/auth/me</code> отдаёт пользователя, hash наружу не уходит.</li>
+        <li>Без токена — 401 с <code class="inl">WWW-Authenticate: Bearer</code>; с токеном — 200.</li>
+        <li>Свои ссылки видны, чужая → 404 на GET/PATCH/DELETE; публичная видна отдельно.</li>
+        <li>Refresh ротируется, повтор старым → 401; logout → 204, refresh после него → 401.</li>
+        <li>Все 23 проверки проходят; старые 14 — без правок assert-ов.</li>
+        <li>Коммит «Сборка №6» и <code class="inl">notes/build-06.md</code> с таблицей и выводами.</li>
+      </ul>
+      <details class="solution">
+        <summary>Показать шаблон отчёта</summary>
+        <div class="codecard">
+          <div class="codecard__bar"><span class="codecard__name">notes/build-06.md</span><span class="codecard__badge">markdown</span><button class="copy" type="button">Копировать</button></div>
+          <pre><code class="lang-text"># Сборка №6: Полка v4
+
+## Что изменилось (было / стало)
+- пользователи: ...
+- владение: ...
+- вход и токены: ...
+- доступ к /links: ...
+- тесты: 14 → 23
+
+## Проверки
+- тесты: ...
+- curl: 401 без токена, 200 с токеном, 404 на чужую
+- psql: hash в базе, owner_id у ссылок
+
+## Ревизия и коммит
+- alembic current: ...
+- git show --stat: ...
+- ruff: ...</code></pre>
+        </div>
+      </details>
+    </section>
+
+    <section class="section" id="drill">
+      <div class="kicker">Дрилл</div>
+      <h2 class="h2"><span class="badge">🎯</span>Четыре команды сборки</h2>
+      <p>Назови, что покажет каждая и где пригодится: <code class="inl">psql -c '\d users'</code>, <code class="inl">curl -H "Authorization: Bearer $TOKEN" /auth/me</code>, <code class="inl">curl -X PATCH /links/1</code> без токена и с чужим токеном, <code class="inl">alembic current</code>.</p>
+      <details class="solution"><summary>Проверить себя</summary><p><code class="inl">\d users</code> — схема пользователей и уникальность email. Запрос с токеном — 200; без токена — 401 с <code class="inl">WWW-Authenticate</code>; с чужим токеном — 404. <code class="inl">alembic current</code> — <code class="inl">d080fbddce60 (head)</code>.</p></details>
+    </section>
+
+    <section class="section" id="summary">
+      <div class="kicker">Итог</div>
+      <h2 class="h2"><span class="badge">📌</span>Запомни</h2>
+      <div class="summary">
+        <ul>
+          <li>Пароль — только медленный хеш с солью; наружу его не отдают.</li>
+          <li>Access-JWT короткий, refresh длинный; в базе лежит только хеш refresh.</li>
+          <li>401 — «представься», 403 — «нельзя», 404 — «нет такой» (и для чужих тоже).</li>
+          <li>Владение и видимость — разные проверки: список свой, публичную видно всем.</li>
+          <li>Ротация refresh ловит кражу: повтор старым токеном → 401.</li>
+          <li>Контракт не сломан, если старые проверки не пришлось править.</li>
+          <li>Сборка закрыта коммитом и отчётом «было / стало».</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="section" id="loop">
+      <div class="kicker">Петля №5</div>
+      <h2 class="h2"><span class="badge">🔄</span>Петля №5: часть VI вслух</h2>
+      <p>Сборка закончена, но часть VI закрывается не коммитом, а разговором. Вопросы про пароли, токены и доступ. Отвечай своими словами: если формулировка рассыпается, вернись к дню, где это было впервые.</p>
+      <div class="note">
+        <div class="callout__title">💡 Как проходить</div>
+        <p>Отвечай вслух, не подглядывая. Спойлер открывай после своей версии. На всю петлю — 20–25 минут.</p>
+      </div>
+    </section>
+
+    <section class="section" id="questions">
+      <div class="kicker">Разговор</div>
+      <h2 class="h2"><span class="badge">🗣️</span>Десять вопросов по части VI</h2>
+      <ol class="questions">
+        <li>Зачем пароль хешируют и почему <code class="inl">sha256</code> не подходит? <details><summary>Показать ответ</summary><p>Хеш необратим, и утечка базы не отдаёт пароли. <code class="inl">sha256</code> слишком быстрый: миллионы вариантов в секунду. Нужен медленный хеш с солью — <code class="inl">argon2id</code>.</p></details></li>
+        <li>Зачем соль, если она хранится рядом с хешем? <details><summary>Показать ответ</summary><p>Соль делает одинаковые пароли разными хешами и убивает заранее посчитанные таблицы. У <code class="inl">argon2</code> соль внутри строки хеша, отдельно её хранить не нужно.</p></details></li>
+        <li>Из чего состоит JWT и что проверяет сервер? <details><summary>Показать ответ</summary><p>Три части: header, payload, signature. Сервер проверяет подпись и <code class="inl">exp</code>, читает <code class="inl">sub</code>. Payload не зашифрован — секретов в нём не держат.</p></details></li>
+        <li>Что будет, если поменять <code class="inl">sub</code> в токене? <details><summary>Показать ответ</summary><p>Подпись перестанет сходиться, и <code class="inl">decode</code> бросит ошибку. Поэтому <code class="inl">algorithms=["HS256"]</code> обязателен: без списка можно подсунуть <code class="inl">none</code> или чужой алгоритм.</p></details></li>
+        <li>Почему <code class="inl">/auth/token</code> принимает форму, а не JSON? <details><summary>Показать ответ</summary><p>Так устроен OAuth2 password flow: <code class="inl">username</code>/<code class="inl">password</code> в <code class="inl">form-urlencoded</code>. Поэтому <code class="inl">OAuth2PasswordBearer</code> и кнопка Authorize в <code class="inl">/docs</code> работают из коробки.</p></details></li>
+        <li>Чем 401 отличается от 403? <details><summary>Показать ответ</summary><p><code class="inl">401</code> — «не представился / токен плохой». <code class="inl">403</code> — «представился, но нельзя»: например, пользователь отключён.</p></details></li>
+        <li>Почему на чужую ссылку отвечают 404, а не 403? <details><summary>Показать ответ</summary><p><code class="inl">403</code> подтверждает существование записи и помогает подбирать id: это IDOR. <code class="inl">404</code> не раскрывает ничего.</p></details></li>
+        <li>Зачем refresh-токен, если есть access? <details><summary>Показать ответ</summary><p>Access короткий, чтобы кража была недолгой. Refresh долгий, но живёт в HttpOnly-cookie, в базе только его хеш и его можно отозвать.</p></details></li>
+        <li>Что такое ротация refresh и зачем она нужна? <details><summary>Показать ответ</summary><p>При каждом обмене старый токен отзывается и выдаётся новый. Повтор старым — сигнал о краже, и в проде отзывают всю цепочку.</p></details></li>
+        <li>Где клиент хранит токены и при чём тут CSRF? <details><summary>Показать ответ</summary><p>Access — в памяти, refresh — в HttpOnly-cookie. Cookie сама уезжает с запросами, поэтому нужны <code class="inl">SameSite</code> и защита от CSRF; access в localStorage уязвим к XSS.</p></details></li>
+      </ol>
+    </section>
+
+    <section class="section" id="loop-cards">
+      <div class="kicker">Повторение</div>
+      <h2 class="h2"><span class="badge">🃏</span>Шесть карточек</h2>
+      <p>Короткие вопросы, которые всплывают в ревью и на собеседовании.</p>
+      <div class="try">
+        <div class="try__label">Карточка 1</div>
+        <h3>Что хранится в базе для пользователя и его сессии?</h3>
+        <details class="answer"><summary>Ответ</summary><p>У пользователя — <code class="inl">$argon2id$…</code>. У refresh-сессии — только sha256 токена, срок и признак отзыва. Сырого пароля и сырого refresh в базе нет.</p></details>
+      </div>
+      <div class="try">
+        <div class="try__label">Карточка 2</div>
+        <h3>Почему у access короткий TTL?</h3>
+        <details class="answer"><summary>Ответ</summary><p>JWT не отзывается без дополнительной таблицы: пока он жив, его нельзя «выключить». Короткий срок уменьшает окно кражи.</p></details>
+      </div>
+      <div class="try">
+        <div class="try__label">Карточка 3</div>
+        <h3>Чем «владелец» отличается от «видимости»?</h3>
+        <details class="answer"><summary>Ответ</summary><p>Владелец решает, кто может менять и удалять. Видимость решает, кто может читать: публичную ссылку видно всем, но в список «мои» она не попадёт.</p></details>
+      </div>
+      <div class="try">
+        <div class="try__label">Карточка 4</div>
+        <h3>Что случится при повторной регистрации того же email?</h3>
+        <details class="answer"><summary>Ответ</summary><p><code class="inl">409</code>: ограничение уникальности в базе — единственная настоящая защита от гонки двух регистраций.</p></details>
+      </div>
+      <div class="try">
+        <div class="try__label">Карточка 5</div>
+        <h3>Почему кэш списка ключуют по владельцу?</h3>
+        <details class="answer"><summary>Ответ</summary><p>Иначе второй пользователь получит из кэша чужие ссылки. Владелец — часть ключа: <code class="inl">links:{owner_id}:…</code>.</p></details>
+      </div>
+      <div class="try">
+        <div class="try__label">Карточка 6</div>
+        <h3>Что проверяет <code class="inl">get_current_user</code> по шагам?</h3>
+        <details class="answer"><summary>Ответ</summary><p>Достаёт токен из заголовка, проверяет подпись и <code class="inl">exp</code>, читает <code class="inl">sub</code>, находит пользователя. Нет токена или пользователя — 401; пользователь отключён — 403.</p></details>
+      </div>
+    </section>
+
+    <section class="section" id="loop-retro">
+      <div class="kicker">Ретро</div>
+      <h2 class="h2"><span class="badge">🪞</span>Ретро части VI</h2>
+      <p>Отмечай только то, что можешь показать в проекте. Незакрытый пункт — конкретный день на перечитывание.</p>
+      <div class="checklist">
+        <label class="check"><input type="checkbox" data-check="r1"><span>Пароли — argon2id, хеш в базе, наружу не отдаётся.</span></label>
+        <label class="check"><input type="checkbox" data-check="r2"><span>Регистрация, вход и <code class="inl">/auth/me</code> работают; форма OAuth2 и <code class="inl">WWW-Authenticate</code>.</span></label>
+        <label class="check"><input type="checkbox" data-check="r3"><span>JWT: подпись, <code class="inl">exp</code>, <code class="inl">algorithms=["HS256"]</code>; подделка payload отвергается.</span></label>
+        <label class="check"><input type="checkbox" data-check="r4"><span>Все <code class="inl">/links</code> требуют токен; 401 без него.</span></label>
+        <label class="check"><input type="checkbox" data-check="r5"><span>Свои ссылки видны, чужая → 404 (IDOR закрыт); публичная видна отдельно.</span></label>
+        <label class="check"><input type="checkbox" data-check="r6"><span>Refresh: хеш в базе, ротация, отзыв при logout; повтор → 401.</span></label>
+        <label class="check"><input type="checkbox" data-check="r7"><span>23 проверки зелёные, старые 14 — без правок assert-ов.</span></label>
+        <label class="check"><input type="checkbox" data-check="r8"><span>Коммит и <code class="inl">notes/build-06.md</code> на месте.</span></label>
+      </div>
+      <p>Если что-то не закрыто: <b>46</b> — пароли, <b>47</b> — JWT, <b>48</b> — OAuth2 flow, <b>49</b> — текущий пользователь и IDOR, <b>50</b> — refresh и выход. Запиши в <code class="inl">notes/retro-05.md</code>.</p>
+      <details class="solution">
+        <summary>Показать шаблон ретро</summary>
+        <div class="codecard">
+          <div class="codecard__bar"><span class="codecard__name">notes/retro-05.md</span><span class="codecard__badge">markdown</span><button class="copy" type="button">Копировать</button></div>
+          <pre><code class="lang-text"># Ретро части VI. Пользователи
+
+## Закрыто
+- [ ] argon2id и хранение паролей
+- [ ] регистрация и вход, /auth/me
+- [ ] JWT: подпись, exp, подделка
+- [ ] 401/403/404 и владение ссылками
+- [ ] refresh: ротация и logout
+
+## Не закрыто
+- ...
+
+## Числа
+- проверок: 23
+- verify argon2: ... мс
+- коммит сборки: ...
+
+## Что перечитать
+- дни:
+- вопросы без ответа:</code></pre>
+        </div>
+      </details>
+    </section>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в часть VII</div>
+        <p>«Полка v4» знает, кто её хозяин: ссылки привязаны к пользователю, вход по токену, чужое не видно. Часть VI закрыта.</p>
+        <p>Дальше часть VII — качество и прод. День 52 «Тесты API»: pytest, AsyncClient, фикстуры и тестовый Postgres. Потом линтеры, типы, Docker и деплой — чтобы проект жил не только на твоём ноутбуке.</p>
+      </div>
+    </div>
+
+<div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 51 · «Сборка №6 и Петля №5»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

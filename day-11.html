@@ -1,0 +1,720 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 11. Ошибки в async — Не жди</title>
+<meta name="description" content="Исключение в задаче не всплывает само: «Task exception was never retrieved», gather(return_exceptions=True), TaskGroup и ExceptionGroup, except*, отмена и CancelledError, логирование фоновых задач.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-11.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="День 11. Ошибки в async — Не жди">
+<meta property="og:description" content="Исключение в задаче не всплывает само: «Task exception was never retrieved», gather(return_exceptions=True), TaskGroup и ExceptionGroup, except*, отмена и CancelledError, логирование фоновых задач.">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-11.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="День 11. Ошибки в async — Не жди">
+<meta name="twitter:description" content="Исключение в задаче не всплывает само: «Task exception was never retrieved», gather(return_exceptions=True), TaskGroup и ExceptionGroup, except*, отмена и CancelledError, логирование фоновых задач.">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="day-11" data-part="2">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 11 · ошибки в async</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>11</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 11 · Часть II. Асинхронность</div>
+      <h1>Ошибки в async</h1>
+      <p class="dayhead__lead">Обычное исключение видно сразу: программа падает и печатает traceback. Исключение в асинхронной задаче может не всплыть никогда — задача умирает молча, отчёт пустой, а в логах ни строчки. Сегодня — как забирать ошибки из задач, что изменил <code class="inl">TaskGroup</code> и почему отмену нельзя глотать.</p>
+      <div class="meta">
+        <span class="chip">⏱ 35–40 минут · урок</span>
+        <span class="chip">💥 потерянные исключения</span>
+        <span class="chip">🧺 TaskGroup</span>
+        <span class="chip">🚫 отмена</span>
+        <span class="chip">🎯 задача «Полки»</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Заказ принимаю я. Но если повар уронил тарелку на кухне, я об этом узнаю, только если он сам придёт и скажет. Пока никто не спросил — на кухне тихо.</p>
+        <p>В async то же самое: задача упала, а снаружи тишина, потому что результат никто не забрал. Сегодня поставим на кухню журнал, в который попадает каждое падение.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Три вопроса из прошлых дней. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Что лечит блокирующий вызов в корутине? <details><summary>Показать ответ</summary><p>Увести его в поток через <code class="inl">asyncio.to_thread</code>, заменить асинхронным клиентом или вынести в процесс, если это вычисления.</p></details></li>
+        <li>В каком порядке <code class="inl">gather</code> отдаёт результаты? <details><summary>Показать ответ</summary><p>В порядке аргументов. Если передать три задачи с разной длительностью, список придёт в том же порядке, в каком задачи попали в вызов.</p></details></li>
+        <li>Создали задачу через <code class="inl">create_task</code> и нигде не сохранили. Что станется с её исключением? <details><summary>Показать ответ</summary><p>Оно останется внутри задачи. Если никто не сделает <code class="inl">await task</code>, не позовёт <code class="inl">task.exception()</code> и не соберёт результат через <code class="inl">gather</code>, исключение пропадёт. Тема дня.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="silent">
+      <div class="kicker">Тишина</div>
+      <h2 class="h2"><span class="badge">💥</span>Ошибка, которую никто не увидел</h2>
+      <p>Разница между «вызвать корутину» и «создать задачу» уже знакома из дня 8. <code class="inl">create_task</code> отдаёт управление loop и теряет связь с вызывающим кодом: задача живёт своей жизнью, а <code class="inl">await</code> за ней никто не делает. В обычном коде исключение из функции вылетает в место вызова. У задачи места вызова нет.</p>
+      <p>Проверим на живом примере: задача падает через 0.1 секунды, а <code class="inl">main</code> продолжает работать и ничего не подозревает.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">never.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+
+async def boom():
+    await asyncio.sleep(0.1)
+    raise ValueError("каталог пуст")
+
+async def main():
+    asyncio.create_task(boom())      # ссылку никуда не сохранили
+    await asyncio.sleep(0.3)
+    print("main закончила")
+
+asyncio.run(main())
+print("программа завершилась")</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">Task exception was never retrieved
+future: &lt;Task finished name='Task-2' coro=&lt;boom() done, defined at /private/tmp/nz-lab/never.py:3&gt; exception=ValueError('каталог пуст')&gt;
+Traceback (most recent call last):
+  File "/private/tmp/nz-lab/never.py", line 5, in boom
+    raise ValueError("каталог пуст")
+ValueError: каталог пуст
+main закончила
+программа завершилась</code></pre>
+      </div>
+
+      <p>Вот она, главная строчка: <code class="inl">Task exception was never retrieved</code> — «исключение из задачи так и не забрали». Предупреждение печатается, когда задача уничтожается сборщиком мусора с непрочитанным исключением. Порядок строк в твоём терминале может отличаться: stdout буферизуется, stderr — нет.</p>
+      <p>Самое опасное в этом сценарии — масштаб. Задача в примере одна. В сервисе таких задач сотни: обновление кэша, отправка письма, проверка ссылок. Каждая может упасть, и ни одна не скажет об этом, пока кто-нибудь не начнёт искать, почему данные не обновились.</p>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Предупреждение — не ошибка</div>
+        <p>Python не роняет программу из-за непрочитанного исключения. Он печатает предупреждение и живёт дальше. Именно поэтому такие баги месяцами не видно: сервис отвечает <code class="inl">200</code>, а фоновая работа тихо не выполняется.</p>
+      </div>
+
+      <div class="term">
+        <div class="term__word">Фоновая задача</div>
+        <p>Задача, которую создали через <code class="inl">create_task</code> и не ждут сразу: результат нужен не сейчас, а работа должна идти параллельно. В отличие от <code class="inl">await</code>, фоновая задача не возвращает исключение вызывающему коду.</p>
+        <p class="term__example">Курьер увёз заказ: ты не стоишь у двери и не ждёшь, но если он попал в аварию, узнать об этом можно только из его отчёта.</p>
+      </div>
+    </section>
+
+    <section class="section" id="retrieve">
+      <div class="kicker">Забрать</div>
+      <h2 class="h2"><span class="badge">🫳</span>Три способа забрать исключение</h2>
+      <p>Исключение из задачи перестаёт быть потерянным, как только кто-то его прочитал. Способов три, и они отличаются тем, что происходит с остальными задачами.</p>
+
+      <p><b>Первый: дождаться задачу позже.</b> <code class="inl">await task</code> вернёт то же исключение, что случилось внутри, — как будто функция упала прямо здесь. Можно ловить обычным <code class="inl">try/except</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">retrieve.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+
+async def boom():
+    await asyncio.sleep(0.1)
+    raise ValueError("каталог пуст")
+
+async def main():
+    task = asyncio.create_task(boom())
+    await asyncio.sleep(0.2)
+    print("main: дождалась, прежде чем забрать результат")
+    try:
+        await task
+    except ValueError as exc:
+        print("main: поймала", type(exc).__name__, "—", exc)
+    print("main: task.exception() =", repr(task.exception()))
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">main: дождалась, прежде чем забрать результат
+main: поймала ValueError — каталог пуст
+main: task.exception() = ValueError('каталог пуст')</code></pre>
+      </div>
+
+      <p>Задача успела упасть до того, как её дождались, и это нормально: исключение хранится внутри, пока его не прочитают. Предупреждения нет — <code class="inl">await</code> забрал ошибку. <code class="inl">task.exception()</code> делает то же самое, но без падения: его удобно вызывать в обработчике завершения.</p>
+
+      <p><b>Второй: <code class="inl">gather</code>.</b> По умолчанию <code class="inl">gather</code> ведёт себя как «упало — дальше не жди»: первое исключение вылетает наружу, остальные задачи при этом не отменяются.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">gather_none.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+
+async def fetch(name, delay, fail=False):
+    try:
+        await asyncio.sleep(delay)
+        if fail:
+            raise RuntimeError(f"{name}: 500")
+        print(f"{name}: готово")
+        return name
+    finally:
+        print(f"{name}: finally")
+
+async def main():
+    try:
+        await asyncio.gather(
+            fetch("fastapi", 0.1),
+            fetch("github", 0.2, fail=True),
+            fetch("httpbin", 0.5),
+        )
+    except RuntimeError as exc:
+        print("main поймала:", exc)
+    print("main: жду ещё 0.5 с — что станет с остальными задачами?")
+    await asyncio.sleep(0.5)
+    print("main: закончила")
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">fastapi: готово
+fastapi: finally
+github: finally
+main поймала: github: 500
+main: жду ещё 0.5 с — что станет с остальными задачами?
+httpbin: готово
+httpbin: finally
+main: закончила</code></pre>
+      </div>
+
+      <p>Смотри на хвост: после исключения <code class="inl">httpbin</code> продолжила работу и закончила через полсекунды. <code class="inl">gather</code> не отменил её — он лишь перестал ждать. Если сервис упадёт на первой ошибке, «хвостовые» задачи останутся висеть в loop: они не отменены, но и результата никто не ждёт.</p>
+
+      <p><b>Третий: <code class="inl">return_exceptions=True</code>.</b> Тогда <code class="inl">gather</code> дожидается всех и возвращает список, где вместо результатов могут лежать сами исключения. Ни одна ошибка не потеряется.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">gather_test.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+
+async def fetch(name, delay, fail=False):
+    await asyncio.sleep(delay)
+    if fail:
+        raise RuntimeError(f"{name}: 500")
+    print(f"{name}: готово")
+    return name
+
+async def main():
+    results = await asyncio.gather(
+        fetch("fastapi", 0.1),
+        fetch("github", 0.2, fail=True),
+        fetch("httpbin", 0.3),
+        return_exceptions=True,
+    )
+    print("вернулось:", len(results), "элемента")
+    for item in results:
+        print(" ", repr(item))
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">fastapi: готово
+httpbin: готово
+вернулось: 3 элемента
+  'fastapi'
+  RuntimeError('github: 500')
+  'httpbin'</code></pre>
+      </div>
+
+      <p>Порядок снова по аргументам, а не по времени. Дальше — обычная работа со списком: пройти по нему, отобрать <code class="inl">isinstance(item, BaseException)</code> и записать в отчёт. Именно так мы сделаем задачу дня.</p>
+
+      <div class="term">
+        <div class="term__word">return_exceptions</div>
+        <p>Параметр <code class="inl">asyncio.gather</code>. При <code class="inl">False</code> первое исключение вылетает наружу, при <code class="inl">True</code> оно становится элементом результирующего списка.</p>
+        <p class="term__example">Список оценок за контрольные: вместо «первая двойка — и урок закончен» учитель ждёт всех и пишет двойку в журнал.</p>
+      </div>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Способ</th><th>Что вернёт</th><th>Остальные задачи</th><th>Когда брать</th></tr></thead>
+          <tbody>
+            <tr><td><code>await task</code></td><td>результат или исключение</td><td>не касается</td><td>Одна важная задача, ждём её</td></tr>
+            <tr><td><code>gather(...)</code></td><td>первое исключение</td><td>продолжают работать</td><td>Ошибка должна остановить сценарий</td></tr>
+            <tr><td><code>gather(..., return_exceptions=True)</code></td><td>список результатов и исключений</td><td>дожидаемся всех</td><td>Нужны все результаты и полный список ошибок</td></tr>
+            <tr><td><code>TaskGroup</code></td><td>ExceptionGroup</td><td>отменяются</td><td>Ошибка делает всю пачку бессмысленной</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="group">
+      <div class="kicker">Группа</div>
+      <h2 class="h2"><span class="badge">🧺</span>TaskGroup: пачка задач как одна</h2>
+      <p>В Python 3.11 появился <code class="inl">asyncio.TaskGroup</code> — контекстный менеджер, который владеет задачами, дожидается их на выходе из блока и собирает ошибки в одну общую. Группа отменяет остальных, как только кто-то упал: если одна проверка провалилась, продолжать остальные обычно бессмысленно.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">taskgroup.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+import time
+
+async def fetch(name, delay, fail=False):
+    await asyncio.sleep(delay)
+    if fail:
+        raise RuntimeError(f"{name}: 500")
+    print(f"{name}: готово")
+    return name
+
+async def main():
+    started = time.perf_counter()
+    try:
+        async with asyncio.TaskGroup() as tg:
+            tg.create_task(fetch("fastapi", 0.5))
+            tg.create_task(fetch("github", 0.1, fail=True))
+            tg.create_task(fetch("httpbin", 0.3))
+    except* RuntimeError as group:
+        print(f"поймано через except*: {len(group.exceptions)} ошибка")
+        for exc in group.exceptions:
+            print(" -", exc)
+    print(f"прошло {time.perf_counter() - started:.2f} с")
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">поймано через except*: 1 ошибка
+ - github: 500
+прошло 0.10 с</code></pre>
+      </div>
+
+      <p>Две вещи в выводе важны. Первая: прошло 0.10 с, а не 0.5 — задачи на 0.5 и 0.3 секунды были отменены после падения быстрой. Вторая: поймали мы не <code class="inl">RuntimeError</code>, а группу, внутри которой он лежит. На выходе из <code class="inl">TaskGroup</code> исключения упаковываются в <code class="inl">ExceptionGroup</code>.</p>
+
+      <div class="term">
+        <div class="term__word">ExceptionGroup</div>
+        <p>Контейнер для нескольких исключений одновременно. Появился в Python 3.11 вместе с TaskGroup: одна задача может упасть по многим причинам сразу, и все их нужно сохранить, а не потерять после первой.</p>
+        <p class="term__example">Один отчёт о поломке на кухне: «упала тарелка, кончился соус, сгорел пирог» — три причины в одном документе.</p>
+      </div>
+
+      <div class="term">
+        <div class="term__word">except*</div>
+        <p>Синтаксис обработки исключений-групп: <code class="inl">except* Тип</code> забирает из группы все исключения этого типа и оставляет остальные для следующих веток. Проверено на Python 3.15.2 — работает.</p>
+        <p class="term__example">Сортировка почты по ящикам: в один — счета, в другой — письма от людей, остальное в общий.</p>
+      </div>
+
+      <p>С непривычки кажется, что хватит обычного <code class="inl">except Exception</code>. Он действительно поймает группу — <code class="inl">ExceptionGroup</code> наследуется от <code class="inl">Exception</code>. Но разобрать её по типам внутри не получится:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">except_vs_except_star.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">    except Exception as exc:
+        print("except Exception поймал:", type(exc).__name__)
+        print("isinstance RuntimeError:", isinstance(exc, RuntimeError))
+        print("isinstance ExceptionGroup:", isinstance(exc, ExceptionGroup))</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">except Exception поймал: ExceptionGroup
+isinstance RuntimeError: False
+isinstance ExceptionGroup: True
+конец</code></pre>
+      </div>
+
+      <p><code class="inl">except*</code> режет группу по типам. А смешать обычный <code class="inl">except</code> и <code class="inl">except*</code> в одном <code class="inl">try</code> нельзя — это синтаксическая ошибка:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · смешанные ветки</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">  File "…/polka/eg_test.py", line 17
+    except* RuntimeError as group:
+    ^^^^^^^
+SyntaxError: cannot have both 'except' and 'except*' on the same 'try'</code></pre>
+      </div>
+
+      <p>Если группу не поймать вообще, наверх уйдёт её родной traceback. В логах это выглядит так — запомни форму, чтобы не пугаться: «Exception Group Traceback», одна строка <code class="inl">ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)</code> и ниже вложенные причины.</p>
+
+      <div class="tip">
+        <div class="callout__title">🔍 TaskGroup или gather</div>
+        <p>Группа — для пачки, которая является одним делом: собрать пять источников и отдать страницу. Если хотя бы один источник обязателен, <code class="inl">gather</code> с исключением — слишком мягкий, а <code class="inl">return_exceptions=True</code> прячет проблему. Когда нужны частичные результаты — берём <code class="inl">return_exceptions=True</code>; когда нет — группу.</p>
+      </div>
+    </section>
+
+    <section class="section" id="cancel">
+      <div class="kicker">Отмена</div>
+      <h2 class="h2"><span class="badge">🚫</span>Отмена — не ошибка, но и не извинение</h2>
+      <p>Отмена задачи — отдельный сценарий. Она не «произошла сама»: кто-то позвал <code class="inl">task.cancel()</code>, и в задачу была брошена <code class="inl">asyncio.CancelledError</code>. Это не сигнал «что-то сломалось», а просьба прекратить работу: таймаут, выход из <code class="inl">TaskGroup</code>, остановка сервиса.</p>
+
+      <div class="term">
+        <div class="term__word">CancelledError</div>
+        <p>Исключение, которым asyncio просит задачу остановиться. Наследуется от <code class="inl">BaseException</code>, а не от <code class="inl">Exception</code> — чтобы обычные <code class="inl">except Exception</code> её не перехватывали случайно.</p>
+        <p class="term__example">Табличка «закройся» на двери кухни: это не авария, а указание, и игнорировать его нельзя.</p>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">cancel1.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+
+async def worker():
+    try:
+        print("worker: начали")
+        await asyncio.sleep(1)
+    except Exception as exc:                    # CancelledError сюда не попадает
+        print("worker: поймали Exception:", type(exc).__name__)
+    finally:
+        print("worker: finally")
+
+async def main():
+    task = asyncio.create_task(worker())
+    await asyncio.sleep(0.1)
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        print("main: CancelledError пришла наружу")
+    print("main: task.cancelled() =", task.cancelled())
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">worker: начали
+worker: finally
+main: CancelledError пришла наружу
+main: task.cancelled() = True</code></pre>
+      </div>
+
+      <p><code class="inl">except Exception</code> не поймал ничего: <code class="inl">CancelledError</code> — это <code class="inl">BaseException</code>. <code class="inl">finally</code> сработал — значит, уборка ресурсов возможна. Наружу отмена вышла, и <code class="inl">task.cancelled()</code> вернул <code class="inl">True</code>. Это правильное поведение задачи: она действительно отменилась.</p>
+      <p>Теперь неправильное. Перехватить отмену и не пробросить дальше — значит соврать вызывающему коду.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">cancel2.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">async def bad_worker():
+    try:
+        await asyncio.sleep(1)
+    except asyncio.CancelledError:
+        print("worker: отмену проглотили, возвращаем результат")
+        return "готово"
+
+async def main():
+    task = asyncio.create_task(bad_worker())
+    await asyncio.sleep(0.1)
+    task.cancel()
+    result = await task
+    print("main: await task вернул", repr(result))
+    print("main: task.cancelled() =", task.cancelled())
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">worker: отмену проглотили, возвращаем результат
+main: await task вернул 'готово'
+main: task.cancelled() = False</code></pre>
+      </div>
+
+      <p>Задача, которую просили остановить, отчиталась об успехе. Снаружи это выглядит так, будто работа выполнена, хотя её оборвали на середине. При остановке сервиса такой код теряет последние данные и задерживает завершение: loop ждёт задачи, которые уже не должны работать.</p>
+
+      <div class="tip">
+        <div class="callout__title">🔍 Как обращаться с отменой</div>
+        <p>В <code class="inl">finally</code> — закрывай соединения и удаляй временные файлы. Если поймал <code class="inl">CancelledError</code> ради уборки, пробрось его дальше: <code class="inl">raise</code>. А если задаче нужно дать время завершиться — для этого есть <code class="inl">asyncio.shield</code>, и у него свои правила.</p>
+      </div>
+    </section>
+
+    <section class="section" id="log">
+      <div class="kicker">Журнал</div>
+      <h2 class="h2"><span class="badge">📓</span>Как логировать фоновые задачи</h2>
+      <p>Возвращаться за исключением через полчаса неудобно. Надёжнее договориться с задачей заранее: как только она завершится, её спросят о результате. Для этого у задачи есть метод <code class="inl">add_done_callback</code> — функция, которая вызовется в момент завершения.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">callback.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+
+def log_task(task):
+    if task.cancelled():
+        print(f"{task.get_name()}: отменена")
+        return
+    exc = task.exception()
+    if exc is not None:
+        print(f"{task.get_name()}: упала с {type(exc).__name__}: {exc}")
+    else:
+        print(f"{task.get_name()}: успешно, результат {task.result()!r}")
+
+async def boom():
+    await asyncio.sleep(0.1)
+    raise ValueError("каталог пуст")
+
+async def ok():
+    await asyncio.sleep(0.1)
+    return [1, 2, 3]
+
+async def main():
+    first = asyncio.create_task(boom(), name="boom")
+    first.add_done_callback(log_task)
+    second = asyncio.create_task(ok(), name="ok")
+    second.add_done_callback(log_task)
+    await asyncio.gather(first, second, return_exceptions=True)
+    print("main: закончила")
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">boom: упала с ValueError: каталог пуст
+ok: успешно, результат [1, 2, 3]
+main: закончила</code></pre>
+      </div>
+
+      <p>Три правила обработчика. Первое: сначала проверять <code class="inl">task.cancelled()</code> — у отменённой задачи результат не достать, <code class="inl">exception()</code> выбросит <code class="inl">CancelledError</code>. Второе: <code class="inl">task.exception()</code> документирует исключение как прочитанное — именно это убирает предупреждение «never retrieved». Третье: <code class="inl">task.result()</code> зовут только если исключения нет.</p>
+      <p>А <code class="inl">task.exception()</code> на незавершённой задаче — отдельная ошибка. Задача не может рассказать об исключении, которого ещё нет:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">InvalidStateError: Exception is not set.</code></pre>
+      </div>
+
+      <p>В реальном сервисе вместо <code class="inl">print</code> — <code class="inl">logging.getLogger(__name__).error(..., exc_info=exc)</code>: тогда в логах будет traceback, а не одна строчка. Колбэк запускается в loop и должен быть быстрым: если внутри тяжёлая запись на диск, выноси её в поток, иначе снова закроешь кухню из дня 10.</p>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Руками</div>
+      <h2 class="h2"><span class="badge">🧪</span>Лаборатория: разложить ошибки по типам</h2>
+      <p>В группе две задачи падают по-разному. Нужно поймать оба типа, разложив их по разным веткам <code class="inl">except*</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">except_star_lab.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+
+async def check(name, fail_with):
+    await asyncio.sleep(0.1)
+    if fail_with:
+        raise fail_with(f"{name} сломался")
+    return name
+
+async def main():
+    try:
+        async with asyncio.TaskGroup() as tg:
+            tg.create_task(check("fastapi", None))
+            tg.create_task(check("github", ValueError))
+            tg.create_task(check("httpbin", RuntimeError))
+    except* ValueError as group:
+        print("except* ValueError:", [str(e) for e in group.exceptions])
+    except* RuntimeError as group:
+        print("except* RuntimeError:", [str(e) for e in group.exceptions])
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">except* ValueError: ['github сломался']
+except* RuntimeError: ['httpbin сломался']</code></pre>
+      </div>
+
+      <p>Сработали обе ветки: каждая <code class="inl">except*</code> забрала из группы исключения своего типа. Порядок веток не влияет на результат — важно только, что типы разные.</p>
+      <p>Что попробовать дальше. Добавь третью падающую задачу с <code class="inl">KeyError("нет ключа")</code> и ветку <code class="inl">except* KeyError</code> — убедись, что теперь срабатывают три ветки. Потом удали ветку <code class="inl">except* RuntimeError</code>: исключения этого типа останутся в группе, и наверх уйдёт <code class="inl">ExceptionGroup</code> с непойманными — программа напечатает полный traceback.</p>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Как теряют ошибки</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ try/except Exception вокруг await не спасает от отмены</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">CancelledError</code> наследуется от <code class="inl">BaseException</code>. <code class="inl">except Exception</code> её не видит, поэтому обработчик не сработал — проверено в замере выше.</div>
+          <div class="error-card__row"><b>Лечение:</b> ловить конкретные типы ошибок, а отмену пропускать. Уборку делать в <code class="inl">finally</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ except BaseException в задаче</div>
+          <div class="error-card__row"><b>Причина:</b> такая ветка ловит и отмену, и системные исключения. Задача «проглатывает» просьбу остановиться и возвращает ложный успех, как в замере с <code class="inl">cancelled() = False</code>.</div>
+          <div class="error-card__row"><b>Лечение:</b> не ловить <code class="inl">BaseException</code> без крайней необходимости. Если поймал — <code class="inl">raise</code> дальше.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Задача без ссылки</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">asyncio.create_task(boom())</code> без сохранения результата. Никто не заберёт исключение, в лучшем случае будет предупреждение «never retrieved» — и то не всегда.</div>
+          <div class="error-card__row"><b>Лечение:</b> хранить задачи в наборе или переменной и вешать <code class="inl">add_done_callback</code> с логированием.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ except Exception вместо except*</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">ExceptionGroup</code> поймается, но внутри него несколько разных причин. <code class="inl">isinstance(exc, RuntimeError)</code> вернёт <code class="inl">False</code>, и обработать ошибки по-разному не выйдет.</div>
+          <div class="error-card__row"><b>Лечение:</b> <code class="inl">except*</code> по типам. Смешивать <code class="inl">except</code> и <code class="inl">except*</code> в одном <code class="inl">try</code> нельзя — синтаксическая ошибка.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 25 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Журнал фоновых задач.</b> Сделай <code class="inl">polka/background.py</code> — маленький модуль, через который «Полка» будет запускать фоновую работу. Он должен хранить ссылки на задачи, логировать их завершение и не терять исключения. Проверь модуль на трёх сценариях: успех, падение, отмена.</p>
+        <ul class="criteria">
+          <li><code class="inl">spawn(coro, name)</code> создаёт задачу через <code class="inl">create_task(..., name=name)</code> и кладёт её в модульный <code class="inl">set</code> — сильная ссылка, задача не потеряется.</li>
+          <li>К каждой задаче прикрепляется <code class="inl">done_callback</code>, который убирает её из набора и различает три исхода: успех, исключение, отмена.</li>
+          <li>Исключение логируется с типом и сообщением; отменённая задача пишется как «отменена» и не считается ошибкой.</li>
+          <li>Упавшая фоновая задача не роняет <code class="inl">main</code> и не печатает «Task exception was never retrieved».</li>
+          <li>В конце демо-скрипта печатается число задач, оставшихся в наборе.</li>
+          <li>Демо запускает три задачи: одна успешная, одна с <code class="inl">RuntimeError</code>, одна отменённая через <code class="inl">cancel()</code>.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>Успешная задача</td><td>Задача уходит из набора, в лог — успех</td></tr>
+              <tr><td>Задача с исключением</td><td>В лог — тип и сообщение, предупреждения «never retrieved» нет</td></tr>
+              <tr><td>Отмена через <code>cancel()</code></td><td>В лог — «отменена», ошибки нет</td></tr>
+              <tr><td>Три задачи вместе</td><td>Набор пуст после завершения, все три строки в логе</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">background.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">import asyncio
+
+background = set()
+
+def log_task(task):
+    background.discard(task)
+    if task.cancelled():
+        print(f"фон: {task.get_name()} отменена")
+        return
+    exc = task.exception()
+    if exc is not None:
+        print(f"фон: {task.get_name()} упала — {type(exc).__name__}: {exc}")
+    else:
+        print(f"фон: {task.get_name()} закончила, результат {task.result()!r}")
+
+def spawn(coro, name):
+    task = asyncio.create_task(coro, name=name)
+    background.add(task)
+    task.add_done_callback(log_task)
+    return task
+
+async def ping(name, delay, fail=False):
+    await asyncio.sleep(delay)
+    if fail:
+        raise RuntimeError(f"{name}: 500")
+    return name
+
+async def main():
+    spawn(ping("fastapi", 0.1), "fastapi")
+    broken = spawn(ping("github", 0.15, fail=True), "github")
+    slow = spawn(ping("httpbin", 0.5), "httpbin")
+    await asyncio.sleep(0.2)
+    slow.cancel()
+    await asyncio.gather(broken, slow, return_exceptions=True)
+    await asyncio.sleep(0.05)
+    print("живых задач в наборе:", len(background))
+
+asyncio.run(main())</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text">фон: fastapi закончила, результат 'fastapi'
+фон: github упала — RuntimeError: github: 500
+фон: httpbin отменена
+живых задач в наборе: 0</code></pre>
+          </div>
+          <p>В логе видны все три исхода. Успешная <code class="inl">fastapi</code> завершилась раньше остальных, и <code class="inl">print</code> в успешной ветке обработчика напечатал строку «фон: fastapi закончила, результат 'fastapi'»; следом пришли падение <code class="inl">github</code> и отмена <code class="inl">httpbin</code>.</p>
+          <p>В настоящем сервисе <code class="inl">print</code> заменяется на <code class="inl">logging</code>, задача дня не меняется: ссылка, обработчик, три исхода, никаких потерянных исключений.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 4 минуты · что попадёт в лог</div>
+      <p>Для каждой ситуации ответь: в логе будет успех, ошибка, «отменена» или тишина. Потом проверь себя.</p>
+      <ol>
+        <li>Задача завершилась с <code class="inl">return "ok"</code>, ссылка сохранена, колбэк есть.</li>
+        <li>Задача упала с <code class="inl">ValueError</code>, ссылки нет, колбэка нет.</li>
+        <li>Задача упала, ссылка есть, колбэк вызывает <code class="inl">task.exception()</code>.</li>
+        <li>Задачу отменили, колбэк сначала проверяет <code class="inl">cancelled()</code>.</li>
+        <li>Задачу отменили, колбэк сразу зовёт <code class="inl">task.result()</code>.</li>
+        <li><code class="inl">gather(..., return_exceptions=True)</code>, одна из трёх задач упала.</li>
+      </ol>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>1 — успех. 2 — тишина, возможно предупреждение «never retrieved». 3 — ошибка с типом и сообщением. 4 — «отменена». 5 — ошибка: <code class="inl">result()</code> на отменённой задаче выбросит <code class="inl">CancelledError</code>. 6 — список из трёх элементов, в лог попадёт исключение как значение.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>Исключение в задаче не всплывает само: его нужно забрать через <code class="inl">await</code>, <code class="inl">gather</code> или <code class="inl">task.exception()</code>.</li>
+        <li>«Task exception was never retrieved» — сигнал, что фоновая задача упала, а результат никто не прочитал.</li>
+        <li><code class="inl">gather(return_exceptions=True)</code> дожидается всех и возвращает ошибки значениями в списке.</li>
+        <li><code class="inl">TaskGroup</code> отменяет остальных при падении и упаковывает ошибки в <code class="inl">ExceptionGroup</code>.</li>
+        <li><code class="inl">except*</code> разбирает группу по типам; обычный <code class="inl">except</code> видит только всю группу целиком.</li>
+        <li><code class="inl">CancelledError</code> — <code class="inl">BaseException</code>: <code class="inl">except Exception</code> её не ловит, а проглатывать отмену нельзя.</li>
+        <li>Фоновые задачи хранят ссылкой и снабжают <code class="inl">add_done_callback</code> с логированием.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 12</div>
+        <p>Журнал завели, ошибки больше не теряются. Но появилась новая беда: задач становится больше, чем кухня успевает принимать. Все хотят запуститься сразу, и я не понимаю, кого брать первым.</p>
+        <p>Завтра — очередь: как ограничить поток задач, что такое backpressure и почему производитель должен ждать, пока потребитель не освободится.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 11 · «Ошибки в async»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

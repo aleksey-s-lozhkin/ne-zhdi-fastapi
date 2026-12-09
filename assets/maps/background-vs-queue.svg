@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 720" width="1000" height="720" role="img" aria-labelledby="t d">
+  <title id="t">BackgroundTasks против очереди: два уровня надёжности</title>
+  <desc id="d">Слева BackgroundTasks: ответ 201 уходит сразу, задача выполняется после ответа в том же процессе и при рестарте теряется. Справа очередь: приложение кладёт job в Redis, отдельный процесс arq worker забирает и выполняет задачу, при падении повторяет до max_tries. Внизу сравнение по рестарту, ошибке и тому, когда пора переходить в очередь.</desc>
+
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#3d2b1f"/>
+    </marker>
+    <marker id="arr-orange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#e3530f"/>
+    </marker>
+  </defs>
+
+  <!-- заголовок -->
+  <rect x="32" y="22" width="6" height="28" rx="3" fill="#e3530f"/>
+  <text x="52" y="45" font-family="Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#241d16">BackgroundTasks против очереди</text>
+  <text x="52" y="72" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">одна и та же задача: после ответа в своём процессе или в отдельном воркере через Redis</text>
+
+  <!-- ==================== слева: BackgroundTasks ==================== -->
+  <g>
+    <rect x="24" y="108" width="464" height="412" rx="16" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <circle cx="46" cy="131" r="13" fill="#e3530f"/>
+    <text x="46" y="137" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#fffdf7">1</text>
+    <text x="68" y="136" font-family="Inter, Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#241d16">BackgroundTasks</text>
+    <text x="46" y="160" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">ответ не ждёт задачу</text>
+
+    <rect x="44" y="176" width="424" height="224" rx="12" fill="none" stroke="#e3530f" stroke-width="1.8" stroke-dasharray="8 6"/>
+    <text x="56" y="198" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#a33d0b">один процесс uvicorn</text>
+
+    <rect x="60" y="208" width="392" height="58" rx="10" fill="#fffdf7" stroke="#d8c9ad" stroke-width="1.6"/>
+    <text x="74" y="232" font-family="JetBrains Mono, Menlo, monospace" font-size="17" font-weight="700" fill="#241d16">POST /links</text>
+    <text x="438" y="232" text-anchor="end" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#15803d">201 сразу</text>
+    <text x="74" y="254" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">ответ уходит, задачу не ждём</text>
+
+    <path d="M 256 268 L 256 282" fill="none" stroke="#e3530f" stroke-width="2.4" marker-end="url(#arr-orange)"/>
+
+    <rect x="60" y="286" width="392" height="88" rx="10" fill="#fde7d8" stroke="#e3530f" stroke-width="1.8"/>
+    <text x="74" y="312" font-family="Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#a33d0b">та же функция после ответа</text>
+    <text x="74" y="336" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">fetch_meta(link_id)</text>
+    <text x="74" y="358" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">asyncio-задача в этом же процессе</text>
+
+    <circle cx="50" cy="421" r="3.5" fill="#0f766e"/>
+    <text x="62" y="427" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">задача — в памяти процесса</text>
+    <circle cx="50" cy="445" r="3.5" fill="#be123c"/>
+    <text x="62" y="451" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#be123c">рестарт → задача потеряна</text>
+    <circle cx="50" cy="469" r="3.5" fill="#be123c"/>
+    <text x="62" y="475" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#be123c">meta_status останется pending</text>
+    <circle cx="50" cy="493" r="3.5" fill="#15803d"/>
+    <text x="62" y="499" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">годится: дешёво и не страшно</text>
+  </g>
+
+  <!-- ==================== справа: очередь ==================== -->
+  <g>
+    <rect x="512" y="108" width="464" height="412" rx="16" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <circle cx="534" cy="131" r="13" fill="#0f766e"/>
+    <text x="534" y="137" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#fffdf7">2</text>
+    <text x="556" y="136" font-family="Inter, Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#241d16">Очередь: Redis + arq</text>
+    <text x="534" y="160" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">задачу выполняет отдельный процесс</text>
+
+    <rect x="532" y="176" width="424" height="56" rx="10" fill="#fffdf7" stroke="#d8c9ad" stroke-width="1.6"/>
+    <text x="546" y="200" font-family="JetBrains Mono, Menlo, monospace" font-size="17" font-weight="700" fill="#241d16">POST /links</text>
+    <text x="940" y="200" text-anchor="end" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#15803d">201 сразу</text>
+    <text x="546" y="222" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">ответ не ждёт задачу</text>
+
+    <path d="M 744 234 L 744 250" fill="none" stroke="#3d2b1f" stroke-width="2.4" marker-end="url(#arr)"/>
+    <text x="762" y="248" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">enqueue_job(...)</text>
+
+    <rect x="532" y="254" width="424" height="64" rx="10" fill="#fdf0d5" stroke="#b45309" stroke-width="1.8"/>
+    <text x="546" y="280" font-family="JetBrains Mono, Menlo, monospace" font-size="17" font-weight="700" fill="#a33d0b">Redis: очередь</text>
+    <text x="940" y="280" text-anchor="end" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#a33d0b">arq:default</text>
+    <text x="546" y="302" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">job лежит, пока его не забрали</text>
+
+    <path d="M 744 320 L 744 338" fill="none" stroke="#3d2b1f" stroke-width="2.4" marker-end="url(#arr)"/>
+    <text x="762" y="336" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">отдельный процесс</text>
+
+    <rect x="532" y="342" width="424" height="96" rx="10" fill="#d9f1ef" stroke="#0f766e" stroke-width="1.8"/>
+    <text x="546" y="368" font-family="JetBrains Mono, Menlo, monospace" font-size="17" font-weight="700" fill="#0f766e">arq worker</text>
+    <text x="546" y="390" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">process_link(job) — свой процесс</text>
+    <text x="546" y="412" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">падение → max_tries повторит</text>
+
+    <circle cx="538" cy="459" r="3.5" fill="#15803d"/>
+    <text x="550" y="465" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">job переживёт рестарт приложения</text>
+    <circle cx="538" cy="483" r="3.5" fill="#15803d"/>
+    <text x="550" y="489" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">ошибка → повтор до max_tries</text>
+    <circle cx="538" cy="507" r="3.5" fill="#0f766e"/>
+    <text x="550" y="513" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">когда пора: долго или важно</text>
+  </g>
+
+  <!-- ==================== итог ==================== -->
+  <g>
+    <rect x="24" y="536" width="952" height="124" rx="16" fill="#fde7d8" stroke="#e3530f" stroke-width="2"/>
+    <text x="44" y="568" font-family="Inter, Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#a33d0b">одна задача — два уровня надёжности</text>
+
+    <text x="44" y="598" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#3d3328">рестарт приложения</text>
+    <text x="44" y="622" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">фон: задача потеряна</text>
+    <text x="44" y="646" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">очередь: job ждёт в Redis</text>
+
+    <text x="400" y="598" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#3d3328">ошибка в задаче</text>
+    <text x="400" y="622" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">фон: тихо пропала</text>
+    <text x="400" y="646" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">очередь: max_tries повторит</text>
+
+    <text x="720" y="598" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#3d3328">когда пора в очередь</text>
+    <text x="720" y="622" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">если доставка важна</text>
+    <text x="720" y="646" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">или задача долгая</text>
+  </g>
+</svg>

@@ -1,0 +1,569 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 41. Лимиты и защита — Не жди</title>
+<meta name="description" content="Rate limiting на Redis: фиксированное окно и токен-бакет, ключ по IP или пользователю, 429 с Retry-After, реальные замеры «100 запросов за секунду», идемпотентность Idempotency-Key и таблица link_idempotency.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-41.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="День 41. Лимиты и защита — Не жди">
+<meta property="og:description" content="Rate limiting на Redis: фиксированное окно и токен-бакет, ключ по IP или пользователю, 429 с Retry-After, реальные замеры «100 запросов за секунду», идемпотентность Idempotency-Key и таблица link_idempotency.">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-41.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="День 41. Лимиты и защита — Не жди">
+<meta name="twitter:description" content="Rate limiting на Redis: фиксированное окно и токен-бакет, ключ по IP или пользователю, 429 с Retry-After, реальные замеры «100 запросов за секунду», идемпотентность Idempotency-Key и таблица link_idempotency.">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="day-41" data-part="5">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 41 · лимиты и защита</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>41</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 41 · Часть V. Настоящая асинхронность</div>
+      <h1>Лимиты и защита</h1>
+      <p class="dayhead__lead">Сервис, который умеет ходить наружу, работать в фоне и кэшировать, становится дорогим для тех, кто захочет его «проверить на прочность». Сегодня поставим турникет: rate limiting на Redis, <code class="inl">429</code> с <code class="inl">Retry-After</code> и идемпотентность, чтобы повторный POST не превращался во вторую ссылку.</p>
+      <div class="meta">
+        <span class="chip">⏱ 35–40 минут · урок</span>
+        <span class="chip">🛡️ rate limit</span>
+        <span class="chip">🚦 429</span>
+        <span class="chip">🔁 idempotency</span>
+        <span class="chip">🎯 задача: защитить «Полку»</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Турникет в метро не наказывает за желание войти — он пускает по одному и говорит «подожди». Rate limit устроен так же: не «ты плохой», а «сейчас нельзя, попробуй через десять секунд». Иначе один клиент с циклом <code class="inl">while True</code> съест внешний API и базу за всех.</p>
+        <p>Идемпотентность — про другую беду: клиент отправил заказ, ответ потерялся в сети, клиент повторил. Должен получиться один заказ, а не два. Для этого у запроса есть номер, и сервис помнит: «этот номер я уже видел, вот результат».</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <ol>
+        <li>Зачем в Redis у ключа TTL? <details><summary>Показать ответ</summary><p>Чтобы данные умирали сами: кэш не растёт бесконечно, а устаревшее значение исчезает без отдельной уборки.</p></details></li>
+        <li>Почему <code class="inl">POST /links</code> в части V стал дороже, чем в части IV? <details><summary>Показать ответ</summary><p>Он тянет метаданные из интернета и запускает фоновую обработку: один запрос — это внешний вызов, работа воркера и запись в базу.</p></details></li>
+        <li>Что значит «повторный запрос безопасен»? <details><summary>Показать ответ</summary><p>Повтор не меняет результат: сколько ни посылай, состояние системы остаётся таким же, как после первого запроса.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="why">
+      <div class="kicker">Зачем</div>
+      <h2 class="h2"><span class="badge">🛡️</span>Лимит — это не про вежливость</h2>
+      <p>Redis и фоновая очередь в «Полке» уже есть: на них живут кэш и задачи. Сегодня Redis отвечает за счётчики. Причины простые: защита от случайных циклов (клиент с багом повторяет запрос каждые 10 миллисекунд), от недобросовестного абуза и от «дружественных» скриптов, которые никто не считал нагрузкой. Лимит нужен и самому сервису: <code class="inl">POST /links</code> — это внешний HTTP-запрос, фоновая задача и запись в базу, а не просто чтение словаря.</p>
+      <p>В каноне части V лимиты и идемпотентность живут в <code class="inl">app/limits.py</code>, а проверка подключается к обработчику зависимостью. Так лимит можно повесить на один эндпоинт, не трогая остальные, и легко подменить в тестах.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/limits.py · зависимость</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">def limit_fixed(limit: int, window: int):
+    async def dependency(request: Request) -&gt; None:
+        redis: aioredis.Redis = request.app.state.redis
+        client_ip = request.client.host if request.client else "unknown"
+        key = f"rl:fixed:{request.url.path}:{client_ip}"
+        allowed, remaining, retry_after = await fixed_window(redis, key, limit, window)
+        if not allowed:
+            raise HTTPException(
+                status_code=429,
+                detail="слишком много запросов",
+                headers={"Retry-After": str(retry_after),
+                         "X-RateLimit-Remaining": "0"},
+            )
+    return dependency</code></pre>
+      </div>
+    </section>
+
+    <section class="section" id="fixed">
+      <div class="kicker">Алгоритм 1</div>
+      <h2 class="h2"><span class="badge">🧮</span>Фиксированное окно: счётчик и TTL</h2>
+      <p>Самый простой лимит — счётчик в Redis. На каждый запрос ключ увеличивается на единицу, при первом увеличении получает срок жизни. Пока счётчик не больше лимита — пускаем, иначе отвечаем <code class="inl">429</code>. Две команды — <code class="inl">INCR</code> и <code class="inl">PEXPIRE</code> — объединены в Lua-скрипт, чтобы между ними ничего не могло произойти. Без атомарности возможна ситуация «ключ создан, а TTL не выставлен», и счётчик станет вечным.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/limits.py · фиксированное окно</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">FIXED_WINDOW_LUA = """
+local current = redis.call('INCR', KEYS[1])
+if current == 1 then
+    redis.call('PEXPIRE', KEYS[1], ARGV[1])
+end
+return current
+"""
+
+
+async def fixed_window(redis, key: str, limit: int, window: int) -&gt; tuple[bool, int, int]:
+    count = int(await redis.eval(FIXED_WINDOW_LUA, 1, key, window * 1000))
+    ttl_ms = await redis.pttl(key)
+    retry_after = max(1, math.ceil(ttl_ms / 1000)) if ttl_ms &gt; 0 else window
+    return count &lt;= limit, max(0, limit - count), retry_after</code></pre>
+      </div>
+
+      <p>Проверим на живом сервере: лимит 10 запросов за 10 секунд, сто параллельных запросов с одного IP. Считаем, какие коды вернулись и сколько это заняло.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · measure_limits.py</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">Фиксированное окно, 100 параллельных запросов, лимит 10 / 10 с
+  коды: {200: 10, 429: 90} | время: 86 мс
+  Retry-After у первого отказа: 10 с
+  ключи: ['rl:fixed:/api/fixed-limited:127.0.0.1']
+    rl:fixed:/api/fixed-limited:127.0.0.1 = 100 | TTL: 10 с</code></pre>
+      </div>
+
+      <p>Десять запросов прошли, девяносто получили отказ за 86 миллисекунд — сервер не тратил на них ни базу, ни внешние вызовы. Обрати внимание на значение ключа: <code class="inl">100</code>, а не <code class="inl">10</code>. <code class="inl">INCR</code> считает все попытки, включая отклонённые, и это правильно: иначе клиент, долбящий в лимит, продлевал бы себе окно бесконечно. <code class="inl">Retry-After</code> взят из TTL — клиенту честно сказано, сколько ждать.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Где слабое место</div>
+        <p>Окно начинается с первого запроса, а не с ровной минуты. Клиент, который пришёл в самом конце окна и сразу после его конца, снимет два полных лимита почти без паузы. Для «Полки» это некритично, но в биллинге и на дорогих API лучше токен-бакет или скользящее окно.</p>
+      </div>
+    </section>
+
+    <section class="section" id="bucket">
+      <div class="kicker">Алгоритм 2</div>
+      <h2 class="h2"><span class="badge">🪣</span>Токен-бакет: сглаживает всплески</h2>
+      <p>Бакет хранит не «сколько запросов было», а «сколько токенов осталось». Ёмкость — максимальный всплеск, пополнение — сколько токенов в секунду возвращается. Запрос забирает токен; если токенов нет, отказ с расчётом, когда появится следующий. Всё это тоже одним Lua-скриптом: прочитать состояние, долить токены по времени, проверить и записать.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/limits.py · токен-бакет</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">TOKEN_BUCKET_LUA = """
+local capacity = tonumber(ARGV[1])
+local refill = tonumber(ARGV[2])
+local now = tonumber(ARGV[3])
+local cost = tonumber(ARGV[4])
+local data = redis.call('HMGET', KEYS[1], 'tokens', 'ts')
+local tokens = tonumber(data[1])
+local ts = tonumber(data[2])
+if tokens == nil then tokens = capacity; ts = now end
+local elapsed = math.max(0, now - ts)
+tokens = math.min(capacity, tokens + elapsed * refill / 1000)
+local allowed = 0
+if tokens &gt;= cost then tokens = tokens - cost; allowed = 1 end
+redis.call('HSET', KEYS[1], 'tokens', tostring(tokens), 'ts', tostring(now))
+redis.call('PEXPIRE', KEYS[1], 60000)
+local wait_ms = 0
+if allowed == 0 then
+    wait_ms = math.ceil((cost - tokens) * 1000 / refill)
+end
+return {allowed, tostring(tokens), wait_ms}
+"""</code></pre>
+      </div>
+
+      <p>Замер: ёмкость 20, пополнение 10 токенов в секунду, те же сто параллельных запросов.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · measure_limits.py</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">Токен-бакет, 100 параллельных запросов, ёмкость 20, пополнение 10/с
+  коды: {200: 20, 429: 80} | время: 196 мс
+  Retry-After у первого отказа: 1 с
+    rl:bucket:/api/bucket-limited:127.0.0.1 = {'tokens': '0', 'ts': '1796510400000'}
+  после паузы 1 с — 10 запросов: {200: 10}</code></pre>
+      </div>
+
+      <p>Прошли ровно 20 — вся ёмкость. Через секунду бакет долил 10 токенов, и следующая десятка запросов прошла без отказа. Это и есть разница: фиксированное окно разрешает всплеск до лимита и потом держит паузу, бакет разрешает всплеск до ёмкости и плавно восстанавливает скорость.</p>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Алгоритм</th><th>Что хранит</th><th>Плюс</th><th>Минус</th></tr></thead>
+          <tbody>
+            <tr><td>Фиксированное окно</td><td>счётчик + TTL</td><td>две команды, легко читать в Redis</td><td>граница окна даёт двойной всплеск</td></tr>
+            <tr><td>Токен-бакет</td><td>токены + время</td><td>сглаживает, разрешает осознанный burst</td><td>сложнее; состояние на каждый ключ</td></tr>
+            <tr><td>Скользящее окно (ZSET)</td><td>время каждого запроса</td><td>точная частота, без границ</td><td>память растёт с числом запросов</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="key">
+      <div class="kicker">Ключ</div>
+      <h2 class="h2"><span class="badge">🔑</span>По кому считать: IP, пользователь, ключ</h2>
+      <p>От ключа зависит, кого именно ограничиваем. По IP просто: <code class="inl">request.client.host</code> всегда под рукой, и для анонимного сервиса этого достаточно. Но за прокси или NAT один IP может быть у сотни людей: офис, мобильный оператор, корпоративный VPN. Тогда лимит превращается в «кто первый встал, того и тапки».</p>
+      <p>После части VI, когда появятся пользователи, ключ станет <code class="inl">user:{id}</code> — честнее и точнее. Для API-клиентов — ключ доступа. Если сервис стоит за обратным прокси, IP берут из <code class="inl">X-Forwarded-For</code>, но доверять этому заголовку можно только от своего прокси: иначе клиент подставит любой адрес и обойдёт лимит. Обычно это настраивают на уровне <code class="inl">uvicorn --proxy-headers</code> и списка доверенных сетей.</p>
+      <p>И ещё: лимиты стоит ставить не «на всё подряд одинаково». Дорогие операции — <code class="inl">POST /links</code>, <code class="inl">refresh</code> — защищают строже, чтение списка — мягче. Лимит — часть контракта: клиент должен знать, что получит <code class="inl">429</code>, и уметь подождать.</p>
+    </section>
+
+    <section class="section" id="retry">
+      <div class="kicker">Ответ</div>
+      <h2 class="h2"><span class="badge">🚦</span>429 и Retry-After</h2>
+      <p>Отказ — это тоже ответ, и он должен быть понятным. <code class="inl">429 Too Many Requests</code> говорит «слишком часто», а <code class="inl">Retry-After</code> — через сколько секунд повторить. Посмотрим на настоящий ответ сервера после исчерпания окна:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · curl</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">HTTP 429
+date: Sat, 05 Dec 2026 22:40:16 GMT
+server: uvicorn
+retry-after: 10
+x-ratelimit-remaining: 0
+content-length: 55
+content-type: application/json
+
+{"detail":"слишком много запросов"}</code></pre>
+      </div>
+
+      <p>Тело с ключом <code class="inl">detail</code> — формат FastAPI по умолчанию: в лаборатории лимитер учебный, на голом FastAPI. В «Полке» с дня 23 работает единый обработчик ошибок, и тот же <code class="inl">429</code> проходит через него, поэтому клиент видит машинный код, текст и номер запроса:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · 429 в «Полке»</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">{"error":{"code":"rate_limited","message":"слишком много запросов","request_id":"9ff6b4b3"}}</code></pre>
+      </div>
+
+      <p>Форма ответа меняется, но смысл тот же: <code class="inl">429</code>, <code class="inl">Retry-After</code> и заголовки лимита остаются на месте — единый формат касается только тела.</p>
+
+      <p>Клиент должен уважать <code class="inl">Retry-After</code>, а не повторять сразу. Хорошая практика — добавить случайный разброс (jitter): иначе тысяча клиентов, получивших один и тот же <code class="inl">Retry-After: 10</code>, ударит одновременно через десять секунд, и сервер получит вторую волну. Это называется retry storm, и лимит от неё не спасает — наоборот, провоцирует.</p>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ 429 не значит «сломайся»</div>
+        <p>Для клиента 429 — временное состояние, а не ошибка логики. Повторять запрос нужно после паузы, лучше с экспоненциальной задержкой и разбросом. А для изменяющих запросов повтор должен быть безопасным — и здесь мы приходим к идемпотентности.</p>
+      </div>
+    </section>
+
+    <section class="section" id="idempotency">
+      <div class="kicker">Защита от дублей</div>
+      <h2 class="h2"><span class="badge">🔁</span>Idempotency-Key: один заказ, даже если запросов два</h2>
+      <p>Представь: клиент отправил <code class="inl">POST /links</code>, сервер создал ссылку, но ответ потерялся по дороге. Клиент повторил запрос — и в базе появилась вторая ссылка. Пользователь видит дубль, а виноват не он. Решение — заголовок <code class="inl">Idempotency-Key</code>: клиент генерирует уникальный номер попытки и отправляет его с запросом. Сервер помнит, какие номера уже обрабатывал, и на повтор возвращает тот же результат.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/orm.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">class IdempotencyRow(Base):
+    __tablename__ = "link_idempotency"
+
+    key: Mapped[str] = mapped_column(Text, primary_key=True)
+    link_id: Mapped[int] = mapped_column(ForeignKey("links.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )</code></pre>
+      </div>
+
+      <p>Ключ — первичный ключ таблицы: одна запись на попытку, и база сама не даст создать вторую. Запись об идемпотентности сохраняется в той же транзакции, что и ссылка: либо есть оба факта, либо ни одного.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py · POST /links</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@app.post("/links", response_model=LinkRead, status_code=201)
+async def create_link(
+    payload: LinkCreate,
+    response: Response,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    session: AsyncSession = Depends(get_session),
+):
+    if idempotency_key:
+        existing = await get_idempotent_link(session, idempotency_key)
+        if existing is not None:
+            response.status_code = 200
+            response.headers["Idempotency-Replayed"] = "true"
+            return existing
+
+    try:
+        row = await LinkRepo(session).add(payload, owner_id=None)
+        if idempotency_key:
+            session.add(IdempotencyRow(key=idempotency_key, link_id=row.id))
+        await session.commit()
+    except IntegrityError:
+        await session.rollback()
+        # ключ уже вставил параллельный запрос — отдаём его ссылку
+        existing = await get_idempotent_link(session, idempotency_key)
+        if existing is not None:
+            response.status_code = 200
+            response.headers["Idempotency-Replayed"] = "true"
+            return existing
+        raise HTTPException(status_code=409, detail="конфликт при создании ссылки")
+    await session.refresh(row)
+    return row</code></pre>
+      </div>
+
+      <p>Проверим вживую: первый POST с ключом, второй с тем же ключом, третий с новым ключом и тем же URL.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · measure_idempotency.py</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">POST #1: 201 {"id":1,"url":"https://example.com/idempotent","title":"Идемпотентная ссылка","description":null,"is_public":false,"created_at":"2026-12-05T22:40:13.849424Z","meta_status":"pending","favicon_url":null,"og_image_url":null}
+  Idempotency-Replayed: None
+POST #2 (тот же ключ): 200 {"id":1,"url":"https://example.com/idempotent","title":"Идемпотентная ссылка","description":null,"is_public":false,"created_at":"2026-12-05T22:40:13.849424Z","meta_status":"pending","favicon_url":null,"og_image_url":null}
+  Idempotency-Replayed: true
+POST #3 (новый ключ, тот же url): 409 {"detail":"конфликт при создании ссылки"}
+  Idempotency-Replayed: None</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · psql</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text"> id |              url               |        title         | meta_status
+----+--------------------------------+----------------------+-------------
+  1 | https://example.com/idempotent | Идемпотентная ссылка | pending
+  3 | https://example.com/race       | Гонка ключей         | pending
+(2 rows)
+
+    key     | link_id 
+-----------+---------
+ order-abc |       1
+ order-race|       3
+(2 rows)</code></pre>
+      </div>
+
+      <p>Вторая попытка вернула <code class="inl">200</code> и тот же <code class="inl">id=1</code> — дубля нет. Новый ключ с тем же URL дал <code class="inl">409</code>: это уже не повтор, а честный конфликт уникальности <code>url</code>, который мы разбирали на дне 34.</p>
+      <p>Отдельно проверим гонку: два одновременных запроса с одним ключом. Настоящий вывод — один создал, второй отдал тот же результат:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · параллельные запросы с одним ключом</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">Параллельно с одним ключом:
+  A: 201 {"id":3,"url":"https://example.com/race","title":"Гонка ключей","description":null,"is_public":false,"created_at":"2026-12-05T22:40:13.873727Z","meta_status":"pending","favicon_url":null,"og_image_url":null}
+  B: 200 {"id":3,"url":"https://example.com/race","title":"Гонка ключей","description":null,"is_public":false,"created_at":"2026-12-05T22:40:13.873727Z","meta_status":"pending","favicon_url":null,"og_image_url":null}
+  id: 1 и 3 — совпали</code></pre>
+      </div>
+
+      <p>Так работает уникальный первичный ключ: второй <code class="inl">INSERT</code> получает <code class="inl">IntegrityError</code>, откатывается и читает результат первого. Без уникального ограничения оба запроса создали бы по ссылке, и «идемпотентность» была бы только на бумаге.</p>
+
+      <div class="tip">
+        <div class="callout__title">✅ Правила идемпотентности</div>
+        <p>Ключ генерирует клиент (UUID) один раз на попытку и повторяет его при retry. Сервер хранит ключ вместе с результатом в одной транзакции. Повтор возвращает сохранённый ответ, а не выполняет операцию заново. Старые ключи удаляют по TTL или фоновой задачей, иначе таблица растёт вечно.</p>
+      </div>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Лаборатория</div>
+      <h2 class="h2"><span class="badge">🧪</span>Поднять и померить</h2>
+      <p>Для опытов нужны одноразовый Redis на порту 6390 и та же база Postgres, что в части IV. Версии стенда: Python 3.15.2, Redis 8.6.0, FastAPI 0.165.0, uvicorn 0.55.0, SQLAlchemy 2.1.9, asyncpg 0.32.0, redis-py 5.3.1, PostgreSQL 14.20.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">redis-server --port 6390 --save '' --appendonly no --daemonize yes
+redis-cli -p 6390 ping
+
+alembic upgrade head
+python seed.py
+uvicorn app.main:app --port 8801
+
+python measure_limits.py
+python measure_idempotency.py</code></pre>
+      </div>
+
+      <p><b>Что попробовать:</b> поменять лимит и окно и убедиться, что число прошедших равно лимиту; посмотреть ключ в Redis через <code class="inl">TTL</code> и <code class="inl">GET</code>; убрать Lua и сделать <code class="inl">INCR</code> и <code class="inl">EXPIRE</code> двумя командами — увидеть, как легко получить ключ без срока жизни; отправить повтор без <code class="inl">Idempotency-Key</code> и посмотреть на <code class="inl">409</code> от уникального URL.</p>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 35 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Защитить «Полку» от повторов и абуза.</b> Сервис уже умеет ходить наружу и работать в фоне — пора ограничить аппетит клиентов и научиться отличать повтор от новой операции.</p>
+        <ul class="criteria">
+          <li><code class="inl">app/limits.py</code>: фиксированное окно и токен-бакет на Redis, оба атомарные (Lua), с <code class="inl">Retry-After</code> в отказе.</li>
+          <li>Лимит подключён зависимостью к <code class="inl">POST /links</code>; <code class="inl">GET</code>-эндпоинты не затронуты.</li>
+          <li>Ключ включает путь и IP (или пользователя, если уже есть); в отчёте объясни выбор.</li>
+          <li>Таблица <code class="inl">link_idempotency</code> добавлена миграцией Alembic, а не <code class="inl">create_all</code>.</li>
+          <li>Повторный POST с тем же <code class="inl">Idempotency-Key</code> возвращает тот же <code class="inl">link_id</code> и заголовок <code class="inl">Idempotency-Replayed: true</code>.</li>
+          <li>Запись об идемпотентности и ссылка создаются в одной транзакции; параллельный повтор не даёт дубля.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>100 запросов за секунду при лимите 10/10 с</td><td><code>200</code> ровно 10, остальные <code>429</code>, у отказа есть <code>Retry-After</code></td></tr>
+              <tr><td>Запрос после истечения окна</td><td>снова <code>200</code>, счётчик начинается заново</td></tr>
+              <tr><td>Токен-бакет: всплеск сверх ёмкости</td><td>проходит ровно ёмкость, лишние <code>429</code></td></tr>
+              <tr><td>Первый POST с <code>Idempotency-Key</code></td><td><code>201</code>, новая ссылка</td></tr>
+              <tr><td>Повтор с тем же ключом</td><td><code>200</code>, тот же <code>id</code>, в БД одна ссылка</td></tr>
+              <tr><td>Два параллельных POST с одним ключом</td><td>один <code>201</code>, второй — тот же <code>id</code>, дубля нет</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <p>Логика — в <code class="inl">app/limits.py</code>: Lua-скрипты из разделов выше, фабрики зависимостей <code class="inl">limit_fixed</code>/<code class="inl">limit_bucket</code>, функции <code class="inl">get_idempotent_link</code>. В <code class="inl">app/main.py</code>:</p>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/main.py · подключение</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">@app.post("/links", response_model=LinkRead, status_code=201,
+          dependencies=[Depends(limit_fixed(limit=10, window=10))])
+async def create_link(
+    payload: LinkCreate,
+    response: Response,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    session: AsyncSession = Depends(get_session),
+):
+    if idempotency_key:
+        existing = await get_idempotent_link(session, idempotency_key)
+        if existing is not None:
+            response.status_code = 200
+            response.headers["Idempotency-Replayed"] = "true"
+            return existing
+
+    repo = LinkRepo(session)
+    try:
+        row = await repo.add(payload, owner_id=None)
+        if idempotency_key:
+            session.add(IdempotencyRow(key=idempotency_key, link_id=row.id))
+        await session.commit()
+    except IntegrityError:
+        await session.rollback()
+        if idempotency_key:
+            existing = await get_idempotent_link(session, idempotency_key)
+            if existing is not None:
+                response.status_code = 200
+                response.headers["Idempotency-Replayed"] = "true"
+                return existing
+        raise HTTPException(status_code=409, detail="конфликт при создании ссылки")
+    await session.refresh(row)
+    return row</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Терминал</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-bash">$ alembic revision --autogenerate -m "link idempotency"
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.autogenerate.compare.tables] Detected added table 'link_idempotency'
+INFO  [alembic.ddl.postgresql] Detected sequence named 'tags_id_seq' as owned by integer column 'tags(id)', assuming SERIAL and omitting
+INFO  [alembic.ddl.postgresql] Detected sequence named 'links_id_seq' as owned by integer column 'links(id)', assuming SERIAL and omitting
+Generating /…/alembic/versions/717e69f716ae_link_idempotency.py ...  done
+$ alembic upgrade head
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade 3194cde6b722 -&gt; 717e69f716ae, link idempotency
+$ alembic current
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+717e69f716ae (head)</code></pre>
+          </div>
+          <p>Файл переименовываем в <code class="inl">alembic/versions/0003_link_idempotency.py</code>; <code class="inl">revision</code> внутри остаётся <code class="inl">717e69f716ae</code>.</p>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">alembic/versions/0003_link_idempotency.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">def upgrade() -&gt; None:
+    op.create_table(
+        "link_idempotency",
+        sa.Column("key", sa.Text, primary_key=True),
+        sa.Column("link_id", sa.Integer, sa.ForeignKey("links.id", ondelete="CASCADE")),
+        sa.Column("created_at", sa.DateTime(timezone=True),
+                  server_default=sa.func.now()),
+    )
+
+
+def downgrade() -&gt; None:
+    op.drop_table("link_idempotency")</code></pre>
+          </div>
+          <p>После прогона в отчёте: числа из раздела «Алгоритмы», <code class="inl">Retry-After</code> из ответа, строка из <code class="inl">link_idempotency</code> и подтверждение, что повтор не увеличил <code class="inl">count(*)</code> в <code class="inl">links</code>. Для очистки старых ключей — <code class="inl">DELETE FROM link_idempotency WHERE created_at &lt; now() - interval '1 day'</code> по расписанию.</p>
+        </details>
+      </div>
+    </div>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что идёт не так</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ INCR без TTL (или не атомарно)</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">INCR</code> и <code class="inl">EXPIRE</code> разными командами. Если между ними запрос упадёт, ключ останется без срока жизни, счётчик никогда не сбросится — клиент навсегда получит <code>429</code>.</div>
+          <div class="error-card__row"><b>Лечение:</b> Lua-скрипт, который делает обе операции одной транзакцией. TTL выставляется только при создании ключа (<code class="inl">current == 1</code>), иначе окно продлевалось бы каждым запросом.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Лимит по IP без доверия к прокси</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">X-Forwarded-For</code> — обычный заголовок, клиент подставит любое значение и обойдёт лимит. А ключ по «сырому» IP за NAT ограничивает сотню людей одним счётчиком.</div>
+          <div class="error-card__row"><b>Лечение:</b> доверять заголовку только от своего прокси (uvicorn <code class="inl">--proxy-headers</code> + список сетей), а в проде считать по пользователю или ключу доступа.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Идемпотентность без уникального ключа в БД</div>
+          <div class="error-card__row"><b>Причина:</b> проверка «есть ли ключ» и вставка разделены. Два параллельных запроса оба не находят ключ и оба создают ссылку; дубль есть, а идемпотентности нет.</div>
+          <div class="error-card__row"><b>Лечение:</b> первичный ключ на <code class="inl">key</code> и вставка в одной транзакции со ссылкой. При <code class="inl">IntegrityError</code> — откат и чтение результата победителя.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Клиент игнорирует Retry-After</div>
+          <div class="error-card__row"><b>Причина:</b> наивный retry-цикл: <code class="inl">429</code> → сразу повтор → снова <code>429</code>. Сервер только успевает считать отказы, полезная работа стоит.</div>
+          <div class="error-card__row"><b>Лечение:</b> на клиенте — экспоненциальная пауза с jitter и уважение <code class="inl">Retry-After</code>; на сервере — понятное тело ошибки и одинаковый формат отказов.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 4 минуты · лимиты и повторы</div>
+      <ol>
+        <li>Чем фиксированное окно отличается от токен-бакета?</li>
+        <li>Почему <code class="inl">Retry-After</code> считают из TTL?</li>
+        <li>Что вернуть клиенту на повтор с тем же <code class="inl">Idempotency-Key</code>?</li>
+        <li>Почему ключ идемпотентности — первичный ключ таблицы?</li>
+        <li>Почему лимит на <code class="inl">POST /links</code> строже, чем на <code class="inl">GET /links</code>?</li>
+        <li>Чем опасен лимит по IP за прокси?</li>
+        <li>Что делать, если <code class="inl">IntegrityError</code> случился на вставке ключа?</li>
+        <li>Зачем удалять старые ключи идемпотентности?</li>
+      </ol>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>1 — окно считает запросы за промежуток и сбрасывается, бакет хранит токены и пополняется плавно. 2 — TTL показывает, сколько осталось до сброса окна, это и есть разумное время ожидания. 3 — сохранённый ответ и тот же результат, обычно с заголовком о повторе. 4 — база сама гарантирует единственность и не даёт гонке создать два результата. 5 — POST дороже: внешний вызов, фон, запись; чтение дешевле, и душить его нужно мягче. 6 — один IP у многих людей за NAT; один абуз лишает доступа всех. 7 — откатить транзакцию и прочитать результат параллельного запроса; если его нет — вернуть конфликт. 8 — иначе таблица растёт бесконечно; у ключей есть срок актуальности.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>Rate limit — часть контракта: <code class="inl">429</code> + <code class="inl">Retry-After</code>, а не молчаливый обрыв.</li>
+        <li>Фиксированное окно: счётчик + TTL, атомарно через Lua; просто и достаточно для «Полки».</li>
+        <li>Токен-бакет: ёмкость и пополнение, сглаживает всплески и разрешает осознанный burst.</li>
+        <li>Ключ лимита выбирают по смыслу: IP для анонимов, пользователь или API-ключ после авторизации.</li>
+        <li>Настоящие числа: 100 запросов → 10 прошли и 90 отказов за 86 мс; бакет 20/80 за 196 мс, через секунду ещё 10.</li>
+        <li><code class="inl">Idempotency-Key</code> + таблица <code class="inl">link_idempotency</code> = повторный POST не создаёт дубль.</li>
+        <li>Уникальный первичный ключ и одна транзакция — то, что делает идемпотентность настоящей, а не декоративной.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 42</div>
+        <p>Турникет поставлен, повторы обезврежены. Но клиент всё ещё не знает, что происходит со ссылкой после <code class="inl">201</code>: метаданные тянутся в фоне, статус меняется с <code class="inl">pending</code> на <code class="inl">ready</code>, а клиент сидит и гадает.</p>
+        <p>Завтра научим сервер рассказывать: однонаправленный поток событий по HTTP — SSE, без WebSocket и лишних библиотек.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 41 · «Лимиты и защита»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

@@ -1,0 +1,148 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 720" width="1000" height="720" role="img" aria-labelledby="t d">
+  <title id="t">Путь запроса через FastAPI</title>
+  <desc id="d">Путь запроса: клиент шлёт HTTP, uvicorn разбирает его в ASGI, middleware-луковица, маршрутизация APIRouter, зависимости Depends, Pydantic-валидация тела и параметров, обработчик (async def в loop или def в threadpool), response_model и ответ JSON обратно клиенту через те же слои. Внизу — где ловятся ошибки и как устроена луковица middleware.</desc>
+
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#3d2b1f"/>
+    </marker>
+    <marker id="arr-orange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#e3530f"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#0f766e"/>
+    </marker>
+  </defs>
+
+  <!-- заголовок -->
+  <rect x="32" y="22" width="6" height="28" rx="3" fill="#e3530f"/>
+  <text x="52" y="45" font-family="Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#241d16">Путь запроса через FastAPI</text>
+  <text x="52" y="72" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">сверху — запрос, снизу — ответ; где валидация, где потоки, где ловятся ошибки</text>
+
+  <!-- ==================== ряд 1: запрос ==================== -->
+  <g>
+    <rect x="24" y="140" width="220" height="126" rx="16" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <circle cx="50" cy="166" r="13" fill="#7a6a58"/>
+    <text x="50" y="172" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#fffdf7">1</text>
+    <text x="72" y="173" font-family="Inter, Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#241d16">клиент</text>
+    <text x="42" y="204" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">curl / httpx</text>
+    <text x="42" y="230" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">шлёт HTTP-запрос</text>
+  </g>
+
+  <path d="M 246 203 L 264 203" fill="none" stroke="#3d2b1f" stroke-width="2.6" marker-end="url(#arr)"/>
+
+  <g>
+    <rect x="268" y="140" width="220" height="126" rx="16" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <circle cx="294" cy="166" r="13" fill="#2563eb"/>
+    <text x="294" y="172" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#fffdf7">2</text>
+    <text x="316" y="173" font-family="Inter, Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#241d16">uvicorn</text>
+    <text x="286" y="204" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">ASGI-сервер</text>
+    <text x="286" y="230" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">принимает соединение</text>
+  </g>
+
+  <path d="M 490 203 L 508 203" fill="none" stroke="#3d2b1f" stroke-width="2.6" marker-end="url(#arr)"/>
+
+  <g>
+    <rect x="512" y="140" width="220" height="126" rx="16" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <circle cx="538" cy="166" r="13" fill="#0f766e"/>
+    <text x="538" y="172" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#fffdf7">3</text>
+    <text x="560" y="173" font-family="Inter, Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#241d16">middleware</text>
+    <text x="530" y="204" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">«луковица»: слои вокруг</text>
+    <text x="530" y="230" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">request-id · время · CORS</text>
+  </g>
+
+  <path d="M 734 203 L 752 203" fill="none" stroke="#3d2b1f" stroke-width="2.6" marker-end="url(#arr)"/>
+
+  <g>
+    <rect x="756" y="140" width="220" height="126" rx="16" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <circle cx="782" cy="166" r="13" fill="#0f766e"/>
+    <text x="782" y="172" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#fffdf7">4</text>
+    <text x="804" y="173" font-family="Inter, Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#241d16">APIRouter</text>
+    <text x="774" y="204" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">маршрутизация</text>
+    <text x="774" y="230" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">путь + метод → 404/405</text>
+  </g>
+
+  <!-- шаг 4 → шаг 5 -->
+  <path d="M 866 268 L 866 388" fill="none" stroke="#3d2b1f" stroke-width="2.6" marker-end="url(#arr)"/>
+
+  <!-- валидация -->
+  <g>
+    <rect x="472" y="296" width="300" height="56" rx="12" fill="#fde7d8" stroke="#e3530f" stroke-width="2"/>
+    <text x="492" y="320" font-family="Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#a33d0b">Pydantic-валидация</text>
+    <text x="492" y="344" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">тело, path, query → 422</text>
+  </g>
+  <path d="M 622 354 L 622 388" fill="none" stroke="#e3530f" stroke-width="2.6" marker-end="url(#arr-orange)"/>
+
+  <!-- ==================== ряд 2: ответ ==================== -->
+  <g>
+    <rect x="756" y="392" width="220" height="126" rx="16" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <circle cx="782" cy="418" r="13" fill="#14b8a6"/>
+    <text x="782" y="424" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#fffdf7">5</text>
+    <text x="804" y="425" font-family="Inter, Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#241d16">Depends</text>
+    <text x="774" y="456" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">get_repo</text>
+    <text x="774" y="480" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">get_settings</text>
+    <text x="774" y="504" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">параметры заранее</text>
+  </g>
+
+  <path d="M 754 455 L 736 455" fill="none" stroke="#3d2b1f" stroke-width="2.6" marker-end="url(#arr)"/>
+
+  <g>
+    <rect x="512" y="392" width="220" height="126" rx="16" fill="#fde7d8" stroke="#e3530f" stroke-width="2"/>
+    <circle cx="538" cy="418" r="13" fill="#e3530f"/>
+    <text x="538" y="424" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#fffdf7">6</text>
+    <text x="560" y="425" font-family="Inter, Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#241d16">обработчик</text>
+    <text x="530" y="456" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">async def → loop</text>
+    <text x="530" y="480" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">def → threadpool</text>
+    <text x="530" y="504" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">не блокируй loop</text>
+  </g>
+
+  <path d="M 510 455 L 492 455" fill="none" stroke="#3d2b1f" stroke-width="2.6" marker-end="url(#arr)"/>
+
+  <g>
+    <rect x="268" y="392" width="220" height="126" rx="16" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <circle cx="294" cy="418" r="13" fill="#2563eb"/>
+    <text x="294" y="424" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#fffdf7">7</text>
+    <text x="316" y="425" font-family="Inter, Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#241d16">response_model</text>
+    <text x="286" y="456" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">Pydantic-схема</text>
+    <text x="286" y="482" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">отсекает лишние поля</text>
+  </g>
+
+  <path d="M 266 455 L 248 455" fill="none" stroke="#3d2b1f" stroke-width="2.6" marker-end="url(#arr)"/>
+
+  <g>
+    <rect x="24" y="392" width="220" height="126" rx="16" fill="#d9f1ef" stroke="#0f766e" stroke-width="2"/>
+    <circle cx="50" cy="418" r="13" fill="#15803d"/>
+    <text x="50" y="424" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#fffdf7">8</text>
+    <text x="72" y="425" font-family="Inter, Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#0f766e">ответ</text>
+    <text x="42" y="456" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">JSON + статус</text>
+    <text x="42" y="482" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">через middleware обратно</text>
+  </g>
+
+  <!-- ответ возвращается клиенту -->
+  <path d="M 134 390 L 134 270" fill="none" stroke="#0f766e" stroke-width="2.6" marker-end="url(#arr-teal)"/>
+  <text x="148" y="334" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#0f766e">JSON</text>
+
+  <!-- ==================== где ловятся ошибки ==================== -->
+  <g>
+    <rect x="24" y="560" width="500" height="128" rx="16" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <rect x="40" y="576" width="5" height="96" rx="2.5" fill="#e3530f"/>
+    <text x="60" y="588" font-family="Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#241d16">Где ловятся ошибки</text>
+    <text x="60" y="618" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">RequestValidationError → 422</text>
+    <text x="60" y="644" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">HTTPException → {detail} + статус</text>
+    <text x="60" y="670" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">непойманное → 500</text>
+  </g>
+
+  <!-- ==================== луковица middleware ==================== -->
+  <g>
+    <rect x="532" y="560" width="444" height="128" rx="16" fill="#d9f1ef" stroke="#0f766e" stroke-width="2"/>
+    <text x="552" y="588" font-family="Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#0f766e">«Луковица» middleware</text>
+    <rect x="560" y="604" width="116" height="68" rx="12" fill="none" stroke="#0f766e" stroke-width="2"/>
+    <rect x="576" y="614" width="84" height="48" rx="9" fill="#fffdf7" stroke="#0f766e" stroke-width="2"/>
+    <rect x="592" y="624" width="52" height="28" rx="6" fill="#14b8a6" stroke="#0f766e" stroke-width="2"/>
+    <path d="M 540 638 L 556 638" fill="none" stroke="#0f766e" stroke-width="2.6" marker-end="url(#arr-teal)"/>
+    <path d="M 678 638 L 694 638" fill="none" stroke="#0f766e" stroke-width="2.6" marker-end="url(#arr-teal)"/>
+    <text x="706" y="624" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">запрос — внутрь,</text>
+    <text x="706" y="648" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">ответ — наружу,</text>
+    <text x="706" y="672" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">слои не знают о маршрутах</text>
+  </g>
+</svg>

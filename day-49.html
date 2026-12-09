@@ -1,0 +1,561 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 49. Текущий пользователь — Не жди</title>
+<meta name="description" content="get_current_user и OAuth2PasswordBearer: цепочка Depends, 401 без токена, битый и просроченный токен, /auth/me, require_user, владение ссылками и IDOR — чужой link_id отвечает 404.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-49.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="День 49. Текущий пользователь — Не жди">
+<meta property="og:description" content="get_current_user и OAuth2PasswordBearer: цепочка Depends, 401 без токена, битый и просроченный токен, /auth/me, require_user, владение ссылками и IDOR — чужой link_id отвечает 404.">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-49.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="День 49. Текущий пользователь — Не жди">
+<meta name="twitter:description" content="get_current_user и OAuth2PasswordBearer: цепочка Depends, 401 без токена, битый и просроченный токен, /auth/me, require_user, владение ссылками и IDOR — чужой link_id отвечает 404.">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="day-49" data-part="6">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">👤</span>
+      <span class="brand__title">Не жди<small>День 49 · текущий пользователь</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>49</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 49 · Часть VI. Аутентификация</div>
+      <h1>Текущий пользователь</h1>
+      <p class="dayhead__lead">Токен выдан, но сервер пока не знает, кто за ним стоит. Сегодня — <code class="inl">get_current_user</code> и <code class="inl">OAuth2PasswordBearer</code>: разбираем Bearer-токен, собираем цепочку зависимостей, отвечаем <code class="inl">401</code> на битый и просроченный токен. А потом закрываем ссылки владельцем: чужой <code class="inl">link_id</code> получает <code class="inl">404</code>, будто её не существует.</p>
+      <div class="meta">
+        <span class="chip">⏱ 30–35 минут · урок</span>
+        <span class="chip">👤 get_current_user</span>
+        <span class="chip">🔒 владение</span>
+        <span class="chip">🎯 задача: /auth/me и IDOR</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>На входе в офис стоит вахтёр. Ты показываешь пропуск, он сверяет его со списком сотрудников и выписывает тебе гостевую карточку: «это Анна, четвёртый этаж».</p>
+        <p>Дальше каждый охранник внутри уже не читает пропуск — он смотрит на карточку от вахтёра. Один раз проверили, дальше доверяют результату.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 4 минуты</div>
+      <p class="small">Три вопроса из дня 48. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Каким телом отправляются логин и пароль на <code class="inl">/auth/token</code> и почему? <details><summary>Показать ответ</summary><p>Формой <code class="inl">application/x-www-form-urlencoded</code>: так требует OAuth2, JSON-тело форма не увидит и вернёт <code class="inl">422</code>.</p></details></li>
+        <li>Что лежит в ответе <code class="inl">Token</code> кроме самого токена? <details><summary>Показать ответ</summary><p><code class="inl">token_type: "bearer"</code> и <code class="inl">expires_in</code> — тип схемы и срок жизни в секундах.</p></details></li>
+        <li>Зачем в <code class="inl">401</code> заголовок <code class="inl">WWW-Authenticate</code>? <details><summary>Показать ответ</summary><p>Он сообщает клиенту, какую схему авторизации нужно использовать: <code class="inl">Bearer</code> — значит, токен в заголовке Authorization.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="bearer">
+      <div class="kicker">Разбор</div>
+      <h2 class="h2"><span class="badge">👤</span>Кто пришёл: OAuth2PasswordBearer</h2>
+      <p>Чтобы получить пользователя из запроса, серверу нужно вынуть токен из заголовка <code class="inl">Authorization: Bearer &lt;token&gt;</code>, проверить подпись и срок, найти пользователя в базе. Первую часть берёт на себя <code class="inl">OAuth2PasswordBearer</code>.</p>
+
+      <div class="term">
+        <div class="term__word">OAuth2PasswordBearer</div>
+        <p>Зависимость FastAPI, которая читает Bearer-токен из заголовка Authorization и передаёт его дальше. Если заголовка нет, сразу отдаёт <code class="inl">401</code> с <code class="inl">WWW-Authenticate: Bearer</code>.</p>
+        <p class="term__example">Вахтёр у турникета: пропуска нет — сразу разворот, в сам офис даже не заходим.</p>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/auth.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import jwt
+from fastapi import Depends, HTTPException, status
+from fastapi.security import OAuth2PasswordBearer
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db import get_session
+from app.orm import UserRow
+from app.security import decode_token
+
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/token", auto_error=False)
+
+
+async def get_current_user(
+    token: str | None = Depends(oauth2_scheme),
+    session: AsyncSession = Depends(get_session),
+) -&gt; UserRow:
+    credentials_error = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Could not validate credentials",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    if token is None:
+        raise credentials_error
+    try:
+        payload = decode_token(token)          # подпись и exp
+        user_id = int(payload["sub"])
+    except (jwt.InvalidTokenError, KeyError, ValueError):
+        raise credentials_error from None
+    user = await session.get(UserRow, user_id)
+    if user is None:
+        raise credentials_error
+    if not user.is_active:                     # только после подписи/exp
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Пользователь отключён",
+        )
+    return user
+
+
+require_user = get_current_user</code></pre>
+      </div>
+
+      <p>Для <code class="inl">401</code> — одна и та же ошибка на все случаи: нет токена, битый, просроченный, чужая подпись, пользователь удалён. Клиенту не нужно знать, что именно сломалось: разница в ответах помогает только атакующему. Отдельно стоит отключённый пользователь: подпись верна, срок в порядке, но вход запрещён — это <code class="inl">403</code>, и проверка активности идёт строго после подписи и <code>exp</code>.</p>
+    </section>
+
+    <section class="section" id="chain">
+      <div class="kicker">Зависимости</div>
+      <h2 class="h2"><span class="badge">⛓</span>Цепочка Depends</h2>
+      <p>FastAPI разрешает зависимости вглубь. Для обработчика, которому нужен и пользователь, и сессия, цепочка выглядит так: <code class="inl">oauth2_scheme</code> достаёт токен → <code class="inl">get_current_user</code> проверяет его и открывает сессию через <code class="inl">get_session</code> → только потом вызывается обработчик.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/routers/auth.py · /auth/me</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@router.get("/me", response_model=UserRead)
+async def me(user: UserRow = Depends(get_current_user)) -&gt; UserRow:
+    return user</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/auth/me
+{"id":1,"email":"osya@example.com","is_active":true,"created_at":"2026-12-05T22:37:44.272102Z"}</code></pre>
+      </div>
+
+      <p>Обработчик не занимается токенами: он получает готовый объект пользователя. В этом смысл зависимостей — проверка живёт в одном месте, а не копируется в каждый эндпоинт.</p>
+
+      <p>В OpenAPI такая зависимость превращается в требование безопасности: у защищённого эндпоинта появляется <code class="inl">security: [{"OAuth2PasswordBearer": []}]</code>, и <code class="inl">/docs</code> показывает замок. Забыть проверку в новом эндпоинте проще, чем кажется, поэтому <code class="inl">require_user</code> держат явным именем: видно в сигнатуре, что вход обязателен.</p>
+    </section>
+
+    <section class="section" id="unauthorized">
+      <div class="kicker">Отказы</div>
+      <h2 class="h2"><span class="badge">🚫</span>401: без токена, битый, просроченный</h2>
+      <p>Пять ситуаций с токеном — и один ответ: <code>401</code> с кодом <code class="inl">unauthorized</code>. Схема объявлена с <code class="inl">auto_error=False</code>, поэтому даже пустой заголовок доходит до <code class="inl">get_current_user</code> и получает тот же конверт. Заблокированный пользователь — отдельная строка: <code class="inl">403</code>.</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Запрос</th><th>Статус</th><th>Тело</th></tr></thead>
+          <tbody>
+            <tr><td>без заголовка Authorization</td><td><code class="inl">401</code></td><td><code class="inl">code: unauthorized</code>, «Could not validate credentials»</td></tr>
+            <tr><td>битый токен <code class="inl">abc.def.ghi</code></td><td><code class="inl">401</code></td><td>то же тело, <code class="inl">code: unauthorized</code></td></tr>
+            <tr><td>просроченный (<code class="inl">exp</code> в прошлом)</td><td><code class="inl">401</code></td><td>то же тело</td></tr>
+            <tr><td>подпись чужим ключом</td><td><code class="inl">401</code></td><td>то же тело</td></tr>
+            <tr><td><code class="inl">sub</code> несуществующего id</td><td><code class="inl">401</code></td><td>то же тело</td></tr>
+            <tr><td>пользователь отключён (<code class="inl">is_active=false</code>)</td><td><code class="inl">403</code></td><td><code class="inl">code: forbidden</code>, «Пользователь отключён»</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal: реальные ответы</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ curl -s -i http://127.0.0.1:8000/links | head -5
+HTTP/1.1 401 Unauthorized
+www-authenticate: Bearer
+content-type: application/json
+
+$ curl -s -i -H "Authorization: Bearer abc.def.ghi" http://127.0.0.1:8000/links | head -5
+HTTP/1.1 401 Unauthorized
+www-authenticate: Bearer
+content-type: application/json
+
+$ # просроченный токен
+$ curl -s -H "Authorization: Bearer $EXPIRED" http://127.0.0.1:8000/links
+{"error":{"code":"unauthorized","message":"Could not validate credentials","request_id":"ca7b48be"}}
+
+$ # подпись чужим секретом
+$ curl -s -H "Authorization: Bearer $BAD_SIGNATURE" http://127.0.0.1:8000/links
+{"error":{"code":"unauthorized","message":"Could not validate credentials","request_id":"e3a164ec"}}
+
+$ # пользователь отключён: подпись и exp верны, но вход закрыт
+$ curl -s -i -H "Authorization: Bearer $TOKEN_INACTIVE" http://127.0.0.1:8000/auth/me | tail -1
+{"error":{"code":"forbidden","message":"Пользователь отключён","request_id":"52ef79db"}}</code></pre>
+      </div>
+
+      <p>Заголовок <code class="inl">WWW-Authenticate: Bearer</code> есть во всех случаях — по нему клиент понимает, что нужен токен, а не, скажем, Basic-авторизация.</p>
+    </section>
+
+    <section class="section" id="ownership">
+      <div class="kicker">Владение</div>
+      <h2 class="h2"><span class="badge">🔒</span>Ссылки принадлежат пользователю</h2>
+      <p>Аутентификация ответила на вопрос «кто пришёл». Осталась авторизация: что этому человеку можно. В «Полке» правило устроено так: список показывает только свои ссылки, а запись создаётся с <code class="inl">owner_id</code> текущего пользователя.</p>
+
+      <div class="term">
+        <div class="term__word">Текущий пользователь</div>
+        <p>Пользователь, которого сервер определил по токену в этом запросе. Его id подставляется в <code class="inl">owner_id</code> при создании и участвует в фильтре при чтении — приложение не доверяет <code class="inl">owner_id</code> из тела запроса.</p>
+        <p class="term__example">Вахтёр выписал карточку: «Анна, четвёртый этаж» — и охранники пускают только на четвёртый.</p>
+      </div>
+
+      <p>Владелец — это параметр метода репозитория. <code class="inl">add(payload, owner_id)</code> создаёт запись с владельцем, <code class="inl">all_owned(owner_id, ...)</code> отдаёт только свои, <code class="inl">get_visible(link_id, owner_id)</code> пропускает свою или публичную. Сигнатуры совпадают с каноном части IV:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/repo.py · LinkRepo</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">class LinkRepo:
+    def __init__(self, session: AsyncSession) -&gt; None: ...
+    async def add(self, payload: LinkCreate, owner_id: int | None) -&gt; LinkRow: ...
+    async def all(self, tag=None, q=None, limit=10, offset=0) -&gt; list[LinkRow]: ...
+    async def all_owned(self, owner_id: int, tag=None, q=None, limit=10, offset=0) -&gt; list[LinkRow]: ...
+    async def count_owned(self, owner_id: int, tag=None, q=None) -&gt; int: ...
+    async def get(self, link_id: int) -&gt; LinkRow | None: ...
+    async def get_visible(self, link_id: int, owner_id: int | None) -&gt; LinkRow | None: ...
+    async def update(self, row: LinkRow, data: LinkUpdate) -&gt; LinkRow: ...
+    async def delete(self, row: LinkRow) -&gt; None: ...</code></pre>
+      </div>
+
+      <p>Создание — только JSON-тело <code class="inl">LinkCreate</code>: <code class="inl">url</code>, <code class="inl">title</code>, <code class="inl">description</code>, <code class="inl">is_public</code>, <code class="inl">tags</code>. Query-параметры остаются только у <code class="inl">GET /links</code> — это фильтры, а не тело.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py · фильтр и проверка владения</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@app.get("/links", response_model=LinkPage)
+async def list_links(
+    tag: str | None = None, q: str | None = None,
+    limit: int = 10, offset: int = 0,
+    user: UserRow = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -&gt; LinkPage:
+    repo = LinkRepo(session)
+    rows = await repo.all_owned(
+        user.id, tag=tag, q=q, limit=limit, offset=offset
+    )
+    return LinkPage(
+        items=[LinkRead.model_validate(row) for row in rows],
+        total=await repo.count_owned(user.id, tag=tag, q=q),
+        limit=limit,
+        offset=offset,
+    )
+
+
+@app.post("/links", status_code=201, response_model=LinkRead)
+async def create_link(
+    payload: LinkCreate,
+    user: UserRow = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -&gt; LinkRow:
+    row = await LinkRepo(session).add(payload, user.id)
+    await session.commit()
+    await session.refresh(row, ["tags"])
+    return row
+
+
+async def _own_link(link_id: int, user: UserRow, session: AsyncSession, public_ok: bool = False) -&gt; LinkRow:
+    repo = LinkRepo(session)
+    row = await repo.get_visible(link_id, user.id) if public_ok else await repo.get(link_id)
+    if row is None or (row.owner_id != user.id and not (public_ok and row.is_public)):
+        raise HTTPException(status_code=404, detail=f"Ссылка {link_id} не найдена")
+    return row</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal: два пользователя</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash"># Анна создала приватную и публичную ссылки
+$ curl -s -X POST http://127.0.0.1:8000/links \
+    -H "Authorization: Bearer $TOKEN_A" -H 'Content-Type: application/json' \
+    -d '{"url":"https://a-private.example.com/","title":"A private"}'
+{"id":1,"url":"https://a-private.example.com/","title":"A private","description":null,"is_public":false,"owner_id":1,"created_at":"2026-12-05T22:38:03.058134Z","tags":[]}
+
+$ curl -s -X POST http://127.0.0.1:8000/links \
+    -H "Authorization: Bearer $TOKEN_A" -H 'Content-Type: application/json' \
+    -d '{"url":"https://a-public.example.com/","title":"A public","is_public":true,"tags":["work"]}'
+{"id":2,"url":"https://a-public.example.com/","title":"A public","description":null,"is_public":true,"owner_id":1,"created_at":"2026-12-05T22:38:03.071412Z","tags":["work"]}
+
+# Борис создал свою
+$ curl -s -X POST http://127.0.0.1:8000/links \
+    -H "Authorization: Bearer $TOKEN_B" -H 'Content-Type: application/json' \
+    -d '{"url":"https://b-private.example.com/","title":"B private"}'
+{"id":3,"url":"https://b-private.example.com/","title":"B private","description":null,"is_public":false,"owner_id":2,"created_at":"2026-12-05T22:38:03.104976Z","tags":[]}
+
+# списки не пересекаются
+$ curl -s -H "Authorization: Bearer $TOKEN_A" http://127.0.0.1:8000/links
+{"items":[{"id":1,...},{"id":2,...}],"total":2,"limit":10,"offset":0}
+$ curl -s -H "Authorization: Bearer $TOKEN_B" http://127.0.0.1:8000/links
+{"items":[{"id":3,...}],"total":1,"limit":10,"offset":0}</code></pre>
+      </div>
+
+      <p>Владелец не приходит из тела запроса и не может быть подделан: он берётся из токена. Если бы <code class="inl">owner_id</code> принимался от клиента, любой мог бы записать ссылку на чужой аккаунт.</p>
+    </section>
+
+    <section class="section" id="idor">
+      <div class="kicker">IDOR</div>
+      <h2 class="h2"><span class="badge">🕳</span>Чужой link_id → 404</h2>
+      <p>IDOR — Insecure Direct Object Reference: приложение подставляет в запрос чужой идентификатор, и вместо проверки прав получает данные. Защита от него — проверять владельца, а не только существование объекта.</p>
+
+      <div class="term">
+        <div class="term__word">IDOR</div>
+        <p>Уязвимость, при которой объект доступен по прямому идентификатору без проверки, что он принадлежит текущему пользователю. Классика: <code class="inl">/links/1</code>, где 1 — чужая ссылка.</p>
+        <p class="term__example">Чужой номер ячейки в камере хранения: номер подошёл, но ячейка не твоя.</p>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal: Борис пытается трогать чужие ссылки</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ curl -s -X GET -H "Authorization: Bearer $TOKEN_B" http://127.0.0.1:8000/links/1
+{"error":{"code":"not_found","message":"Ссылка 1 не найдена","request_id":"5e4fcc52"}}
+
+$ curl -s -X PATCH -H "Authorization: Bearer $TOKEN_B" -H 'Content-Type: application/json' \
+    -d '{"title":"взлом"}' http://127.0.0.1:8000/links/1
+{"error":{"code":"not_found","message":"Ссылка 1 не найдена","request_id":"55303386"}}
+
+$ curl -s -X DELETE -H "Authorization: Bearer $TOKEN_B" http://127.0.0.1:8000/links/1
+{"error":{"code":"not_found","message":"Ссылка 1 не найдена","request_id":"1615bf2e"}}
+
+$ # а несуществующая ссылка отвечает так же
+$ curl -s -H "Authorization: Bearer $TOKEN_B" http://127.0.0.1:8000/links/9999
+{"error":{"code":"not_found","message":"Ссылка 9999 не найдена","request_id":"6ff2aa13"}}</code></pre>
+      </div>
+
+      <p>Во всех случаях <code class="inl">404</code>, а не <code class="inl">403</code>. Разница принципиальна: <code class="inl">403</code> сказал бы «ссылка существует, но она не твоя» — это подсказка для перебора. <code class="inl">404</code> отвечает одинаково и на чужой id, и на несуществующий: снаружи невозможно понять, есть ли такая ссылка вообще.</p>
+
+      <p>Публичное — исключение: <code class="inl">GET /links/2</code> для Бориса вернёт <code class="inl">200</code>, потому что ссылка помечена <code class="inl">is_public=true</code>. Изменять и удалять её Борис всё равно не может — там снова <code class="inl">404</code>.</p>
+
+      <figure class="art">
+        <img src="assets/maps/ownership.svg" alt="Схема владения: запрос с чужим link_id проходит через get_current_user, затем проверку владельца и получает 404 — тот же ответ, что и для несуществующей ссылки" width="1000" height="720" loading="lazy">
+        <figcaption>Владение проверяется на каждом эндпоинте: чужой id неотличим от несуществующего — оба <code>404</code>.</figcaption>
+      </figure>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Фильтр в SQL, а не в Python</div>
+        <p>Список фильтруется запросом <code class="inl">where owner_id = :user_id</code>, а не удалением чужих строк из готового результата. Иначе данные уже загружены в память и могут утечь через другую ветку кода.</p>
+      </div>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Руками</div>
+      <h2 class="h2"><span class="badge">🧪</span>Лаборатория: два пользователя и один id</h2>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash"># два пользователя
+curl -s -X POST http://127.0.0.1:8000/auth/register -H 'Content-Type: application/json' \
+  -d '{"email":"anna@example.com","password":"correct-horse"}'
+curl -s -X POST http://127.0.0.1:8000/auth/register -H 'Content-Type: application/json' \
+  -d '{"email":"boris@example.com","password":"correct-horse"}'
+
+TA=$(curl -s -X POST http://127.0.0.1:8000/auth/token -d 'username=anna@example.com&amp;password=correct-horse' | python -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+TB=$(curl -s -X POST http://127.0.0.1:8000/auth/token -d 'username=boris@example.com&amp;password=correct-horse' | python -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+
+# ссылка Анны — JSON-тело
+curl -s -X POST http://127.0.0.1:8000/links -H "Authorization: Bearer $TA" \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://anna.example.com/","title":"Anna"}'
+
+# Борис не видит и не может изменить
+curl -s -H "Authorization: Bearer $TB" http://127.0.0.1:8000/links
+curl -s -H "Authorization: Bearer $TB" http://127.0.0.1:8000/links/1
+
+# без токена — 401
+curl -s -i http://127.0.0.1:8000/links | head -3</code></pre>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 30 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Закрой ссылки текущим пользователем.</b> Подключи <code class="inl">get_current_user</code> ко всем операциям с <code class="inl">/links</code>, сделай <code class="inl">/auth/me</code>, привяжи <code class="inl">owner_id</code> к созданию ссылки и отвечай <code class="inl">404</code> на чужой <code class="inl">link_id</code>.</p>
+        <ul class="criteria">
+          <li><code class="inl">OAuth2PasswordBearer(tokenUrl="/auth/token", auto_error=False)</code> и <code class="inl">get_current_user</code>: сначала подпись и <code class="inl">exp</code>, потом <code class="inl">is_active</code>.</li>
+          <li>Нет/битый/просроченный токен и чужая подпись → <code class="inl">401</code> с одинаковым телом <code class="inl">code: unauthorized</code> и <code class="inl">WWW-Authenticate: Bearer</code>.</li>
+          <li>Отключённый пользователь (<code class="inl">is_active=false</code>) → <code class="inl">403</code>, <code class="inl">code: forbidden</code>; проверка идёт после подписи и <code class="inl">exp</code>.</li>
+          <li><code class="inl">GET /auth/me</code> возвращает <code class="inl">UserRead</code> текущего пользователя.</li>
+          <li><code class="inl">GET /links</code> — только свои и всегда конвертом <code class="inl">LinkPage</code>: <code class="inl">items</code>, <code class="inl">total</code>, <code class="inl">limit</code>, <code class="inl">offset</code>; создание принимает JSON <code class="inl">LinkCreate</code> и пишет <code class="inl">owner_id</code> из токена через <code class="inl">repo.add(payload, user.id)</code>.</li>
+          <li>Чужой <code class="inl">PATCH</code>/<code class="inl">DELETE</code> → <code class="inl">404</code>, а не <code class="inl">403</code>; публичная ссылка читается, но не меняется.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>GET /auth/me с токеном</td><td><code>200</code>, email текущего пользователя</td></tr>
+              <tr><td>GET /links без токена</td><td><code>401</code>, <code>code: unauthorized</code></td></tr>
+              <tr><td>GET /links с токеном</td><td><code>200</code>, <code>items</code> только свои, <code>total</code> считает их же</td></tr>
+              <tr><td>токен с истёкшим exp</td><td><code>401</code>, то же тело</td></tr>
+              <tr><td>токен отключённого пользователя</td><td><code>403</code>, <code>code: forbidden</code></td></tr>
+              <tr><td>чужой GET/PATCH/DELETE</td><td><code>404</code>, тот же текст, что для несуществующей</td></tr>
+              <tr><td>публичная ссылка у другого</td><td><code>200</code> на GET, <code>404</code> на запись</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/auth.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/token", auto_error=False)
+
+
+async def get_current_user(
+    token: str | None = Depends(oauth2_scheme),
+    session: AsyncSession = Depends(get_session),
+) -&gt; UserRow:
+    credentials_error = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Could not validate credentials",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    if token is None:
+        raise credentials_error
+    try:
+        payload = decode_token(token)
+        user_id = int(payload["sub"])
+    except (jwt.InvalidTokenError, KeyError, ValueError):
+        raise credentials_error from None
+    user = await session.get(UserRow, user_id)
+    if user is None:
+        raise credentials_error
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Пользователь отключён",
+        )
+    return user
+
+
+require_user = get_current_user</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/main.py · проверка владения</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">async def _own_link(link_id: int, user: UserRow, session: AsyncSession, public_ok: bool = False) -&gt; LinkRow:
+    row = await LinkRepo(session).get(link_id)
+    if row is None or (row.owner_id != user.id and not (public_ok and row.is_public)):
+        raise HTTPException(status_code=404, detail=f"Ссылка {link_id} не найдена")
+    return row
+
+
+@app.get("/links/{link_id}", response_model=LinkRead)
+async def get_link(
+    link_id: int,
+    user: UserRow = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -&gt; LinkRow:
+    return await _own_link(link_id, user, session, public_ok=True)</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Проверка</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text">$ curl -s -H "Authorization: Bearer $TOKEN_B" http://127.0.0.1:8000/links/1
+{"error":{"code":"not_found","message":"Ссылка 1 не найдена","request_id":"5e4fcc52"}}
+
+$ curl -s -H "Authorization: Bearer $TOKEN_B" http://127.0.0.1:8000/links/9999
+{"error":{"code":"not_found","message":"Ссылка 9999 не найдена","request_id":"6ff2aa13"}}</code></pre>
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что ломает доступ</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ 403 вместо 404</div>
+          <div class="error-card__row"><b>Причина:</b> приложение честно говорит «ссылка есть, но не твоя» — это подсказка для перебора id.</div>
+          <div class="error-card__row"><b>Лечение:</b> чужой объект неотличим от несуществующего: одинаковый <code class="inl">404</code> и одинаковый текст.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Забыли Depends на одном эндпоинте</div>
+          <div class="error-card__row"><b>Причина:</b> новый обработчик читает ссылку без <code class="inl">get_current_user</code> — дыра в одном месте, а не во всём API.</div>
+          <div class="error-card__row"><b>Лечение:</b> вешать зависимость на роутер целиком или проверять security в OpenAPI: у защищённых путей должен быть замок.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Владение из тела запроса</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">owner_id</code> берут из JSON клиента — любой может записать ссылку на чужой аккаунт.</div>
+          <div class="error-card__row"><b>Лечение:</b> владелец всегда из токена: <code class="inl">owner_id=user.id</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Отдельная сессия в get_current_user</div>
+          <div class="error-card__row"><b>Причина:</b> вместо <code class="inl">Depends(get_session)</code> открывают <code class="inl">SessionLocal()</code> внутри — лишнее соединение и несогласованное чтение.</div>
+          <div class="error-card__row"><b>Лечение:</b> одна сессия на запрос, та же, что у обработчика, — через Depends.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 3 минуты · что вернётся</div>
+      <p>Определи статус и текст: (1) GET /links без заголовка; (2) GET /links с токеном другого секрета; (3) GET /links/5 со своим токеном, где 5 — чужая; (4) GET /links/2, где 2 — публичная чужая; (5) GET /auth/me с валидным токеном?</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>(1) <code class="inl">401</code>, тело с <code class="inl">code: unauthorized</code>; (2) <code class="inl">401</code>, то же тело; (3) <code class="inl">404</code> «Ссылка 5 не найдена»; (4) <code class="inl">200</code>; (5) <code class="inl">200</code> с данными пользователя.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li><code class="inl">OAuth2PasswordBearer(auto_error=False)</code> достаёт Bearer-токен, а <code class="inl">401</code> на все случаи отдаёт <code class="inl">get_current_user</code> — тело одинаковое.</li>
+        <li><code class="inl">get_current_user</code> проверяет подпись, срок и <code class="inl">sub</code> → <code class="inl">401</code>, затем активность → <code class="inl">403</code>.</li>
+        <li>Цепочка <code class="inl">Depends</code> отдаёт обработчику готового пользователя и общую сессию.</li>
+        <li>Владелец берётся из токена, а не из тела: <code class="inl">owner_id=user.id</code>.</li>
+        <li>Чужой объект — <code class="inl">404</code>, как несуществующий: существование ссылок не раскрываем.</li>
+        <li>Публичную чужую ссылку можно прочитать, но нельзя изменить.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 50</div>
+        <p>Access-токен живёт пятнадцать минут — потом <code class="inl">401</code>, и человеку пришлось бы вводить пароль заново. Так не делают.</p>
+        <p>Завтра — refresh-токены: опаковая случайная строка, в базе только её хеш, ротация при обмене, <code class="inl">HttpOnly</code>-cookie и выход из аккаунта.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 49 · «Текущий пользователь»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

@@ -1,0 +1,527 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 44. Файлы — Не жди</title>
+<meta name="description" content="Загрузка файлов в FastAPI: UploadFile и multipart, лимит размера с отказом 413 и chunked-чтением, проверка типа по сигнатуре, безопасное имя вместо клиентского, FileResponse/StreamingResponse, ETag и 304, Range, защита от path traversal.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-44.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="День 44. Файлы — Не жди">
+<meta property="og:description" content="Загрузка файлов в FastAPI: UploadFile и multipart, лимит размера с отказом 413 и chunked-чтением, проверка типа по сигнатуре, безопасное имя вместо клиентского, FileResponse/StreamingResponse, ETag и 304, Range, защита от path traversal.">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-44.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="День 44. Файлы — Не жди">
+<meta name="twitter:description" content="Загрузка файлов в FastAPI: UploadFile и multipart, лимит размера с отказом 413 и chunked-чтением, проверка типа по сигнатуре, безопасное имя вместо клиентского, FileResponse/StreamingResponse, ETag и 304, Range, защита от path traversal.">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="day-44" data-part="5">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 44 · файлы</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>44</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 44 · Часть V. Настоящая асинхронность</div>
+      <h1>Файлы</h1>
+      <p class="dayhead__lead">У ссылки появляется обложка — картинка, которую пользователь тащит с компьютера. Это уже не JSON: байты, размер, тип и имя, которому нельзя доверять. Сегодня делаем <code class="inl">POST /media</code> и <code class="inl">GET /media/{name}</code>: лимит с отказом 413, проверка типа по содержимому, безопасное имя, отдача с ETag и стримингом.</p>
+      <div class="meta">
+        <span class="chip">⏱ 35–40 минут · урок</span>
+        <span class="chip">📤 multipart</span>
+        <span class="chip">🛡 413 и 415</span>
+        <span class="chip">🎯 задача: обложка ссылки</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>На склад пришла посылка. Курьер говорит: «Тут хрупкое, маленькое, для склада №3». Открываю — кирпич. С тех пор я не верю наклейке: смотрю размер, содержимое и кладу на полку под своим номером, а не под именем, которое написал курьер.</p>
+        <p>С файлами ровно так. Заголовок может врать, имя может быть с «..», а размер может быть больше, чем весь склад. Проверяем сами — до того, как файл куда-то ляжет.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Три вопроса из дней 42–43.</p>
+      <ol>
+        <li>Чем WebSocket отличается от SSE по направлению? <details><summary>Показать ответ</summary><p>WebSocket двусторонний, SSE — только сервер → клиент. Для загрузки файла ни тот ни другой не нужен: это обычный HTTP-запрос с телом.</p></details></li>
+        <li>Что такое multipart? <details><summary>Показать ответ</summary><p>Формат тела HTTP-запроса, где несколько частей разделены границей (boundary). Каждая часть несёт свои заголовки: имя поля, имя файла, тип содержимого.</p></details></li>
+        <li>Зачем серверу ETag? <details><summary>Показать ответ</summary><p>Чтобы клиент мог спросить «изменилось ли?» и получить <code class="inl">304 Not Modified</code> без повторной передачи файла.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="upload">
+      <div class="kicker">Загрузка</div>
+      <h2 class="h2"><span class="badge">📤</span>POST /media: принимаем байты</h2>
+      <p>FastAPI разбирает multipart сам, если установлен <code class="inl">python-multipart</code>. Параметр <code class="inl">file: UploadFile</code> — это не гигабайт в памяти, а объект с файлом, куда Starlette складывает тело по мере разбора. Больше мегабайта — во временный файл на диске.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/media.py · загрузка</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from fastapi import APIRouter, File, HTTPException, UploadFile
+from uuid import uuid4
+
+router = APIRouter(tags=["media"])
+
+MAX_BYTES = 2 * 1024 * 1024
+CHUNK = 64 * 1024
+ALLOWED = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}
+
+
+@router.post("/media", status_code=201)
+async def upload_media(file: UploadFile = File(...)) -> dict:
+    if file.content_type not in ALLOWED:
+        raise HTTPException(
+            status_code=415,
+            detail=f"unsupported content type: {file.content_type}",
+        )
+    data = await _read_limited(file)
+    kind = _kind(data)
+    if kind is None:
+        raise HTTPException(
+            status_code=415,
+            detail="file content does not match declared content type",
+        )
+    name = f"{uuid4().hex}.{ALLOWED[kind]}"
+    (MEDIA_DIR / name).write_bytes(data)
+    return {"name": name, "size": len(data),
+            "content_type": kind, "url": f"/media/{name}"}</code></pre>
+      </div>
+
+      <p>Проверяем живым curl. Загружаем PNG размером 270 456 байт:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal · curl -F</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -sS -F "file=@cover-noise.png;type=image/png" \
+  http://127.0.0.1:28480/media</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Ответ</span><span class="codecard__badge">json</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-json">{"name":"dfeeaa7e4ac44c8c8011093e80a90f1a.png",
+ "size":270456,"content_type":"image/png",
+ "url":"/media/dfeeaa7e4ac44c8c8011093e80a90f1a.png"}</code></pre>
+      </div>
+
+      <p>Имя файла на диске — случайный hex плюс расширение из нашего словаря. Клиентское имя не используется вообще: проверим. Отправляем файл с именем <code class="inl">../../evil.png</code>:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -sS -F "file=@cover.png;filename=../../evil.png;type=image/png" \
+  http://127.0.0.1:28480/media</code></pre>
+      </div>
+
+      <p>В ответе снова hex-имя, а в каталоге <code class="inl">media/</code> никакого <code class="inl">evil.png</code> нет — только наши uuid. Это и есть главный приём от path traversal на загрузке: <b>имя придумывает сервер, а не клиент</b>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal · ls media/</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">3aff778571774cc0875d15d3443bca61.png
+dfeeaa7e4ac44c8c8011093e80a90f1a.png</code></pre>
+      </div>
+    </section>
+
+    <section class="section" id="limits">
+      <div class="kicker">Лимит</div>
+      <h2 class="h2"><span class="badge">🛡</span>Размер: два раза «нет»</h2>
+      <p>Лимит нужен, чтобы один пользователь не забил диск и не съел память. Но одного места проверки мало. Первый слой — middleware: если клиент честно прислал <code class="inl">Content-Length</code> больше лимита, отказываем сразу, не читая тело.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py · middleware</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@app.middleware("http")
+async def limit_upload_body(request, call_next):
+    if request.method == "POST" and request.url.path == "/media":
+        raw = request.headers.get("content-length")
+        if raw and int(raw) > MAX_BYTES:
+            return JSONResponse(
+                {"detail": "file too large (content-length)"},
+                status_code=413,
+            )
+    return await call_next(request)</code></pre>
+      </div>
+
+      <p>Три мегабайта при лимите два — отказ до чтения. Обрати внимание на счётчик отправленного: curl получил ответ раньше, чем успел передать тело.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -sS -w "HTTP %{http_code}, отправлено %{size_upload} байт\n" \
+  -F "file=@big.bin;type=image/png" http://127.0.0.1:28480/media</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">{"detail":"file too large (content-length)"}
+HTTP 413, отправлено 0 байт</code></pre>
+      </div>
+
+      <p>Второй слой — чтение чанками в обработчике. Он нужен, когда <code class="inl">Content-Length</code> нет: клиент шлёт тело потоком (chunked). Читаем по 64 КиБ и рвёмся, как только превысили лимит, — не дожидаясь конца.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/media.py · чтение с лимитом</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">async def _read_limited(file: UploadFile) -> bytes:
+    buf = bytearray()
+    while chunk := await file.read(CHUNK):
+        buf += chunk
+        if len(buf) > MAX_BYTES:
+            raise HTTPException(status_code=413,
+                                detail=f"file too large: limit "
+                                       f"{MAX_BYTES} bytes",
+                                headers={"X-Max-Bytes": str(MAX_BYTES)})
+    return bytes(buf)</code></pre>
+      </div>
+
+      <p>Проверяем потоковую загрузку: <code class="inl">httpx</code> отправляет генератор без длины, сервер видит chunked и читает чанки сам. Три мегабайта упираются в наш лимит, и обработчик отвечает ровно тем сообщением, которое написали мы.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · chunked</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">HTTP 413 {'detail': 'file too large: limit 2097152 bytes'}</code></pre>
+      </div>
+
+      <div class="note">
+        <div class="callout__title">💡 Почему не «просто прочитать всё и проверить»</div>
+        <p><code class="inl">await file.read()</code> без аргументов вытянет весь файл в память процесса. При параллельных загрузках это прямой путь к OOM. Чанки ограничивают и память, и время работы обработчика. А для настоящего раннего отказа на больших объёмах лимит ставят ещё и на прокси — приложение этого не заменит.</p>
+      </div>
+    </section>
+
+    <section class="section" id="type">
+      <div class="kicker">Тип</div>
+      <h2 class="h2"><span class="badge">🔍</span>Заголовок врёт, сигнатура — нет</h2>
+      <p><code class="inl">file.content_type</code> приходит из заголовка части multipart, и клиент пишет его сам. Текстовый файл можно объявить картинкой. Поэтому первый фильтр — белый список типов, а второй — проверка сигнатуры: первые байты файла говорят правду о формате.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/media.py · определение формата</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">def _kind(data: bytes) -> str | None:
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if len(data) > 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None</code></pre>
+      </div>
+
+      <p>Проверяем оба отказа. В первом честный текстовый файл объявлен как <code class="inl">text/html</code> — срабатывает белый список. Во втором текстовый файл назван <code class="inl">.png</code> и объявлен картинкой — срабатывает сигнатура.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal · 415</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -sS -o /dev/null -w "HTTP %{http_code}\n" \
+  -F "file=@fake.png;type=text/html" http://127.0.0.1:28480/media
+curl -sS -F "file=@fake.png;type=image/png" \
+  http://127.0.0.1:28480/media</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">HTTP 415
+{"detail":"unsupported content type: text/html"}
+
+{"detail":"file content does not match declared content type"}</code></pre>
+      </div>
+
+      <p>Обрати внимание на порядок: сначала дешёвая проверка заголовка, потом чтение с лимитом, потом сигнатура. Так мы не тратим диск на заведомо неподходящий тип, но и не верим заголовку до конца.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Это учебная лаба, а не «Полка»</div>
+        <p>Лаборатория дня — отдельное приложение на голом FastAPI, без обработчиков ошибок «Полки». Поэтому тела <code class="inl">413</code> и <code class="inl">415</code> здесь в формате по умолчанию: <code class="inl">{"detail": ...}</code>. В «Полке v3» те же отказы проходят через обработчики дня 23 и приходят клиенту в едином формате <code class="inl">{"error": {"code", "message", "request_id"}}</code>. Код ответа не меняется — меняется только оболочка.</p>
+      </div>
+    </section>
+
+    <section class="section" id="serve">
+      <div class="kicker">Отдача</div>
+      <h2 class="h2"><span class="badge">📥</span>GET /media/{name}: ETag и 304</h2>
+      <p>Отдавать файл лучше <code class="inl">FileResponse</code>: он сам ставит <code class="inl">Content-Length</code>, <code class="inl">Last-Modified</code>, поддерживает <code class="inl">Range</code> и умеет работать с диском без чтения в память. ETag считаем по содержимому — клиент сможет спросить «а не изменилось ли?».</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/media.py · отдача</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@router.get("/media/{name}")
+async def get_media(name: str, request: Request):
+    if not NAME_RE.match(name):
+        raise HTTPException(status_code=404, detail="not found")
+    path = MEDIA_DIR / name
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="not found")
+
+    ext = path.suffix.lstrip(".")
+    etag = '"' + hashlib.md5(path.read_bytes()).hexdigest() + '"'
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers={"ETag": etag})
+
+    return FileResponse(path, media_type=TYPE_BY_EXT[ext],
+                        headers={"ETag": etag,
+                                 "Cache-Control": "public, max-age=86400"})</code></pre>
+      </div>
+
+      <p>Смотрим заголовки скачивания. Размер 270 456 байт, тип — <code class="inl">image/png</code>, ETag — md5 содержимого.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">curl -D -</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">HTTP/1.1 200 OK
+etag: "6097cd6cd24c73b4a817a2ea6821d4a4"
+cache-control: public, max-age=86400
+content-type: image/png
+accept-ranges: bytes
+content-length: 270456
+last-modified: Sat, 05 Dec 2026 22:40:25 GMT</code></pre>
+      </div>
+
+      <p>Скачиваем и сверяем байты с исходником — <code class="inl">shasum</code> совпадает. Теперь повторный запрос с <code class="inl">If-None-Match</code>: файл не менялся, тело не нужно.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">ETAG='"6097cd6cd24c73b4a817a2ea6821d4a4"'
+curl -sS -o /dev/null -w "HTTP %{http_code} размер %{size_download} байт\n" \
+  -H "If-None-Match: $ETAG" \
+  http://127.0.0.1:28480/media/dfeeaa7e4ac44c8c8011093e80a90f1a.png</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">HTTP 304 размер 0 байт</code></pre>
+      </div>
+
+      <p><b>Нюанс:</b> <code class="inl">md5(path.read_bytes())</code> — честно для обложек, но на больших файлах это чтение всего файла на каждый запрос. В «Полке v3» ETag хранится рядом с файлом (или в БД) и пересчитывается только при загрузке.</p>
+    </section>
+
+    <section class="section" id="range">
+      <div class="kicker">Стриминг</div>
+      <h2 class="h2"><span class="badge">🧱</span>FileResponse или StreamingResponse</h2>
+      <p>Для статического файла на диске <code class="inl">FileResponse</code> почти всегда лучше: он поддерживает докачку по частям. Проверим: просим первые 100 байт через <code class="inl">Range</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">curl · Range</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">HTTP/1.1 206 Partial Content
+content-type: image/png
+content-length: 100
+accept-ranges: bytes
+content-range: bytes 0-99/270456</code></pre>
+      </div>
+
+      <p>А теперь тот же файл через <code class="inl">StreamingResponse</code> — вариант, когда содержимое не файл на диске, а генератор (например, отдача из S3 по кускам). <code class="inl">Range</code> он не обрабатывает: вернёт весь файл с кодом 200.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/media.py · поток</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@router.get("/media/{name}/stream")
+async def stream_media(name: str):
+    if not NAME_RE.match(name):
+        raise HTTPException(status_code=404, detail="not found")
+    path = MEDIA_DIR / name
+
+    def chunks():
+        with path.open("rb") as f:
+            while block := f.read(CHUNK):
+                yield block
+
+    return StreamingResponse(chunks(),
+        media_type="application/octet-stream",
+        headers={"Content-Length": str(path.stat().st_size)})</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · stream</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">HTTP/1.1 200 OK
+content-type: application/octet-stream
+content-length: 270456
+скачано: 270456 байт</code></pre>
+      </div>
+
+      <p>Вывод: <code class="inl">FileResponse</code> — для локальных файлов (Range, Last-Modified, 304 бесплатно), <code class="inl">StreamingResponse</code> — когда файла на диске нет или он собирается на лету.</p>
+    </section>
+
+    <section class="section" id="traversal">
+      <div class="kicker">Безопасность</div>
+      <h2 class="h2"><span class="badge">🔒</span>Имя из URL — это ввод пользователя</h2>
+      <p>Путь <code class="inl">/media/{name}</code> — параметр, который пишет клиент. Если подставить его в <code class="inl">MEDIA_DIR / name</code> без проверки, можно выйти за пределы каталога. Защита простая: имя должно совпадать с нашим форматом <code class="inl">32 hex + расширение</code>. Всё остальное — 404, даже если файл существует.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/media.py · проверка</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">NAME_RE = re.compile(r"^[0-9a-f]{32}\.(png|jpg|webp)$")
+TYPE_BY_EXT = {"png": "image/png", "jpg": "image/jpeg",
+               "webp": "image/webp"}</code></pre>
+      </div>
+
+      <p>Пробуем три атаки: «голый» <code class="inl">..</code>, закодированный <code class="inl">%2e%2e%2f</code> и просто имя системного файла. Все три получают 404.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -o /dev/null -w "%{http_code}\n" --path-as-is \
+  "http://127.0.0.1:28480/media/../../etc/passwd"
+curl -o /dev/null -w "%{http_code}\n" \
+  "http://127.0.0.1:28480/media/%2e%2e%2f%2e%2e%2fetc%2fpasswd"
+curl -o /dev/null -w "%{http_code}\n" \
+  "http://127.0.0.1:28480/media/passwd"</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">404
+404
+404</code></pre>
+      </div>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Где файлы ломаются</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ Доверять filename</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">file.filename</code> приходит от клиента; <code class="inl">../</code> или абсолютный путь — и файл ляжет не туда.</div>
+          <div class="error-card__row"><b>Лечение:</b> генерировать имя самим (uuid), хранить каталог фиксированным, расширение — из белого списка.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Верить content-type</div>
+          <div class="error-card__row"><b>Причина:</b> заголовок пишет клиент; вредоносный файл можно объявить картинкой.</div>
+          <div class="error-card__row"><b>Лечение:</b> сигнатура/библиотека проверки формата + белый список типов; отдавать с правильным <code class="inl">Content-Type</code>, а не с присланным.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Читать файл целиком</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">await file.read()</code> на большом файле — память процесса и падение сервиса.</div>
+          <div class="error-card__row"><b>Лечение:</b> чанки по 64 КиБ с проверкой лимита; для больших — стриминг и внешнее хранилище.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Отдавать без ETag</div>
+          <div class="error-card__row"><b>Причина:</b> картинка качается заново на каждый показ, трафик и время.</div>
+          <div class="error-card__row"><b>Лечение:</b> ETag + <code class="inl">If-None-Match</code> → 304 и <code class="inl">Cache-Control</code>; для файлов на диске — <code class="inl">FileResponse</code>.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 35 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Сделай загрузку и отдачу обложек.</b> <code class="inl">POST /media</code> принимает только картинки до 2 МБ, <code class="inl">GET /media/{name}</code> отдаёт файл с ETag и кэшем, лишние имена — 404.</p>
+        <ul class="criteria">
+          <li><code class="inl">python-multipart</code> установлен; <code class="inl">POST /media</code> принимает <code class="inl">UploadFile</code>.</li>
+          <li>Файл читается чанками 64 КиБ; при превышении лимита — <code class="inl">413</code> с понятным <code class="inl">detail</code>.</li>
+          <li>Белый список типов и проверка сигнатуры; неподходящий тип — <code class="inl">415</code>.</li>
+          <li>Имя на диске — uuid; клиентское имя и <code class="inl">..</code> никуда не попадают.</li>
+          <li><code class="inl">GET /media/{name}</code>: <code class="inl">FileResponse</code>, <code class="inl">ETag</code>, <code class="inl">Cache-Control</code>; повтор с <code class="inl">If-None-Match</code> — <code class="inl">304</code>.</li>
+          <li>Неверное имя (слэши, точки, <code class="inl">..</code>) — <code class="inl">404</code>, а не чтение чужого файла.</li>
+          <li>Проверено живыми <code class="inl">curl -F</code> и <code class="inl">curl -o</code>; размер скачанного совпадает с исходным.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>PNG 270 КБ</td><td>201, имя uuid, файл на диске</td></tr>
+              <tr><td>Файл 3 МБ</td><td>413, тело — понятная ошибка</td></tr>
+              <tr><td>Текст с типом image/png</td><td>415 «file content does not match declared content type»</td></tr>
+              <tr><td>Скачивание</td><td>200, ETag, <code class="inl">shasum</code> совпадает</td></tr>
+              <tr><td>If-None-Match с ETag</td><td>304, тело пустое</td></tr>
+              <tr><td><code class="inl">/media/../etc/passwd</code></td><td>404</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <p>Код целиком — в разделах «Загрузка», «Лимит», «Отдача». Минимум для проверки: <code class="inl">curl -F</code> на загрузку и <code class="inl">curl -D - -o file</code> на скачивание; размер сверять через <code class="inl">wc -c</code>, содержимое — через <code class="inl">shasum</code>.</p>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">проверка размера</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-bash">curl -sS -o dl.png http://127.0.0.1:28480/media/dfeeaa7e4ac44c8c8011093e80a90f1a.png
+wc -c dl.png cover-noise.png
+shasum -a 256 dl.png cover-noise.png</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text">  270456 dl.png
+  270456 cover-noise.png
+  540912 total
+b39a2a9f4aca4633a5e57a64821fe935088a260abde9b6c9af3f9f4dba9546b8  dl.png
+b39a2a9f4aca4633a5e57a64821fe935088a260abde9b6c9af3f9f4dba9546b8  cover-noise.png</code></pre>
+          </div>
+          <p>Если размеры и хэши совпали — отдача работает. Если нет — проверь, что скачивание идёт через <code class="inl">FileResponse</code>, а не через потоковый обработчик.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 4 минуты · файлы по шагам</div>
+      <p>По памяти: зачем <code class="inl">python-multipart</code>; что делает <code class="inl">UploadFile</code> и куда он кладёт большой файл; почему проверять размер дважды; как отличить PNG от текста; почему нельзя брать клиентское имя; зачем ETag и что вернёт <code class="inl">If-None-Match</code>; что умеет <code class="inl">FileResponse</code> и чего нет у <code class="inl">StreamingResponse</code>.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>Multipart разбирает библиотека. <code class="inl">UploadFile</code> — спуленный на диск временный файл при большом размере. Дважды — потому что <code class="inl">Content-Length</code> может не быть, а тело всё равно приходит. PNG — по сигнатуре <code class="inl">\x89PNG</code>, текст — никуда не подходит. Имя генерирует сервер, иначе путь. ETag — версия содержимого; <code class="inl">If-None-Match</code> даёт 304. <code class="inl">FileResponse</code> умеет Range и Last-Modified, у потока этого нет.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li><code class="inl">UploadFile</code> + <code class="inl">python-multipart</code> — загрузка без чтения всего файла в память; читать чанками.</li>
+        <li>Лимит проверяется дважды: по <code class="inl">Content-Length</code> до чтения и по чанкам во время чтения; отказ — <code class="inl">413</code>.</li>
+        <li>Тип — по сигнатуре и белому списку, не по заголовку; отказ — <code class="inl">415</code>.</li>
+        <li>Имя файла придумывает сервер (uuid), клиентское имя не используется никогда.</li>
+        <li><code class="inl">FileResponse</code> отдаёт с ETag, <code class="inl">Cache-Control</code>, Range и 304; <code class="inl">StreamingResponse</code> — для данных без файла на диске.</li>
+        <li>Имя из URL проверяется регуляркой; <code class="inl">..</code>, слэши и кодировки получают <code class="inl">404</code>.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 45</div>
+        <p>Смотри-ка: фоновые задачи, кэш, SSE, WebSocket и файлы — всё по отдельности работает. А теперь надо, чтобы «Полка» умела всё сразу: загрузил обложку, в очереди обновились метаданные, клиент увидел статус по SSE, список пришёл из кэша.</p>
+        <p>Завтра — сборка №5 и петля №4: собираем «Полку v3», гоняем тесты и отвечаем на вопросы по всей части V. Кто не понял — повторяет дни 37–44, материалы никуда не денутся.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 44 · «Файлы»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

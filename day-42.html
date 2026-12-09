@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 42. SSE — Не жди</title>
+<meta name="description" content="Server-Sent Events: text/event-stream, StreamingResponse с yield-генератором, поля data/event/id/retry, поток статусов pending → ready для ссылки, реальный вывод клиента, обрыв соединения и nginx-буферизация.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-42.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="День 42. SSE — Не жди">
+<meta property="og:description" content="Server-Sent Events: text/event-stream, StreamingResponse с yield-генератором, поля data/event/id/retry, поток статусов pending → ready для ссылки, реальный вывод клиента, обрыв соединения и nginx-буферизация.">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-42.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="День 42. SSE — Не жди">
+<meta name="twitter:description" content="Server-Sent Events: text/event-stream, StreamingResponse с yield-генератором, поля data/event/id/retry, поток статусов pending → ready для ссылки, реальный вывод клиента, обрыв соединения и nginx-буферизация.">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="day-42" data-part="5">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 42 · SSE</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>42</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 42 · Часть V. Настоящая асинхронность</div>
+      <h1>SSE</h1>
+      <p class="dayhead__lead">Ссылка создана, метаданные тянутся в фоне, статус меняется с <code class="inl">pending</code> на <code class="inl">ready</code> — а клиент сидит и не знает, когда это случится. Научим сервер рассказывать: один HTTP-ответ, который не заканчивается, и события в нём. Это SSE — Server-Sent Events.</p>
+      <div class="meta">
+        <span class="chip">⏱ 30–35 минут · урок</span>
+        <span class="chip">📡 text/event-stream</span>
+        <span class="chip">🌀 StreamingResponse</span>
+        <span class="chip">🔌 обрыв клиента</span>
+        <span class="chip">🎯 задача: статус в реальном времени</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Обычный HTTP-ответ — это письмо: написали, отправили, закрыли. SSE — радиопередача: клиент настроился на волну и слушает. Сервер говорит в одну сторону, сколько хочет, а клиент не переспрашивает каждую секунду «ну что там?».</p>
+        <p>Обратной связи нет — и это не баг, а фича. Для статусов, уведомлений и прогресса этого хватает, а сложности WebSocket не нужны.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <ol>
+        <li>Что делает фоновая задача после ответа <code class="inl">201</code>? <details><summary>Показать ответ</summary><p>Догружает метаданные ссылки и меняет <code class="inl">meta_status</code> с <code class="inl">pending</code> на <code class="inl">ready</code> (или <code class="inl">failed</code>) уже после того, как клиент получил ответ.</p></details></li>
+        <li>Почему <code class="inl">GET /links/1</code> не отвечает на вопрос «когда будет готово»? <details><summary>Показать ответ</summary><p>Он показывает состояние на момент запроса. Придётся опрашивать его снова и снова — а это polling: много запросов и задержка.</p></details></li>
+        <li>Чем <code class="inl">429</code> из дня 41 полезен в мире потоков? <details><summary>Показать ответ</summary><p>Поток — дорогое соединение; лимит не даёт одному клиенту открыть тысячу подписок. Отказ и здесь остаётся <code class="inl">429</code> с <code class="inl">Retry-After</code>.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="why">
+      <div class="kicker">Проблема</div>
+      <h2 class="h2"><span class="badge">📡</span>Опрос, поток или WebSocket</h2>
+      <p>Самый простой способ узнать статус — спрашивать. Клиент раз в секунду делает <code class="inl">GET /links/1</code> и смотрит <code class="inl">meta_status</code>. Работает всегда, ничего нового не нужно. Но: тысяча клиентов × один запрос в секунду — тысяча запросов в секунду только на «ну что там?», а между опросами всё равно задержка до секунды.</p>
+      <p>SSE переворачивает схему: клиент делает один запрос, сервер держит ответ открытым и пишет в него события, когда что-то меняется. Тот же HTTP, те же заголовки, тот же прокси — только ответ не закрывается. Браузерный <code class="inl">EventSource</code> умеет это из коробки, включая автопереподключение.</p>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Способ</th><th>Направление</th><th>Сложность</th><th>Когда выбирать</th></tr></thead>
+          <tbody>
+            <tr><td>Polling</td><td>клиент → сервер</td><td>низкая, работает везде</td><td>редкие обновления, прототип</td></tr>
+            <tr><td>SSE</td><td>сервер → клиент</td><td>низкая: HTTP и текст</td><td>статусы, уведомления, прогресс</td></tr>
+            <tr><td>WebSocket</td><td>оба направления</td><td>выше: протокол, рукопожатие</td><td>чат, игры, совместное редактирование</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Однонаправленность SSE — не ограничение, а честное описание задачи. Статус обработки ссылки — это «сервер знает, клиент слушает». Если клиенту нужно говорить обратно (комнаты, курсоры, игры), это уже WebSocket — о нём завтра.</p>
+
+      <p>На клиенте всё это выглядит скучно и приятно: <code class="inl">const source = new EventSource("/links/1/preview")</code>, дальше <code class="inl">source.onmessage</code> или подписка на именованное событие <code class="inl">status</code>. Браузер сам держит соединение, сам переподключается после обрыва и присылает <code class="inl">Last-Event-ID</code> — писать цикл с таймерами не нужно. Для не-браузерных клиентов (httpx, curl) то же самое читается как обычный поток строк.</p>
+    </section>
+
+    <section class="section" id="format">
+      <div class="kicker">Формат</div>
+      <h2 class="h2"><span class="badge">📄</span>text/event-stream: простой текст, строгие правила</h2>
+      <p>SSE — это обычный ответ с типом <code class="inl">text/event-stream</code>, в котором строки имеют специальный вид. Событие состоит из строк <code class="inl">data:</code>, <code class="inl">event:</code>, <code class="inl">id:</code>, <code class="inl">retry:</code> и завершается пустой строкой. Всё остальное — либо комментарии, либо мусор для парсера.</p>
+      <ul>
+        <li><code class="inl">data:</code> — полезная нагрузка; несколько строк <code class="inl">data:</code> склеиваются.</li>
+        <li><code class="inl">event:</code> — имя события; клиент может слушать конкретные имена.</li>
+        <li><code class="inl">id:</code> — идентификатор события; клиент запомнит его и пришлёт в <code class="inl">Last-Event-ID</code> при переподключении.</li>
+        <li><code class="inl">retry:</code> — через сколько миллисекунд клиенту переподключаться после обрыва.</li>
+        <li>Строка, начинающаяся с <code class="inl">:</code>, — комментарий; часто используют как keep-alive <code class="inl">: ping</code>.</li>
+      </ul>
+      <p>Посмотрим на настоящий поток, снятый через <code class="inl">curl -N</code> (флаг отключает буферизацию вывода curl):</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · curl -N</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">retry: 2000
+
+id: 1
+event: status
+data: {"link_id": 3, "status": "pending"}
+
+id: 2
+event: status
+data: {"link_id": 3, "status": "ready"}</code></pre>
+      </div>
+
+      <p>Первый блок <code class="inl">retry: 2000</code> задаёт паузу для переподключения. Дальше два события: <code class="inl">pending</code> пришёл сразу, <code class="inl">ready</code> — через секунду с небольшим, когда фоновая задача обновила статус. Пустые строки видны в выводе и важны: именно они завершают блок. JSON внутри <code class="inl">data:</code> — обычный текст, поэтому переводы строк в нём должны быть экранированы (наш <code class="inl">json.dumps</code> это делает).</p>
+
+      <p>Формат намеренно текстовый: его видно в <code class="inl">curl</code>, его можно прочитать глазами и не нужен бинарный парсер. Кодировка всегда UTF-8, а несколько строк <code class="inl">data:</code> подряд склеиваются через <code class="inl">\n</code> — поэтому в JSON переводы строк экранируют. Строка без двоеточия, не пустая, считается полем с пустым значением; лучше так не делать и держать формат строгим.</p>
+    </section>
+
+    <section class="section" id="stream">
+      <div class="kicker">Реализация</div>
+      <h2 class="h2"><span class="badge">🌀</span>StreamingResponse и async-генератор</h2>
+      <p>В FastAPI поток отдаёт <code class="inl">StreamingResponse</code>: он получает асинхронный генератор и отправляет клиенту каждый <code class="inl">yield</code> по мере появления. Никаких особых библиотек: обычный <code class="inl">async def</code> с <code class="inl">yield</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/events.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">async def preview_events(
+    link_id: int, poll: float = 0.2, timeout: float = 30.0
+) -&gt; AsyncIterator[str]:
+    """Поток статуса обработки ссылки: pending -&gt; ready | failed."""
+    started = time.monotonic()
+    last_status: str | None = None
+    event_id = 0
+    events = 0
+    finished = False
+
+    yield "retry: 2000\n\n"   # первое событие — подсказка про переподключение
+    try:
+        while True:
+            async with SessionLocal() as session:
+                status = await session.scalar(
+                    select(LinkRow.meta_status).where(LinkRow.id == link_id)
+                )
+            if status is None:
+                event_id += 1
+                payload = json.dumps({"detail": "ссылка не найдена"}, ensure_ascii=False)
+                yield f"id: {event_id}\nevent: error\ndata: {payload}\n\n"
+                finished = True
+                return
+            if status != last_status:
+                event_id += 1
+                events += 1
+                payload = json.dumps(
+                    {"link_id": link_id, "status": status}, ensure_ascii=False
+                )
+                yield f"id: {event_id}\nevent: status\ndata: {payload}\n\n"
+                last_status = status
+                if status in ("ready", "failed"):
+                    finished = True
+                    return
+            if time.monotonic() - started &gt; timeout:
+                finished = True
+                return
+            await asyncio.sleep(poll)
+    finally:
+        log.info("preview: поток закрыт, ссылка %s, событий %s, причина: %s",
+                 link_id, events,
+                 "статус достигнут" if finished else "клиент отключился")</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py · эндпоинт</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@app.get("/links/{link_id}/preview")
+async def preview(link_id: int):
+    return StreamingResponse(
+        preview_events(link_id),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )</code></pre>
+      </div>
+
+      <p>Генератор раз в 200 миллисекунд смотрит в базу и отдаёт событие только при изменении статуса. Внутри — <code class="inl">await asyncio.sleep</code>, а не <code class="inl">time.sleep</code>: синхронный сон заблокировал бы весь event loop, и один слушатель заморозил бы сервер для всех. Сессия открывается на каждый опрос и закрывается сразу — держать её на всё время потока нельзя, соединений из пула не хватит.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Почему опрос, а не pub/sub</div>
+        <p>В «Полке» статус меняет фоновая задача, а поток его читает. Простой и честный способ — опрос БД каждые 200 мс: при небольшом числе слушателей это дёшево. Когда слушателей станут тысячи, события лучше публиковать в Redis pub/sub (он уже есть в части V), а генератор подписывать на канал. Формат ответа при этом не меняется.</p>
+      </div>
+    </section>
+
+    <section class="section" id="flow">
+      <div class="kicker">Проверка</div>
+      <h2 class="h2"><span class="badge">⏱</span>Поток pending → ready на живом сервере</h2>
+      <p>Создаём ссылку (статус <code class="inl">pending</code>), подключаемся к потоку настоящим HTTP-клиентом и через 0,4 секунды запускаем refresh. Клиент читает строки и печатает время от начала потока.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · measure_sse.py</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">POST /links: 201 id: 1 status: pending
+
+[stream] status=200
+[stream] content-type: text/event-stream; charset=utf-8
+[stream]  0.00s | 'retry: 2000'
+[stream]  0.00s | ''
+[stream]  0.00s | 'id: 1'
+[stream]  0.00s | 'event: status'
+[stream]  0.00s | 'data: {"link_id": 1, "status": "pending"}'
+[stream]  0.00s | ''
+POST /links/1/refresh: 202 {"link_id":1,"status":"pending"}
+
+[stream]  1.62s | 'id: 2'
+[stream]  1.62s | 'event: status'
+[stream]  1.62s | 'data: {"link_id": 1, "status": "ready"}'
+[stream]  1.62s | ''</code></pre>
+      </div>
+
+      <p>Два события на один HTTP-ответ: <code class="inl">pending</code> пришёл мгновенно, <code class="inl">ready</code> — через 1,62 секунды (0,4 с до refresh, 1,2 с фоновой работы, плюс опрос раз в 0,2 с). Обрати внимание: <code class="inl">content-type</code> получился <code class="inl">text/event-stream; charset=utf-8</code> — charset добавляет сам StreamingResponse, браузер это принимает. Заголовки ответа:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · заголовки потока</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">HTTP 200
+cache-control: no-cache
+x-accel-buffering: no
+connection: keep-alive
+content-type: text/event-stream; charset=utf-8
+transfer-encoding: chunked</code></pre>
+      </div>
+
+      <p>После <code class="inl">ready</code> генератор завершается, и FastAPI закрывает ответ — поток не висит вечно. Если статус не изменится, сработает таймаут в 30 секунд: бесконечный поток без событий — это утечка соединений и памяти, а клиент всё равно переподключится.</p>
+    </section>
+
+    <section class="section" id="disconnect">
+      <div class="kicker">Обрыв</div>
+      <h2 class="h2"><span class="badge">🔌</span>Клиент ушёл: как сервер это узнаёт</h2>
+      <p>Поток живёт, пока клиент слушает. Закрыл вкладку, порвал соединение, потерял сеть — сервер должен перестать работать на этого клиента. Отдельного «disconnect» события в HTTP нет: Starlette замечает закрытие соединения и отменяет задачу генератора. В Python это исключение <code class="inl">GeneratorExit</code>/отмена, поэтому уборка делается в <code class="inl">finally</code>.</p>
+      <p>Проверим: подключимся к <code class="inl">pending</code>-ссылке, прочитаем первое событие и оборвём клиент. Вот что пишет сервер:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · лог сервера</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">INFO:polka.events:preview: поток закрыт, ссылка 2, событий 1, причина: клиент отключился
+INFO:polka.events:preview: поток закрыт, ссылка 1, событий 2, причина: статус достигнут</code></pre>
+      </div>
+
+      <p>Первая строка — наш эксперимент с обрывом: одно событие отправлено, клиент ушёл, генератор остановлен. Вторая — нормальное завершение, когда поток дошёл до <code class="inl">ready</code>. В <code class="inl">finally</code> можно закрыть сессию, отписать клиента от канала, уменьшить счётчик подписок — это единственное надёжное место.</p>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Ошибки после первого байта</div>
+        <p>Пока поток не начался, ошибку можно превратить в <code class="inl">404</code> или <code class="inl">500</code>. После первого отправленного события заголовки уже ушли, статус ответа — <code class="inl">200</code>, и единственный способ сообщить о проблеме — событие <code class="inl">event: error</code> в потоке. Поэтому проверку «ссылка существует» делают до создания <code class="inl">StreamingResponse</code>, а не внутри генератора.</p>
+      </div>
+    </section>
+
+    <section class="section" id="nginx">
+      <div class="kicker">Прокси</div>
+      <h2 class="h2"><span class="badge">🧱</span>nginx и буферизация: почему события приходят пачкой</h2>
+      <p>Классическая история: локально всё работает, а на сервере за nginx поток «замирает» и вываливает все события разом в конце. Виноват не SSE, а буферизация прокси: nginx по умолчанию копит ответ и отправляет клиенту, когда набрался блок или ответ закончился.</p>
+      <p>Лечится с двух сторон. Приложение говорит прокси не буферизовать: <code class="inl">X-Accel-Buffering: no</code> (этот заголовок мы и отдаём) и <code class="inl">Cache-Control: no-cache</code>. nginx в своей конфигурации: <code class="inl">proxy_buffering off;</code>, <code class="inl">proxy_cache off;</code>, <code class="inl">proxy_read_timeout</code> больше паузы между событиями, а для gzip — <code class="inl">gzip off;</code> на этом маршруте: сжатие тоже копит данные. <code class="inl">chunked</code> в заголовках ответа — признак того, что поток отдаётся частями, а не одним куском.</p>
+      <p>Ещё одна деталь — keep-alive. Если сервер молчит дольше, чем прокси ждёт, соединение закроют. Именно для этого шлют комментарий <code class="inl">: ping</code> раз в 10–15 секунд: клиент игнорирует комментарий, но соединение остаётся живым.</p>
+
+      <p>По умолчанию <code class="inl">proxy_read_timeout</code> у nginx — 60 секунд: если событий нет дольше, прокси разорвёт соединение, и клиент переподключится. Для потоков с редкими событиями таймаут увеличивают или шлют keep-alive чаще. HTTP/2 здесь не обязателен, но удобен: несколько потоков от одного клиента уживаются в одном соединении, а не занимают по TCP-каналу на каждый.</p>
+    </section>
+
+    <section class="section" id="compare">
+      <div class="kicker">Выбор</div>
+      <h2 class="h2"><span class="badge">⚖️</span>SSE против WebSocket</h2>
+      <p>Оба держат соединение открытым, но решают разные задачи. SSE — это HTTP-ответ, который не заканчивается: работает через обычные прокси, переподключается сам, данные — текст UTF-8. WebSocket — отдельный протокол после рукопожатия, двусторонний, с бинарными кадрами; ему нужна поддержка на прокси и своя логика переподключения.</p>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Критерий</th><th>SSE</th><th>WebSocket</th></tr></thead>
+          <tbody>
+            <tr><td>Направление</td><td>сервер → клиент</td><td>оба</td></tr>
+            <tr><td>Транспорт</td><td>HTTP/1.1 или HTTP/2</td><td>отдельный протокол</td></tr>
+            <tr><td>Переподключение</td><td>встроено в EventSource, <code>retry:</code></td><td>своими руками</td></tr>
+            <tr><td>Данные</td><td>только текст</td><td>текст и бинарные</td></tr>
+            <tr><td>Типичные задачи</td><td>статусы, уведомления, прогресс</td><td>чат, игры, кооперация</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <figure class="art">
+        <img src="assets/maps/sse-vs-ws.svg" alt="Схема SSE против WebSocket: слева SSE — один канал сервер → клиент поверх HTTP, события data/id/retry, обрыв и переподключение по Last-Event-ID; справа WebSocket — двусторонний канал после рукопожатия Upgrade и broadcast нескольким клиентам; внизу таблица «когда что»" width="1000" height="720" loading="lazy">
+        <figcaption>Оба держат соединение открытым, но SSE — это один канал сервер → клиент, а WebSocket — двусторонний. Переподключение у SSE делает браузер, у WebSocket — ваш код.</figcaption>
+      </figure>
+
+      <p>Для «Полки» хватает SSE: клиенту нужно знать, когда метаданные догрузились, и ничего не нужно отправлять обратно. Завтра добавим WebSocket — и область применения будет видна на контрасте: там, где события нужны всем сразу и клиенты тоже говорят.</p>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Лаборатория</div>
+      <h2 class="h2"><span class="badge">🧪</span>Подписаться и посмотреть</h2>
+      <p>Для SSE достаточно FastAPI и Postgres из части IV; Redis не нужен. Версии стенда: Python 3.15.2, FastAPI 0.165.0, uvicorn 0.55.0, SQLAlchemy 2.1.9, asyncpg 0.32.0, httpx 0.29.0, PostgreSQL 14.20.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">alembic upgrade head
+python seed.py
+uvicorn app.main:app --port 8801
+
+# поток в сыром виде
+curl -N -s http://127.0.0.1:8801/links/1/preview
+
+# клиент на httpx: читает строки и печатает время
+python measure_sse.py</code></pre>
+      </div>
+
+      <p><b>Что попробовать:</b> подписаться на ссылку со статусом <code class="inl">ready</code> — поток отдаст одно событие и закроется; оборвать клиент на середине и посмотреть в лог; добавить <code class="inl">: ping</code> каждые 15 секунд и убедиться, что curl показывает комментарии; поменять <code class="inl">retry:</code> и увидеть его в начале потока; убрать <code class="inl">X-Accel-Buffering</code> и представить, что за прокси события начнут копиться.</p>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 40 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Статус ссылки в реальном времени.</b> Клиенту недостаточно <code class="inl">GET /links/{id}</code>: нужно подписаться и получать события, пока метаданные догружаются.</p>
+        <ul class="criteria">
+          <li><code class="inl">app/events.py</code>: async-генератор, отдающий события формата <code class="inl">data:</code>, <code class="inl">event:</code>, <code class="inl">id:</code>, <code class="inl">retry:</code>, и завершающийся на <code class="inl">ready</code>/<code class="inl">failed</code>.</li>
+          <li><code class="inl">GET /links/{link_id}/preview</code> через <code class="inl">StreamingResponse</code> с <code class="inl">media_type="text/event-stream"</code>; проверка существования ссылки — до потока, с честным <code class="inl">404</code>.</li>
+          <li>Заголовки <code class="inl">Cache-Control: no-cache</code> и <code class="inl">X-Accel-Buffering: no</code> присутствуют в ответе.</li>
+          <li>Опрос БД — асинхронный, без блокирующих вызовов; сессия не держится на всё время потока.</li>
+          <li>Обрыв клиента корректно обрабатывается в <code class="inl">finally</code>: служебная строка в лог, ресурсы освобождены.</li>
+          <li>Отчёт: последовательность событий из живого клиента (с временем), сырой вывод curl и строка лога об обрыве.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td><code>GET /links/1/preview</code> при <code>pending</code></td><td><code>200</code>, <code>text/event-stream</code>, первое событие <code>pending</code>, затем <code>ready</code></td></tr>
+              <tr><td>Статус уже <code>ready</code></td><td>одно событие, поток закрывается</td></tr>
+              <tr><td>Ссылки нет</td><td><code>404</code> до открытия потока</td></tr>
+              <tr><td>Клиент закрыл соединение</td><td>в логе строка «клиент отключился», задача не висит</td></tr>
+              <tr><td><code>curl -N</code> на потоке</td><td>события появляются по мере изменения статуса, а не пачкой в конце</td></tr>
+              <tr><td>Долгая тишина</td><td>поток ограничен таймаутом или шлёт keep-alive комментарии</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <p>Полный генератор и эндпоинт — в разделах «Реализация» и «Проверка». Проверка 404 до потока:</p>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/main.py · 404 до потока</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">@app.get("/links/{link_id}/preview")
+async def preview(link_id: int, session: AsyncSession = Depends(get_session)):
+    exists = await session.scalar(select(LinkRow.id).where(LinkRow.id == link_id))
+    if exists is None:
+        raise HTTPException(status_code=404, detail="ссылка не найдена")
+    return StreamingResponse(preview_events(link_id), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache",
+                                      "X-Accel-Buffering": "no"})</code></pre>
+          </div>
+          <p>В отчёт положи: вывод <code class="inl">measure_sse.py</code> (два события с временем), сырой поток из <code class="inl">curl -N</code>, две строки лога — нормальное завершение и обрыв. Если добавлял <code class="inl">: ping</code>, покажи строку комментария в выводе curl.</p>
+        </details>
+      </div>
+    </div>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что идёт не так</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ Прокси буферизует поток</div>
+          <div class="error-card__row"><b>Причина:</b> локально события идут по одному, а за nginx приходят одним куском в конце: <code class="inl">proxy_buffering</code> копит ответ, gzip сжимает «накопленное».</div>
+          <div class="error-card__row"><b>Лечение:</b> <code class="inl">X-Accel-Buffering: no</code> от приложения, <code class="inl">proxy_buffering off</code> и <code class="inl">gzip off</code> на маршруте, увеличенный <code class="inl">proxy_read_timeout</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Блокирующий вызов в генераторе</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">time.sleep</code>, синхронный HTTP-запрос или тяжёлый расчёт внутри <code class="inl">yield</code>-цикла останавливают event loop: один слушатель тормозит весь сервис.</div>
+          <div class="error-card__row"><b>Лечение:</b> только <code class="inl">await asyncio.sleep</code> и асинхронные клиенты; блокирующее — в поток или пул (<code class="inl">run_in_threadpool</code>, <code class="inl">to_thread</code>).</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Поток не закрывается после ready</div>
+          <div class="error-card__row"><b>Причина:</b> генератор крутится вечно, хотя статус уже финальный. Каждый клиент оставляет соединение, задачу и, возможно, сессию — тихая утечка под нагрузкой.</div>
+          <div class="error-card__row"><b>Лечение:</b> финальные статусы завершают генератор; сверху всегда есть таймаут и/или keep-alive. Клиент после <code class="inl">ready</code> должен закрыть EventSource.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Забыли media_type</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">StreamingResponse</code> без <code class="inl">media_type="text/event-stream"</code> отдаёт <code class="inl">text/plain</code> или вовсе без типа; браузерный EventSource не понимает такой поток, а curl показывает текст без событий.</div>
+          <div class="error-card__row"><b>Лечение:</b> явный <code class="inl">media_type</code> и проверка <code class="inl">content-type</code> в тесте — как в живом выводе выше.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 5 минут · поток и его поля</div>
+      <ol>
+        <li>Чем SSE отличается от polling по числу запросов?</li>
+        <li>Зачем нужна пустая строка между событиями?</li>
+        <li>Что делает <code class="inl">id:</code> и заголовок <code class="inl">Last-Event-ID</code>?</li>
+        <li>Почему в генераторе нельзя <code class="inl">time.sleep</code>?</li>
+        <li>Что произойдёт с ошибкой после первого события?</li>
+        <li>Как nginx может сломать поток?</li>
+        <li>Почему проверку существования ссылки делают до потока?</li>
+        <li>Когда SSE лучше WebSocket?</li>
+      </ol>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>1 — SSE делает один запрос и держит его, polling повторяет запросы. 2 — она завершает блок события; без неё парсер ждёт продолжения. 3 — нумерует события; при переподключении клиент присылает последний id, чтобы не пропустить пропущенное. 4 — он блокирует event loop и замораживает остальные запросы. 5 — заголовки уже отправлены, статус 200 не изменить; остаётся событие <code class="inl">error</code> и закрытие. 6 — буферизацией и gzip: события копятся и приходят пачкой. 7 — до открытия потока можно отдать честный <code class="inl">404</code>; внутри потока это уже невозможно. 8 — когда данные идут только от сервера: статусы, уведомления, прогресс.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>SSE — один HTTP-ответ, который не заканчивается: <code class="inl">text/event-stream</code>.</li>
+        <li>Событие: строки <code class="inl">data:</code>, <code class="inl">event:</code>, <code class="inl">id:</code>, <code class="inl">retry:</code>, завершает пустая строка.</li>
+        <li><code class="inl">StreamingResponse</code> + async-генератор = поток без WebSocket и лишних библиотек.</li>
+        <li>«Полка» отдаёт <code class="inl">pending</code> → <code class="inl">ready</code> через <code class="inl">GET /links/{id}/preview</code>; реальный поток — два события за 1,62 с.</li>
+        <li>Обрыв клиента сервер узнаёт отменой задачи: уборка в <code class="inl">finally</code>, в логе «клиент отключился».</li>
+        <li>nginx лечится <code class="inl">X-Accel-Buffering: no</code> + <code class="inl">proxy_buffering off</code>; keep-alive комментарии держат соединение.</li>
+        <li>После первого байта ошибку нельзя отдать кодом — только событием; проверки — до потока.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 43</div>
+        <p>Радио одностороннее: сервер говорит, клиент слушает. Для статусов этого достаточно. Но представь, что клиентов несколько и им нужно всем сразу узнать об изменении — или что клиент тоже хочет говорить: «я подписался на эту папку», «покажи мне чужой курсор».</p>
+        <p>Завтра — WebSocket: двусторонний канал, broadcast нескольким клиентам и цена, которую за это платишь.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 42 · «SSE»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

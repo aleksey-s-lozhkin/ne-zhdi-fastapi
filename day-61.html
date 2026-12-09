@@ -1,0 +1,621 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 61. Тесты и ревью — Не жди</title>
+<meta name="description" content="Pytest-набор для «Кладовой»: фикстуры engine/session/client, тесты auth и CRUD, права и IDOR, пагинация и фильтры, /stats и CSV; ruff и mypy до и после; чек-лист ревью из 14 пунктов и настоящие ревью-комментарии с правками.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-61.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="День 61. Тесты и ревью — Не жди">
+<meta property="og:description" content="Pytest-набор для «Кладовой»: фикстуры engine/session/client, тесты auth и CRUD, права и IDOR, пагинация и фильтры, /stats и CSV; ruff и mypy до и после; чек-лист ревью из 14 пунктов и настоящие ревью-комментарии с правками.">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-61.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="День 61. Тесты и ревью — Не жди">
+<meta name="twitter:description" content="Pytest-набор для «Кладовой»: фикстуры engine/session/client, тесты auth и CRUD, права и IDOR, пагинация и фильтры, /stats и CSV; ruff и mypy до и после; чек-лист ревью из 14 пунктов и настоящие ревью-комментарии с правками.">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="day-61" data-part="8">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🔍</span>
+      <span class="brand__title">Не жди<small>День 61 · тесты и ревью</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>61</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 61 · Часть VIII. Капстоун</div>
+      <h1>Тесты и ревью</h1>
+      <p class="dayhead__lead">«Кладовая» отвечает на curl, но это ничего не доказывает: завтра ты поправишь одну строчку и не заметишь, как чужие запасы стали видны. Сегодня превращаем ручные проверки в набор тестов: фикстуры с отдельной базой, auth и CRUD, права и чужой <code class="inl">id</code>, пагинация, <code class="inl">/stats</code>, CSV. Потом — <code class="inl">ruff</code>, <code class="inl">mypy</code> и ревью по чек-листу, где находятся настоящие ошибки, а не придирки к пробелам.</p>
+      <div class="meta">
+        <span class="chip">⏱ 35–40 минут · урок</span>
+        <span class="chip">🧪 pytest · 36 проверок</span>
+        <span class="chip">🔒 IDOR → 404</span>
+        <span class="chip">🎯 задача: довести до ~20 и пройти ревью</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Приёмка склада: кладовщик не «посмотрел глазами», а пересчитал коробки по накладной. Один раз составил список — и каждую смену проверяет по нему, а не по памяти.</p>
+        <p>Тесты — та же накладная. Пока их нет, «работает» означает «я проверил два запроса вчера вечером». С тестами «работает» означает «36 проверок прошли только что».</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 4 минуты</div>
+      <p class="small">Три вопроса из дня 60. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Почему миграцию нельзя накатывать в <code class="inl">lifespan</code> при двух воркерах? <details><summary>Показать ответ</summary><p>Каждый процесс выполнит её сам: два <code class="inl">ALTER TABLE</code> одновременно — гонка. Миграция — отдельный шаг до старта приложения.</p></details></li>
+        <li>Что вернёт <code class="inl">GET /items/5</code>, если запас с id 5 принадлежит другому пользователю? <details><summary>Показать ответ</summary><p><code class="inl">404</code>, как будто записи нет. <code class="inl">403</code> подтвердил бы её существование и помог бы подбирать id.</p></details></li>
+        <li>Какие коды обещает контракт на <code class="inl">DELETE /items/{id}</code>? <details><summary>Показать ответ</summary><p><code class="inl">204</code> при успехе, <code class="inl">401</code> без токена, <code class="inl">404</code> для чужого или отсутствующего. Тело у <code class="inl">204</code> пустое.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="fixtures">
+      <div class="kicker">Разбор</div>
+      <h2 class="h2"><span class="badge">🧱</span>Сначала фикстуры, потом тесты</h2>
+      <p>Тест «зарегистрируй пользователя, войди, создай запас» начинается одинаково в каждом сценарии. Если копировать эти шаги в каждый тест, через двадцать проверок начнёшь править регистрацию в двадцати местах. Поэтому сначала — <b>фикстуры</b>: общая обвязка, которую pytest подставляет в тест по имени.</p>
+
+      <div class="term">
+        <div class="term__word">Фикстура</div>
+        <p>Функция с декоратором <code class="inl">@pytest.fixture</code>, которая готовит данные или объект и отдаёт его тесту через параметр с тем же именем. pytest сам решает, когда её вызвать, что передать и как убрать за собой.</p>
+        <p class="term__example">Раздаточный материал перед экзаменом: бланк, ручка, стакан воды — всем одинаково и до начала.</p>
+      </div>
+
+      <p>Первая фикстура — движок к <b>отдельной</b> базе <code class="inl">kladovaya_test</code>. Тесты не должны трогать рабочую базу: один прогон — и данные разработчика превратились в фикстуру.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">tests/conftest.py · база и чистка</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import pytest_asyncio
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
+
+import app.models  # noqa: F401 — регистрирует таблицы в metadata
+from app.db import Base
+
+TEST_DATABASE_URL = "postgresql+asyncpg://postgres@127.0.0.1:5544/kladovaya_test"
+
+
+@pytest_asyncio.fixture(scope="session")
+async def engine():
+    eng = create_async_engine(TEST_DATABASE_URL, poolclass=NullPool)
+    async with eng.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
+        await conn.run_sync(Base.metadata.create_all)
+    yield eng
+    await eng.dispose()
+
+
+@pytest_asyncio.fixture(autouse=True)
+async def clean_tables(engine):
+    async with engine.begin() as conn:
+        await conn.execute(text("TRUNCATE users, items RESTART IDENTITY CASCADE"))
+    yield</code></pre>
+      </div>
+
+      <p>Две детали важнее остальных. Схема создаётся <b>из метаданных</b>: тестовая база не зависит от того, накатил ли ты миграции. И <code class="inl">autouse</code>-фикстура чистит таблицы <b>перед каждым тестом</b> — в каком бы порядке они ни шли, каждый начинается с пустого склада.</p>
+      <div class="term">
+        <div class="term__word">ASGITransport</div>
+        <p>Транспорт <code class="inl">httpx</code>, который передаёт запрос приложению напрямую по протоколу ASGI — без сокета, порта и запущенного uvicorn. Тест получает настоящий HTTP-ответ, но сервер не поднимается.</p>
+        <p class="term__example">Примерка костюма на манекене: всё видно, но на улицу не выходим.</p>
+      </div>
+
+      <p>Вторая половина — клиент. Настоящий HTTP здесь не нужен: <code class="inl">ASGITransport</code> передаёт запрос приложению напрямую, без сокета и порта. Соединение с базой подменяется через <code class="inl">dependency_overrides</code> — FastAPI подставит тестовую сессию вместо рабочей.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">tests/conftest.py · клиент и пользователи</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@pytest_asyncio.fixture
+async def client(engine):
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def override_get_session():
+        async with factory() as session:
+            yield session
+
+    app.dependency_overrides[get_session] = override_get_session
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as http_client:
+        yield http_client
+    app.dependency_overrides.clear()
+
+
+@pytest_asyncio.fixture
+async def user(client) -> dict:
+    return await register(client, "anna@example.com")
+
+
+@pytest_asyncio.fixture
+async def headers(client, user) -> dict[str, str]:
+    token = await login(client, user["email"])
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest_asyncio.fixture
+async def other_headers(client) -> dict[str, str]:
+    await register(client, "boris@example.com")
+    token = await login(client, "boris@example.com")
+    return {"Authorization": f"Bearer {token}"}</code></pre>
+      </div>
+
+      <p>Фикстура <code class="inl">headers</code> — «вошёл Анной», <code class="inl">other_headers</code> — «вошёл Борисом». Почти все тесты прав устроены как диалог двух пользователей, и это правильный признак: безопасность проверяется парой аккаунтов, а не одним.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Почему NullPool</div>
+        <p>Пул соединений живёт в одном event loop. Если движок создан в session-фикстуре, а тесты идут в другом цикле, пул отдаст соединение из чужого цикла и тест упадёт на <code class="inl">attached to a different loop</code>. <code class="inl">NullPool</code> открывает соединение на операцию и закрывает обратно — циклам нечего делить.</p>
+      </div>
+    </section>
+
+    <section class="section" id="matrix">
+      <div class="kicker">Разбор</div>
+      <h2 class="h2"><span class="badge">🧪</span>Что именно проверять</h2>
+      <p>Тест — это утверждение о контракте, а не пересказ кода. Хороший набор читается как оглавление API: по имени теста понятно, какое обещание сломается, если он покраснеет. Вот накладная «Кладовой» — 36 проверок в трёх файлах.</p>
+
+      <div class="table-wrap">
+        <table class="cases">
+          <thead><tr><th>Файл</th><th>Проверок</th><th>Что закрывает</th></tr></thead>
+          <tbody>
+            <tr><td><code class="inl">tests/test_auth.py</code></td><td>10</td><td>регистрация 201 и 409, валидация 422, вход и токен, <code class="inl">/auth/me</code>, 401 без токена и с битым токеном</td></tr>
+            <tr><td><code class="inl">tests/test_items.py</code></td><td>14</td><td>создание 201, чтение 200, правка 200, удаление 204, 404, <code class="inl">422</code> на неверное тело, чужие <code class="inl">GET</code>/<code class="inl">PATCH</code>/<code class="inl">DELETE</code> → 404</td></tr>
+            <tr><td><code class="inl">tests/test_list_stats_export.py</code></td><td>12</td><td>список только свой, пустой список, пагинация, три фильтра, <code class="inl">/stats</code>, CSV, 401 без токена</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Стартовые тесты auth пишутся почти буквально по контракту. Регистрация — <code class="inl">201</code> и ни одного поля с паролем в ответе; повторный email — <code class="inl">409</code> с кодом <code class="inl">email_taken</code> и <code class="inl">request_id</code>; короткий пароль — <code class="inl">422</code> с кодом <code class="inl">validation_error</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">tests/test_auth.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">async def test_register_returns_201_without_password(client):
+    response = await client.post(
+        "/auth/register", json={"email": "ann@example.com", "password": "secret-pass"}
+    )
+    assert response.status_code == 201
+    body = response.json()
+    assert body["email"] == "ann@example.com"
+    assert body["is_active"] is True
+    assert "password" not in body
+    assert "password_hash" not in body
+
+
+async def test_register_duplicate_email_409(client):
+    await register(client, "ann@example.com")
+    response = await client.post(
+        "/auth/register", json={"email": "ann@example.com", "password": "secret-pass"}
+    )
+    assert response.status_code == 409
+    error = response.json()["error"]
+    assert error["code"] == "email_taken"
+    assert error["request_id"]</code></pre>
+      </div>
+
+      <p>Проверка «в ответе нет <code class="inl">password_hash</code>» — не формальность. Именно такие assert-ы ловят момент, когда кто-то уберёт <code class="inl">response_model</code> из декоратора и наружу поедет ORM-объект целиком.</p>
+      <p>Валидация — один тест на четыре плохих тела через <code class="inl">parametrize</code>. Каждая строка списка — отдельный запуск, отдельная строка в отчёте, но код написан один раз.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">tests/test_items.py · параметризация</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@pytest.mark.parametrize(
+    "payload",
+    [
+        {"name": "", "category": "крупы", "quantity": "1", "unit": "кг"},
+        {"name": "Рис", "category": "rocket", "quantity": "1", "unit": "кг"},
+        {"name": "Рис", "category": "крупы", "quantity": "abc", "unit": "кг"},
+        {"name": "Рис", "category": "крупы", "quantity": "1", "unit": "tonna"},
+    ],
+)
+async def test_create_item_invalid_body_422(client, headers, payload):
+    response = await client.post("/items", headers=headers, json=payload)
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "validation_error"</code></pre>
+      </div>
+      <p>Итого 10 + 14 + 12 = <b>36 проверок</b>. На этой машине полный прогон занимает меньше трёх секунд:</p>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">$ pytest</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">....................................                                     [100%]
+36 passed in 2.82s</code></pre>
+      </div>
+    </section>
+
+    <section class="section" id="permissions">
+      <div class="kicker">Разбор</div>
+      <h2 class="h2"><span class="badge">🔒</span>Права: чужой id — это 404</h2>
+      <p>Самые дорогие баги «Кладовой» — не в формате даты, а в правах. Один забытый <code class="inl">where owner_id == user.id</code>, и Борис читает запасы Анны. Поэтому права проверяются тремя отдельными тестами на каждое действие: чтение, правку и удаление чужого объекта.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">tests/test_items.py · чужие запасы</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">async def test_foreign_item_get_404(client, headers, item, other_headers):
+    response = await client.get(f"/items/{item['id']}", headers=other_headers)
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "item_not_found"
+
+
+async def test_foreign_item_patch_404(client, item, other_headers):
+    response = await client.patch(
+        f"/items/{item['id']}", headers=other_headers, json={"name": "Чужое"}
+    )
+    assert response.status_code == 404
+
+
+async def test_foreign_item_delete_404(client, item, other_headers):
+    response = await client.delete(f"/items/{item['id']}", headers=other_headers)
+    assert response.status_code == 404</code></pre>
+      </div>
+
+      <p>Обрати внимание: проверяется не только код, но и <b>код ошибки в теле</b>. <code class="inl">404</code> бывает разный — «такого id нет», «id не число», «маршрут не найден». Контракт обещает <code class="inl">item_not_found</code>, и тест держит именно это обещание.</p>
+
+      <div class="table-wrap">
+        <table class="cases">
+          <thead><tr><th>Ситуация</th><th>Ответ</th><th>Почему так</th></tr></thead>
+          <tbody>
+            <tr><td>Нет заголовка <code class="inl">Authorization</code></td><td><code class="inl">401</code>, <code class="inl">unauthorized</code></td><td>Кто ты — неизвестно, проверять права не над чем.</td></tr>
+            <tr><td>Токен битый или просрочен</td><td><code class="inl">401</code>, <code class="inl">unauthorized</code></td><td>Одинаковый ответ: не подсказываем, чем именно плох токен.</td></tr>
+            <tr><td>Свой запас</td><td><code class="inl">200</code></td><td>Владелец из токена совпал с <code class="inl">owner_id</code>.</td></tr>
+            <tr><td>Чужой запас (известный id)</td><td><code class="inl">404</code>, <code class="inl">item_not_found</code></td><td>Существование чужой записи не раскрываем — иначе IDOR.</td></tr>
+            <tr><td>Несуществующий id</td><td><code class="inl">404</code>, <code class="inl">item_not_found</code></td><td>Неотличим от чужого — это и нужно.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Ещё один тест в этом же файле проверяет, что <b>список</b> не протекает: Анна создаёт два запаса, Борис один, список Анны содержит ровно два — и ни одного чужого. Права проверяются не только на одной ручке, а на всех путях к данным.</p>
+    </section>
+
+    <section class="section" id="lists">
+      <div class="kicker">Разбор</div>
+      <h2 class="h2"><span class="badge">📄</span>Пагинация, фильтры, <code class="inl">/stats</code> и CSV</h2>
+      <p>Список — самая «математическая» часть контракта: <code class="inl">limit</code>, <code class="inl">offset</code>, <code class="inl">total</code>, <code class="inl">pages</code>. Тест фиксирует не только длину массива, но и арифметику: пять запасов при <code class="inl">limit=2</code> — это три страницы, а вторая страница начинается с третьего id.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">tests/test_list_stats_export.py · страницы</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">async def test_pagination_limit_offset(client, headers):
+    for index in range(5):
+        await _create(client, headers, name=f"Запас {index}")
+    response = await client.get("/items", headers=headers, params={"limit": 2, "offset": 2})
+    body = response.json()
+    assert body["total"] == 5
+    assert body["pages"] == 3
+    assert [row["id"] for row in body["items"]] == [3, 4]
+
+
+async def test_filter_expiring_in(client, headers):
+    today = date.today()
+    await _create(client, headers, name="Скоро", expires_on=today + timedelta(days=2))
+    await _create(client, headers, name="Далёкое", expires_on=today + timedelta(days=30))
+    await _create(client, headers, name="Просрочено", expires_on=today - timedelta(days=1))
+    await _create(client, headers, name="Бессрочное")
+    body = (await client.get("/items", headers=headers, params={"expiring_in": 7})).json()
+    assert body["total"] == 1
+    assert body["items"][0]["name"] == "Скоро"</code></pre>
+      </div>
+
+      <p>Фильтр <code class="inl">expiring_in</code> — хороший пример теста, который проверяет <b>границы</b>, а не середину: в наборе есть «скоро», «далеко», «просрочено» и «без срока». Если реализация забудет исключить просроченное, тест покраснеет; если забудет про <code class="inl">NULL</code> — тоже.</p>
+      <p><code class="inl">/stats</code> проверяется на числа: пять запасов, из них три в категории <code class="inl">крупы</code>, один истекает за семь дней, один уже просрочен. И отдельный тест — <code class="inl">/stats</code> Бориса не считает запасы Анны.</p>
+      <p>CSV — не «файл на глазок», а контракт: тип <code class="inl">text/csv</code>, первая строка — заголовки, число строк равно числу запасов, чужого имени в выгрузке нет.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">tests/test_list_stats_export.py · CSV</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">async def test_export_csv(client, headers, other_headers):
+    await _create(client, headers, name="Рис")
+    await _create(client, headers, name="Мыло", category="бытовое", unit="шт")
+    await _create(client, other_headers, name="Чужое")
+    response = await client.get("/items/export.csv", headers=headers)
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "text/csv; charset=utf-8"
+    lines = response.text.strip().splitlines()
+    assert lines[0] == "id,name,category,quantity,unit,expires_on"
+    assert len(lines) == 3
+    assert "Рис" in response.text
+    assert "Чужое" not in response.text</code></pre>
+      </div>
+      <p>Вчера <code class="inl">/stats</code> и CSV-выгрузка были в задаче дня 60 и проверялись руками, по паре запросов на каждую. Сегодня та же проверка повторяется на каждом прогоне и падает до того, как ошибку увидит пользователь.</p>
+    </section>
+
+    <section class="section" id="lint">
+      <div class="kicker">Разбор</div>
+      <h2 class="h2"><span class="badge">🧹</span>Линтеры и типы: до и после</h2>
+      <p>Тесты отвечают на вопрос «работает ли», линтеры — «написано ли так, что это можно поддерживать». Сначала честный прогон по свежему коду. <code class="inl">ruff</code> находит восемь замечаний:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">$ ruff check app tests</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">F401 [*] `fastapi.HTTPException` imported but unused
+ --> app/deps.py:1:30
+F401 [*] `fastapi.status` imported but unused
+ --> app/deps.py:1:45
+I001 [*] Import block is un-sorted or un-formatted
+ --> app/errors.py:3:1
+E501 Line too long (106 &gt; 100)
+ --> tests/test_list_stats_export.py:6:101
+...
+Found 8 errors.
+[*] 5 fixable with --fix.</code></pre>
+      </div>
+
+      <p>Пять из восьми чинятся автоматически — <code class="inl">ruff check --fix</code> убирает мёртвые импорты и сортирует блоки. Длинные строки и неиспользуемый импорт в тестах остаются руками, потому что автоматическая правка может изменить смысл.</p>
+      <p><code class="inl">mypy</code> в строгом режиме находит десять ошибок — и это полезнее, чем кажется. Две из них про настройки: <code class="inl">Settings()</code> без аргументов выглядит для mypy как вызов без обязательных полей.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">$ mypy app</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">app/settings.py:23: error: Missing named argument "database_url" for "Settings"  [call-arg]
+app/settings.py:23: error: Missing named argument "jwt_secret" for "Settings"  [call-arg]
+app/security.py:31: error: Missing type arguments for generic type "dict"  [type-arg]
+app/routers/items.py:75: error: Function is missing a return type annotation  [no-untyped-def]
+app/routers/items.py:86: error: Call to untyped function "generate" in typed context  [no-untyped-call]
+app/main.py:19: error: Argument 2 to "add_exception_handler" ...  [arg-type]
+... и ещё 4
+Found 10 errors in 4 files (checked 13 source files)</code></pre>
+      </div>
+
+      <p>Разбор по существу. <code class="inl">Settings()</code> лечится плагином <code class="inl">pydantic.mypy</code> в конфиге — тогда mypy знает, что поля приходят из окружения. Голый <code class="inl">dict</code> заменяется на <code class="inl">dict[str, Any]</code>. У генератора CSV появляется честная аннотация <code class="inl">Iterator[str]</code>. А обработчики исключений приводятся к сигнатуре, которую ждёт Starlette: параметр <code class="inl">Exception</code> и <code class="inl">cast</code> внутри.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/errors.py · после правок</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">async def app_error_handler(request: Request, exc: Exception) -&gt; JSONResponse:
+    err = cast(AppError, exc)
+    return make_error(request, err.code, err.message, err.status_code)
+
+
+async def http_exception_handler(request: Request, exc: Exception) -&gt; JSONResponse:
+    http_exc = cast(HTTPException, exc)
+    code, default_message = _STATUS_CODES.get(
+        http_exc.status_code, ("http_error", "Ошибка запроса")
+    )
+    return make_error(request, code, default_message, http_exc.status_code)</code></pre>
+      </div>
+
+      <p>После правок — два коротких ответа, которые и хочется видеть в CI:</p>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">$ ruff check app tests &amp;&amp; mypy app</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">All checks passed!
+Success: no issues found in 13 source files</code></pre>
+      </div>
+
+      <div class="tip">
+        <div class="callout__title">⏱ Почему «после» важнее «до»</div>
+        <p>Красный линтер на первом прогоне — норма, а не позор. Важно, что в репозитории остаётся состояние «ноль замечаний»: тогда новое замечание сразу видно в диффе, и не приходится разбирать сотню старых, чтобы заметить одну новую.</p>
+      </div>
+    </section>
+
+    <section class="section" id="review">
+      <div class="kicker">Практика</div>
+      <h2 class="h2"><span class="badge">🔍</span>Ревью по чек-листу</h2>
+      <p>Тесты зелёные, линтеры чистые — и всё равно API может быть плохим. Ревью — отдельный проход по обещаниям: контракт, ошибки, права, валидация, тесты, миграции, секреты, логи. Четырнадцать пунктов, каждый — вопрос из этого списка.</p>
+
+      <div class="checklist">
+        <label class="check"><input type="checkbox" data-check="r1"><span>Все ручки из спеки дня 59 существуют и отвечают обещанными кодами.</span></label>
+        <label class="check"><input type="checkbox" data-check="r2"><span>Ошибки в одном формате <code class="inl">{"error": {code, message, request_id}}</code>, включая 401 от security-схемы.</span></label>
+        <label class="check"><input type="checkbox" data-check="r3"><span>Чужой <code class="inl">id</code> → 404, а не 403; список и статистика не содержат чужих записей.</span></label>
+        <label class="check"><input type="checkbox" data-check="r4"><span>Владелец берётся из токена, а не из тела запроса.</span></label>
+        <label class="check"><input type="checkbox" data-check="r5"><span>Валидация: типы, границы, <code class="inl">Literal</code> для категорий и единиц, 422 на плохое тело.</span></label>
+        <label class="check"><input type="checkbox" data-check="r6"><span>Наружу не отдаются <code class="inl">password_hash</code>, внутренние id и лишние поля.</span></label>
+        <label class="check"><input type="checkbox" data-check="r7"><span>Тесты идут в отдельную базу и не зависят от порядка запуска.</span></label>
+        <label class="check"><input type="checkbox" data-check="r8"><span>Есть тесты на 401, 404 и 422 — не только на счастливый путь.</span></label>
+        <label class="check"><input type="checkbox" data-check="r9"><span>В каждом тесте есть хотя бы один assert, который может упасть.</span></label>
+        <label class="check"><input type="checkbox" data-check="r10"><span>Миграция в репозитории накатывает схему с нуля; <code class="inl">alembic upgrade head</code> работает на пустой базе.</span></label>
+        <label class="check"><input type="checkbox" data-check="r11"><span>Секреты только из окружения; <code class="inl">.env</code> в <code class="inl">.gitignore</code> и <code class="inl">.dockerignore</code>.</span></label>
+        <label class="check"><input type="checkbox" data-check="r12"><span>Секреты и токены не попадают в логи и в тексты ошибок.</span></label>
+        <label class="check"><input type="checkbox" data-check="r13"><span><code class="inl">request_id</code> есть в ответе об ошибке и в логе того же запроса.</span></label>
+        <label class="check"><input type="checkbox" data-check="r14"><span><code class="inl">ruff</code> и <code class="inl">mypy</code> зелёные, в CI те же команды, что локально.</span></label>
+      </div>
+
+      <p>Ниже — три настоящих комментария из ревью «Кладовой» с правками. Не «добавьте тесты», а конкретно что, где и почему.</p>
+
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">💬 Ревью: «401 от security-схемы выпадает из формата»</div>
+          <div class="error-card__row"><b>Нашлось:</b> запрос без токена возвращает <code class="inl">{"detail": "Not authenticated"}</code>. Это ответ FastAPI по умолчанию, а контракт обещает <code class="inl">{"error": {...}}</code> — клиент разберёт ошибку одним парсером, только если формат один.</div>
+          <div class="error-card__row"><b>Правка:</b> обработчик <code class="inl">HTTPException</code> в <code class="inl">app/errors.py</code> и регистрация <code class="inl">app.add_exception_handler(HTTPException, http_exception_handler)</code> в <code class="inl">main.py</code>. После правки тот же запрос отдаёт <code class="inl">{"error": {"code": "unauthorized", "message": "Нужен действующий токен", "request_id": "5f3c…"}}</code>, и тест <code class="inl">test_me_without_token_401</code> стал зелёным.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">💬 Ревью: «В тестах мёртвый импорт и строка на 106 символов»</div>
+          <div class="error-card__row"><b>Нашлось:</b> <code class="inl">ruff</code>: <code class="inl">F401</code> в <code class="inl">tests/test_items.py</code>, <code class="inl">E501</code> в <code class="inl">test_list_stats_export.py</code>. Мелочь, но она шумит в каждом прогоне и прячет новые ошибки.</div>
+          <div class="error-card__row"><b>Правка:</b> импорт убран, длинный вызов <code class="inl">_create</code> разбит по параметрам, <code class="inl">ruff format</code> применён к <code class="inl">app</code> и <code class="inl">tests</code>. Прогон: <code class="inl">All checks passed!</code></div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">💬 Ревью: «mypy не понимает обработчики исключений»</div>
+          <div class="error-card__row"><b>Нашлось:</b> три ошибки <code class="inl">arg-type</code> на <code class="inl">add_exception_handler</code>: Starlette ждёт функцию от <code class="inl">Exception</code>, а обработчики объявлены от конкретных классов.</div>
+          <div class="error-card__row"><b>Правка:</b> параметр стал <code class="inl">exc: Exception</code>, внутри — <code class="inl">cast(...)</code> к нужному типу. Поведение не изменилось, <code class="inl">mypy</code> зелёный; попутно ушла ошибка <code class="inl">call-arg</code> для <code class="inl">Settings()</code> — добавлен плагин <code class="inl">pydantic.mypy</code>.</div>
+        </div>
+      </div>
+
+      <p>Ревью заканчивается не списком замечаний, а повторным прогоном. Правки внесены — тесты, линтеры и типы снова вместе:</p>
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">$ pytest &amp;&amp; ruff check app tests &amp;&amp; mypy app</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">....................................                                     [100%]
+36 passed in 2.82s
+All checks passed!
+Success: no issues found in 13 source files</code></pre>
+      </div>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Лаборатория</div>
+      <h2 class="h2"><span class="badge">🧪</span>Первые пять тестов на каркасе</h2>
+      <p>Каркас «Кладовой» из дня 60 уже отвечает на <code class="inl">/health</code>. Теперь минимальный набор, с которого начинается любой API. Пять тестов — пять обещаний, и каждое можно написать до того, как готов весь CRUD.</p>
+      <ol class="questions">
+        <li><b>Фикстура <code class="inl">client</code>.</b> Отдельная тестовая база, подмена <code class="inl">get_session</code>, <code class="inl">AsyncClient</code> через <code class="inl">ASGITransport</code>. Проверка: <code class="inl">GET /health</code> → <code class="inl">200</code>.</li>
+        <li><b>Регистрация.</b> Уникальный email → <code class="inl">201</code>, в теле нет пароля и хеша. Повтор → <code class="inl">409</code>.</li>
+        <li><b>Вход и токен.</b> Форма <code class="inl">username</code>/<code class="inl">password</code> → <code class="inl">200</code>, <code class="inl">token_type == "bearer"</code>. Неверный пароль → <code class="inl">401</code>.</li>
+        <li><b>Закрытая ручка без токена.</b> <code class="inl">GET /items</code> без заголовка → <code class="inl">401</code> и код <code class="inl">unauthorized</code> в теле ошибки.</li>
+        <li><b>Создание своего запаса.</b> С токеном → <code class="inl">201</code>, <code class="inl">id</code> в ответе, <code class="inl">quantity</code> — строка вида <code class="inl">"2.500"</code> (в дне 60 ты видел <code class="inl">"1.500"</code>): <code class="inl">Decimal</code> в JSON сериализуется строкой. Проверяй через <code class="inl">Decimal(body["quantity"])</code>, а не как число.</li>
+      </ol>
+      <p>Проверь себя по списку: если тест зелёный, но утверждений в нём меньше двух — это ещё не проверка. И запускай тесты <b>по одному</b> (<code class="inl">pytest tests/test_auth.py -x</code>), пока набор маленький: так видно, какой именно тест не сошёлся.</p>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">45 минут · «Кладовая»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Доведи набор до ~20 проверок и пройди ревью по чек-листу.</b> Не гонись за процентом покрытия: важнее, чтобы каждая проверка отвечала на вопрос «какое обещание API сломается, если она покраснеет».</p>
+        <ul class="criteria">
+          <li>Отдельная тестовая база и <code class="inl">autouse</code>-чистка таблиц; рабочая база в тестах не фигурирует.</li>
+          <li>Фикстуры: <code class="inl">client</code>, <code class="inl">user</code>, <code class="inl">headers</code>, <code class="inl">other_headers</code> и фабрика запасов.</li>
+          <li>Auth: 201, 409, 401 без токена, 401 с битым токеном, 200 на <code class="inl">/auth/me</code>.</li>
+          <li>CRUD: 201, 200, 204 и последующий 404; 422 на невалидное тело — через <code class="inl">parametrize</code>.</li>
+          <li>Права: чужой <code class="inl">GET</code>/<code class="inl">PATCH</code>/<code class="inl">DELETE</code> → 404, список и <code class="inl">/stats</code> без чужих записей.</li>
+          <li>Пагинация (<code class="inl">total</code>/<code class="inl">pages</code>), хотя бы два фильтра, <code class="inl">/stats</code> на числах, CSV на заголовках и строках.</li>
+          <li><code class="inl">ruff check app tests</code> и <code class="inl">mypy app</code> зелёные; полный прогон <code class="inl">pytest</code> — без предупреждений.</li>
+          <li>Ревью по чек-листу из 14 пунктов, замечания записаны в <code class="inl">notes/review-01.md</code> с правкой и повторным прогоном.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>два прогона подряд без пересоздания базы</td><td>оба зелёные: чистка в <code class="inl">autouse</code> работает</td></tr>
+              <tr><td>тест регистрации дважды одним email</td><td><code class="inl">409</code>, <code class="inl">email_taken</code>, <code class="inl">request_id</code> не пустой</td></tr>
+              <tr><td><code class="inl">GET /items</code> без <code class="inl">Authorization</code></td><td><code class="inl">401</code>, <code class="inl">unauthorized</code> в теле ошибки</td></tr>
+              <tr><td>запас с <code class="inl">quantity: "0"</code></td><td><code class="inl">422</code>, <code class="inl">validation_error</code></td></tr>
+              <tr><td>Анна читает запас Бориса по id</td><td><code class="inl">404</code>, <code class="inl">item_not_found</code></td></tr>
+              <tr><td>пять запасов, <code class="inl">limit=2</code>, <code class="inl">offset=2</code></td><td><code class="inl">total=5</code>, <code class="inl">pages=3</code>, два элемента</td></tr>
+              <tr><td>CSV Бориса</td><td>только строки Бориса, первая строка — заголовок</td></tr>
+              <tr><td>повторный прогон в другом порядке (<code class="inl">pytest -p no:randomly tests/test_items.py tests/test_auth.py</code>)</td><td>тот же результат: тесты не зависят от порядка</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать шаблон ревью</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">notes/review-01.md</span><span class="codecard__badge">markdown</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text"># Ревью «Кладовой». День 61
+
+## Прогон
+- pytest: ... passed
+- ruff: ...
+- mypy: ...
+
+## Проверено по чек-листу
+- [x] контракт: все ручки, коды совпадают со спекой
+- [x] ошибки: единый формат, включая 401
+- [x] права: чужой id 404, список без чужих
+- [x] валидация, [x] секреты, [x] логи и request_id
+- [ ] ...
+
+## Замечания и правки
+1. ... — что сделал, чем проверил
+2. ...
+
+## Повторный прогон
+- pytest: ... passed
+- ruff/mypy: чисто</code></pre>
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что ломает тесты</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ Тест без assert</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">async def test_create(client): await client.post("/items", json=...)</code> — зелёный всегда, даже если ручка вернула 500.</div>
+          <div class="error-card__row"><b>Лечение:</b> утверждение о коде и теле. Минимум: <code class="inl">assert response.status_code == 201</code> и одно поле из контракта. Если тест может пройти на сломанном коде — это не тест.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Flaky из-за общего состояния</div>
+          <div class="error-card__row"><b>Причина:</b> база общая, чистки нет: завтрашний прогон начинается с данных вчерашнего, а порядок файлов меняет результат. Часто прячется за <code class="inl">assert total == 2</code>.</div>
+          <div class="error-card__row"><b>Лечение:</b> отдельная тестовая база, <code class="inl">TRUNCATE</code> перед каждым тестом, уникальные email на тест. Прогнать набор дважды и в обратном порядке файлов.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Забытая подмена <code class="inl">get_session</code></div>
+          <div class="error-card__row"><b>Причина:</b> тест зелёный локально, потому что ходит в рабочую базу; в CI базы нет — падает всё, а данные разработчика испорчены.</div>
+          <div class="error-card__row"><b>Лечение:</b> <code class="inl">dependency_overrides</code> в фикстуре клиента и <code class="inl">clear()</code> после теста; в <code class="inl">conftest</code> — отдельная строка подключения, которую нельзя перепутать.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Тест проверяет реализацию, а не контракт</div>
+          <div class="error-card__row"><b>Причина:</b> замокан <code class="inl">repo.get</code>, проверено, что он вызван дважды. Переписал репозиторий — тест красный, хотя API работает.</div>
+          <div class="error-card__row"><b>Лечение:</b> проверяй ответы API через HTTP-клиент. Моки — только для внешних сервисов, которых в тесте нет.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 3 минуты · что произойдёт</div>
+      <p>Ответь коротко: (1) <code class="inl">GET /items</code> без токена — код и тело; (2) тест без <code class="inl">assert</code> на упавшей ручке — зелёный или красный; (3) два прогона подряд без чистки базы — что увидит второй; (4) <code class="inl">mypy</code> находит голый <code class="inl">dict</code> — какая это ошибка; (5) чужой id: <code class="inl">404</code> или <code class="inl">403</code> и почему.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>(1) <code class="inl">401</code>, <code class="inl">{"error": {"code": "unauthorized", ...}}</code>; (2) зелёный — и это опасно; (3) старые данные плюс новые, <code class="inl">total</code> не сойдётся; (4) <code class="inl">type-arg</code> — нужен параметр, например <code class="inl">dict[str, Any]</code>; (5) <code class="inl">404</code>: <code class="inl">403</code> подтвердил бы существование чужой записи и помог бы подбирать id.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>Фикстуры раньше тестов: <code class="inl">engine</code>, <code class="inl">client</code>, <code class="inl">user</code>, <code class="inl">headers</code>, <code class="inl">other_headers</code>.</li>
+        <li>Тестовая база — отдельная, схема из метаданных, чистка таблиц перед каждым тестом.</li>
+        <li><code class="inl">ASGITransport</code> + <code class="inl">dependency_overrides</code>: HTTP без порта, база подменена.</li>
+        <li>Права проверяются парой пользователей: чужой <code class="inl">GET</code>/<code class="inl">PATCH</code>/<code class="inl">DELETE</code> → <code class="inl">404</code>.</li>
+        <li>Проверяй не только код, но и тело: <code class="inl">item_not_found</code>, <code class="inl">validation_error</code>, <code class="inl">request_id</code>.</li>
+        <li>Числа пагинации — часть контракта: <code class="inl">total</code>, <code class="inl">pages</code>, порядок элементов.</li>
+        <li><code class="inl">ruff</code> и <code class="inl">mypy</code> держим зелёными; красное «до» — рабочий момент, а не приговор.</li>
+        <li>Ревью — четырнадцать вопросов по контракту, и каждое замечание заканчивается правкой и повторным прогоном.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 62</div>
+        <p>Приёмка пройдена: склад посчитан, чужие коробки не видны, накладная зелёная. Осталось написать на дверях, что внутри и как войти.</p>
+        <p>Завтра — финал: README и описание API, запуск одной командой, чек-лист «курс закрыт», ретроспектива всех восьми частей и устный экзамен по всему курсу. Петля №7.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 61 · «Тесты и ревью»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

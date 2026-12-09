@@ -1,0 +1,639 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 40. Кэш — Не жди</title>
+<meta name="description" content="Кэш Redis с TTL и инвалидацией для GET /links, реальные замеры попадания и промаха, HTTP-кэш: ETag, If-None-Match, 304 и Cache-Control.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-40.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="День 40. Кэш — Не жди">
+<meta property="og:description" content="Кэш Redis с TTL и инвалидацией для GET /links, реальные замеры попадания и промаха, HTTP-кэш: ETag, If-None-Match, 304 и Cache-Control.">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-40.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="День 40. Кэш — Не жди">
+<meta name="twitter:description" content="Кэш Redis с TTL и инвалидацией для GET /links, реальные замеры попадания и промаха, HTTP-кэш: ETag, If-None-Match, 304 и Cache-Control.">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="day-40" data-part="5">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🗄️</span>
+      <span class="brand__title">Не жди<small>День 40 · кэш</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>40</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 40 · Часть V. Настоящая асинхронность</div>
+      <h1>Кэш</h1>
+      <p class="dayhead__lead">Список ссылок меняется редко, а <code class="inl">GET /links</code> каждый раз ходит в Postgres. Сегодня кладём ответ в Redis с TTL и инвалидацией, меряем попадание и промах в миллисекундах — и добавляем HTTP-кэш, чтобы клиент не скачивал те же данные повторно.</p>
+      <div class="meta">
+        <span class="chip">⏱ 30–35 минут · урок</span>
+        <span class="chip">🗄️ Redis + TTL</span>
+        <span class="chip">🔁 инвалидация</span>
+        <span class="chip">🏷 ETag / 304</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Ходить в магазин за каждой мелочью долго, поэтому часть продуктов держат в холодильнике. Кэш — тот же холодильник: положил один раз, достаёшь быстро.</p>
+        <p>Но у запасов есть срок годности, а после готовки холодильник надо пополнить заново. TTL — срок годности, инвалидация — «выброси старое, когда данные изменились».</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 4 минуты</div>
+      <p class="small">Три вопроса из дня 39. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Что произойдёт с задачей в очереди, если воркер умер? <details><summary>Показать ответ</summary><p>Задание остаётся в Redis. Новый воркер возьмёт его после истечения ключа <code class="inl">arq:in-progress</code> — как следующую попытку.</p></details></li>
+        <li>Зачем в <code class="inl">enqueue_job</code> передают <code class="inl">_job_id</code>? <details><summary>Показать ответ</summary><p>Для дедупликации: задание с таким id уже есть — второе не создаётся, вызов возвращает <code class="inl">None</code>.</p></details></li>
+        <li>Чем <code class="inl">Retry</code> отличается от обычного исключения в задаче? <details><summary>Показать ответ</summary><p><code class="inl">Retry</code> просит воркер поставить задачу снова; обычное исключение завершает её окончательно.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="cache">
+      <div class="kicker">Идея</div>
+      <h2 class="h2"><span class="badge">🗄️</span>Кэш и TTL</h2>
+      <p>Кэш — это сохранённая копия ответа, к которой обращаются раньше, чем к источнику. Для списка ссылок источник — Postgres: запрос, сериализация, ответ. Копия в Redis отдаётся одним чтением строки.</p>
+
+      <div class="term">
+        <div class="term__word">Кэш</div>
+        <p>Хранилище готовых ответов, из которого их достают быстрее, чем считают заново. Кэш не заменяет базу: он только ускоряет чтение и может устареть.</p>
+        <p class="term__example">Холодильник: продукты не исчезли из магазина, но за ними не нужно идти каждый раз.</p>
+      </div>
+
+      <p>Прежде чем кэшировать, зафиксируем форму ответа. Начиная с этого дня <code class="inl">GET /links</code> отдаёт не плоский массив, а конверт <code class="inl">LinkPage</code>: страницу и общее число подходящих записей. Без <code class="inl">total</code> клиент не построит «страница 2 из 7», а без <code class="inl">limit</code> и <code class="inl">offset</code> не поймёт, что именно вернул сервер.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/schemas.py · + схема</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">class LinkPage(BaseModel):
+    items: list[LinkRead]
+    total: int      # сколько всего подходит под фильтр
+    limit: int      # эхо query-параметра
+    offset: int     # эхо query-параметра</code></pre>
+      </div>
+
+      <p>Обработчик принимает <code class="inl">tag</code>, <code class="inl">q</code>, <code class="inl">limit</code> и <code class="inl">offset</code>, отдаёт <code class="inl">LinkPage</code>, а <code class="inl">total</code> считает отдельным запросом <code class="inl">count()</code> по тем же условиям. Так клиент получает и саму страницу, и её место в полном списке.</p>
+
+      <p>Теперь кэш: в «Полке» появляется <code class="inl">app/cache.py</code> — тонкая обёртка над Redis:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/cache.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from redis.asyncio import Redis, from_url
+
+from app.settings import get_settings
+
+TTL = 30
+settings = get_settings()
+redis: Redis = from_url(settings.redis_url, decode_responses=True)
+
+
+def links_cache_key(tag: str | None, q: str | None,
+                    limit: int, offset: int) -&gt; str:
+    return f"links:list:{tag or '-'}:{q or '-'}:{limit}:{offset}"
+
+
+async def get_cached(key: str) -&gt; str | None:
+    if not settings.cache_enabled:
+        return None
+    return await redis.get(key)
+
+
+async def set_cached(key: str, value: str, ttl: int = TTL) -&gt; None:
+    if not settings.cache_enabled:
+        return
+    await redis.set(key, value, ex=ttl)
+
+
+async def invalidate(key: str) -&gt; None:
+    await redis.delete(key)
+
+
+async def invalidate_links() -&gt; int:
+    keys = [key async for key in redis.scan_iter(match="links:*")]
+    return await redis.delete(*keys) if keys else 0</code></pre>
+      </div>
+
+            <p>Флаг <code class="inl">cache_enabled</code> — выключатель кэша без удаления Redis: в тестах и на отладке удобно видеть каждый запрос мимо кэша. Поле добавляется в <code class="inl">Settings</code>, а переменная — <code class="inl">CACHE_ENABLED</code>:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/settings.py · + поле</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        extra="ignore",
+    )
+
+    app_name: str = "polka"
+    version: str = "1.0.0"
+    debug: bool = False
+    # ... поля дней 21–23 и 39: links_seed, cors_origins,
+    #     database_url, redis_url ...
+    cache_enabled: bool = True</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">.env</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">REDIS_URL=redis://127.0.0.1:6390/0
+CACHE_ENABLED=true</code></pre>
+      </div>
+
+<p><code class="inl">ex=ttl</code> — срок жизни ключа: Redis сам удалит его, когда время выйдет. Все ключи кэша начинаются с одного префикса <code class="inl">links:</code> — так одна функция <code class="inl">invalidate_links()</code> сбрасывает и список, и будущие варианты списка. Дальше <code class="inl">GET /links</code> смотрит в кэш первым:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py · фрагмент</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@app.get("/links", response_model=LinkPage)
+async def links(
+    request: Request,
+    tag: str | None = None,
+    q: str | None = None,
+    limit: int = 10,
+    offset: int = 0,
+    session: AsyncSession = Depends(get_session),
+) -&gt; Response:
+    key = links_cache_key(tag, q, limit, offset)
+    cached = await get_cached(key)
+    if cached is not None:                       # попадание
+        page = json.loads(cached)
+        etag = make_etag(page)
+        headers = {"X-Cache": "HIT", "ETag": etag,
+                   "Cache-Control": "public, max-age=30"}
+        if request.headers.get("if-none-match") == etag:
+            return Response(status_code=304, headers=headers)
+        return JSONResponse(page, headers=headers)
+
+    repo = LinkRepo(session)                     # промах: идём в базу
+    rows = await repo.all(tag=tag, q=q, limit=limit, offset=offset)
+    page = LinkPage(
+        items=[LinkRead.model_validate(row) for row in rows],
+        total=await repo.count(tag=tag, q=q),
+        limit=limit,
+        offset=offset,
+    )
+    payload = page.model_dump(mode="json")
+    etag = make_etag(payload)
+    await set_cached(key, json.dumps(payload, ensure_ascii=False))
+    return JSONResponse(
+        payload,
+        headers={"X-Cache": "MISS", "ETag": etag,
+                 "Cache-Control": "public, max-age=30"},
+    )</code></pre>
+      </div>
+
+      <p><code class="inl">response_model=LinkPage</code> — важно: наружу уходит конверт с полными карточками, а не плоский массив, как было в части IV. <code class="inl">LinkPage.model_dump(mode="json")</code> превращает модели в JSON заранее: <code class="inl">JSONResponse</code> обходит <code class="inl">response_model</code> и сам сериализовать модели не умеет. Кэш хранит ровно этот словарь, поэтому на попадании ETag пересчитывается из тех же данных и совпадает с промахом.</p>
+
+      <p>Ключ собирается из всех параметров, влияющих на страницу: ответ для <code class="inl">?limit=2&amp;offset=2</code> не должен лежать под тем же ключом, что первая страница. Префикс <code class="inl">links:</code> остаётся общим — по нему инвалидация сбрасывает сразу все варианты.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ curl -s -D - -o /dev/null http://127.0.0.1:8000/links
+HTTP/1.1 200 OK
+x-cache: MISS
+etag: "d560abf4d7b045657229771a26ffe4b9"
+cache-control: public, max-age=30
+content-length: 976
+
+$ curl -s http://127.0.0.1:8000/links
+{"items":[{"id":4,"url":"http://127.0.0.1:8099/slow","title":"","description":null,"is_public":false,"created_at":"2026-12-05T22:44:04.905511Z","meta_status":"pending","favicon_url":null,"og_image_url":null},{"id":3,"url":"http://127.0.0.1:8099/medium","title":"Async","description":null,"is_public":false,"created_at":"2026-12-05T22:44:03.417220Z","meta_status":"ready","favicon_url":null,"og_image_url":null},{"id":2,"url":"http://127.0.0.1:8099/fast?n=2","title":"SQLAlchemy","description":null,"is_public":true,"created_at":"2026-12-05T22:44:02.530048Z","meta_status":"ready","favicon_url":"http://127.0.0.1:8099/favicon.ico","og_image_url":null},{"id":1,"url":"http://127.0.0.1:8099/fast?n=1","title":"FastAPI — документация","description":null,"is_public":true,"created_at":"2026-12-05T22:44:02.114903Z","meta_status":"ready","favicon_url":"http://127.0.0.1:8099/favicon.ico","og_image_url":"http://127.0.0.1:8099/og.png"}],"total":4,"limit":10,"offset":0}
+
+$ redis-cli -p 6390 keys 'links:*'
+links:list:-:-:10:0
+$ redis-cli -p 6390 ttl links:list:-:-:10:0
+30</code></pre>
+      </div>
+
+      <p>Заголовок <code class="inl">X-Cache</code> — учебный: он показывает, откуда пришёл ответ. В реальном API его часто не отдают, но при отладке он экономит время.</p>
+
+      <figure class="art">
+        <img src="assets/maps/cache-cycle.svg" alt="Схема кэша: промах — SQL-запрос и запись в Redis с TTL; попадание — ответ из Redis; запись — инвалидация; справа HTTP-кэш с ETag и ответом 304" width="1000" height="720" loading="lazy">
+        <figcaption>Цикл кэша: промах наполняет Redis, попадание отдаёт из Redis, запись сбрасывает ключ, а HTTP-кэш избавляет клиента от повторной загрузки.</figcaption>
+      </figure>
+    </section>
+
+    <section class="section" id="measure">
+      <div class="kicker">Замер</div>
+      <h2 class="h2"><span class="badge">⏱</span>Попадание и промах: сколько это в миллисекундах</h2>
+      <p>Шесть пар запросов подряд: перед каждым промахом удаляем ключ, потом сразу идёт попадание. Клиент — <code class="inl">httpx.AsyncClient</code>, время — вокруг одного HTTP-запроса.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">пара 1: промах   2.19 ms | попадание   0.86 ms
+пара 2: промах   1.84 ms | попадание   0.74 ms
+пара 3: промах   1.73 ms | попадание   0.82 ms
+пара 4: промах   1.71 ms | попадание   0.77 ms
+пара 5: промах   1.62 ms | попадание   0.76 ms
+пара 6: промах   1.58 ms | попадание   0.79 ms
+среднее: промах 1.78 ms | попадание 0.79 ms</code></pre>
+      </div>
+
+      <p>На четырёх ссылках разница скромная: 1.78 мс против 0.79 мс. Кэш экономит не «время сети», а поход в базу и сериализацию — чем дороже запрос, тем заметнее выигрыш. На выборке из тысяч строк и с джойнами промах измеряется десятками миллисекунд, а попадание остаётся чтением одной строки.</p>
+
+      <p>Обратная сторона: каждый промах добавляет запись в Redis. Если данные меняются чаще, чем читаются, кэш не ускоряет, а добавляет работу — и это первый сигнал, что кэшировать нечего.</p>
+    </section>
+
+    <section class="section" id="ttl">
+      <div class="kicker">Срок</div>
+      <h2 class="h2"><span class="badge">⏳</span>TTL: данные протухают сами</h2>
+      <p>У ключа есть срок жизни — страховка от «вечно старых данных». Даже если инвалидацию где-то забыли, TTL выбросит копию сам.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ curl -s -o /dev/null http://127.0.0.1:8000/links
+$ redis-cli -p 6390 ttl links:list:-:-:10:0
+30
+# через 31 секунду
+$ redis-cli -p 6390 ttl links:list:-:-:10:0
+-2
+$ redis-cli -p 6390 exists links:list:-:-:10:0
+0
+
+$ curl -s -D - -o /dev/null http://127.0.0.1:8000/links
+HTTP/1.1 200 OK
+x-cache: MISS</code></pre>
+      </div>
+
+      <p><code class="inl">-2</code> — ключа нет, <code class="inl">-1</code> — ключ есть, но без срока жизни. Тридцать секунд прошли — ключ удалён, следующий запрос снова наполняет кэш.</p>
+
+      <div class="term">
+        <div class="term__word">TTL</div>
+        <p>Time to live, время жизни ключа. Redis удаляет ключ сам, когда срок истёк. TTL ограничивает максимальную «устарелость» кэша, даже если инвалидация не сработала.</p>
+        <p class="term__example">Срок годности на упаковке: продукт не обязан испортиться с первым просроченным днём, но дальше полагаться на него нельзя.</p>
+      </div>
+
+      <p>TTL выбирают от допустимой задержки данных: 30 секунд для списка ссылок — приемлемо. Для счётчика лайков, где важна точность, TTL будет короче, а для статичного справочника — часы.</p>
+    </section>
+
+    <section class="section" id="invalidate">
+      <div class="kicker">Изменения</div>
+      <h2 class="h2"><span class="badge">🔁</span>Инвалидация: записал — сбрось кэш</h2>
+      <p>Любая запись делает список неверным. Поэтому после коммита обработчик удаляет ключ — не обновляет его, а именно сбрасывает: следующий читатель соберёт свежую копию.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py · фрагмент</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@app.post("/links", status_code=201, response_model=LinkRead)
+async def create_link(
+    payload: LinkCreate,
+    session: AsyncSession = Depends(get_session),
+) -&gt; LinkRow:
+    row = await LinkRepo(session).add(payload, owner_id=None)
+    await session.commit()
+    await session.refresh(row)
+    await invalidate_links()
+    return row</code></pre>
+      </div>
+
+      <p>Тело — JSON <code class="inl">LinkCreate</code>, никаких query-параметров: <code class="inl">url</code>, <code class="inl">title</code>, <code class="inl">description</code>, <code class="inl">is_public</code>, <code class="inl">tags</code>. Репозиторий принимает <code class="inl">add(payload, owner_id)</code>: владельца пока нет (он появится в части VI), поэтому <code class="inl">owner_id=None</code>. Фоновая догрузка из дня 38 здесь опущена, чтобы не загромождать кэш.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal: проверка</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ curl -s -D - -o /dev/null http://127.0.0.1:8000/links | grep -i x-cache
+x-cache: HIT
+
+$ curl -s -X POST http://127.0.0.1:8000/links \
+    -H 'Content-Type: application/json' \
+    -d '{"url": "http://127.0.0.1:8099/fast?n=8", "title": "Cache"}'
+{"id":6,"url":"http://127.0.0.1:8099/fast?n=8","title":"Cache","description":null,
+ "is_public":false,"created_at":"2026-12-06T01:10:40.811729Z","meta_status":"pending",
+ "favicon_url":null,"og_image_url":null}
+# [201]
+
+$ redis-cli -p 6390 exists links:list:-:-:10:0
+0
+$ curl -s -D - -o /dev/null http://127.0.0.1:8000/links | grep -i x-cache
+x-cache: MISS</code></pre>
+      </div>
+
+      <p>PATCH и DELETE устроены так же: коммит, затем <code class="inl">invalidate</code>. Если запись прошла, а инвалидации нет — до истечения TTL пользователь видит старый список, включая удалённые ссылки.</p>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Порядок важен</div>
+        <p>Сбрасывать кэш до коммита опасно: между удалением ключа и коммитом читатель успеет положить в кэш старые данные. Сначала коммит, потом инвалидация — и TTL как последняя страховка.</p>
+      </div>
+    </section>
+
+    <section class="section" id="private">
+      <div class="kicker">Ограничения</div>
+      <h2 class="h2"><span class="badge">🚫</span>Что кэшировать нельзя</h2>
+      <p>Кэш — общий на всех: один ключ отдаётся любому запросу. Это нормально для публичного списка ссылок и опасно для всего, что зависит от пользователя.</p>
+      <ul>
+        <li><b>Приватное.</b> Данные пользователя, корзина, баланс, история заказов. Без части VI с авторизацией такого в «Полке» пока нет — и это причина кэшировать только публичные списки.</li>
+        <li><b>Права доступа.</b> Ответ «админ видит всё, гость — только публичное» нельзя хранить под одним ключом: ключ должен включать пользователя и его права.</li>
+        <li><b>Свежесть.</b> Остатки на складе, счётчики, статусы платежей — цена устаревшего ответа выше выигрыша в миллисекундах.</li>
+        <li><b>Запись.</b> <code class="inl">POST</code>/<code class="inl">PATCH</code>/<code class="inl">DELETE</code> не кэшируют: у них есть побочный эффект, повтор запроса может создать дубль.</li>
+      </ul>
+    </section>
+
+    <section class="section" id="http">
+      <div class="kicker">HTTP-кэш</div>
+      <h2 class="h2"><span class="badge">🏷</span>ETag и 304 Not Modified</h2>
+      <p>Серверный кэш экономит поход в базу, но клиент всё равно скачивает тело ответа. Второй уровень — HTTP-кэш: сервер помечает ответ <b>ETag</b> — отпечатком содержимого, а клиент при следующем запросе присылает его в <code class="inl">If-None-Match</code>.</p>
+
+      <div class="term">
+        <div class="term__word">ETag</div>
+        <p>Строка-отпечаток версии ресурса: обычно хэш содержимого. Если содержимое не менялось, ETag тот же, и сервер отвечает <code class="inl">304 Not Modified</code> без тела.</p>
+        <p class="term__example">Штрихкод ревизии документа: сравнил с прошлым — если совпал, второй экземпляр не нужен.</p>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py · фрагмент</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">def make_etag(page: dict) -&gt; str:
+    raw = json.dumps(page, ensure_ascii=False, sort_keys=True)
+    return '"' + hashlib.md5(raw.encode()).hexdigest() + '"'
+
+
+...  # в обработчике GET /links
+etag = make_etag(payload)
+if request.headers.get("if-none-match") == etag:
+    return Response(status_code=304, headers={"ETag": etag, "Cache-Control": "public, max-age=30"})
+return JSONResponse(payload, headers={"ETag": etag, "Cache-Control": "public, max-age=30"})</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal: первый и второй запрос</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ curl -s -D - -o /dev/null http://127.0.0.1:8000/links
+HTTP/1.1 200 OK
+x-cache: MISS
+etag: "d9c2c8ea45bb7183843390b174b8073e"
+cache-control: public, max-age=30
+content-length: 1183
+
+$ curl -s -D - -o /dev/null \
+    -H 'If-None-Match: "d9c2c8ea45bb7183843390b174b8073e"' \
+    http://127.0.0.1:8000/links
+HTTP/1.1 304 Not Modified
+x-cache: HIT
+etag: "d9c2c8ea45bb7183843390b174b8073e"
+cache-control: public, max-age=30
+
+$ # размер тела: 200 → 1183 байт, 304 → 0 байт</code></pre>
+      </div>
+
+      <p>Тело ответа <code class="inl">200</code> занимало 1183 байта, у <code class="inl">304</code> тела нет. На маленьком списке это мелочь, на больших JSON — экономия трафика и времени разбора.</p>
+
+      <p>Если данные изменились, ETag другой — старый <code class="inl">If-None-Match</code> не совпадёт, сервер вернёт <code class="inl">200</code> с новым телом и новым ETag:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal: после PATCH</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ curl -s -X PATCH http://127.0.0.1:8000/links/2 \
+    -H 'Content-Type: application/json' -d '{"title":"SQLAlchemy (правка)"}'
+{"id":2,"url":"http://127.0.0.1:8099/fast?n=2","title":"SQLAlchemy (правка)",
+ "description":null,"is_public":true,"created_at":"2026-12-05T22:44:02.530048Z",
+ "meta_status":"ready","favicon_url":"http://127.0.0.1:8099/favicon.ico",
+ "og_image_url":null}
+# [200]
+
+# старый ETag
+$ curl -s -o /dev/null -w "%{http_code} %{size_download}\n" \
+    -H 'If-None-Match: "d9c2c8ea45bb7183843390b174b8073e"' \
+    http://127.0.0.1:8000/links
+200 1198
+
+# новый ETag
+$ curl -s -o /dev/null -w "%{http_code} %{size_download}\n" \
+    -H 'If-None-Match: "451d1c5d00807b6d5d9e8afe853ade06"' \
+    http://127.0.0.1:8000/links
+304 0</code></pre>
+      </div>
+    </section>
+
+    <section class="section" id="cachecontrol">
+      <div class="kicker">Клиент</div>
+      <h2 class="h2"><span class="badge">📦</span>Cache-Control: сколько клиент может не спрашивать</h2>
+      <p><code class="inl">Cache-Control: public, max-age=30</code> разрешает кэшировать ответ 30 секунд без запроса к серверу. <code class="inl">public</code> — можно и промежуточным кэшам (CDN), <code class="inl">private</code> — только браузеру пользователя, <code class="inl">no-store</code> — не кэшировать вовсе.</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th></th><th>Серверный кэш (Redis)</th><th>HTTP-кэш (клиент/CDN)</th></tr></thead>
+          <tbody>
+            <tr><td>Что хранит</td><td>готовый ответ в Redis</td><td>ответ в браузере или прокси</td></tr>
+            <tr><td>Кого ускоряет</td><td>все запросы к API</td><td>повторные запросы одного клиента</td></tr>
+            <tr><td>Заголовки</td><td>не нужны</td><td><code class="inl">ETag</code>, <code class="inl">Cache-Control</code></td></tr>
+            <tr><td>Обновление</td><td>инвалидация + TTL</td><td>смена ETag / истечение max-age</td></tr>
+            <tr><td>Риск</td><td>устаревшие данные до TTL</td><td>клиент держит старую копию до max-age</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Два уровня дополняют друг друга: Redis спасает базу от повторных запросов, а <code class="inl">304</code> и <code class="inl">max-age</code> спасают сеть от повторной передачи тела.</p>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Руками</div>
+      <h2 class="h2"><span class="badge">🧪</span>Лаборатория: кэш и 304</h2>
+      <p>Проверь оба уровня: TTL в Redis и поведение клиента с ETag.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -s -D - -o /dev/null http://127.0.0.1:8000/links | grep -iE 'etag|x-cache'
+redis-cli -p 6390 ttl links:list:-:-:10:0
+
+# повтори запрос с тем же ETag — ожидаем 304 и пустое тело
+ETAG=$(curl -s -D - -o /dev/null http://127.0.0.1:8000/links | grep -i etag | cut -d' ' -f2 | tr -d '\r')
+curl -s -D - -o /dev/null -H "If-None-Match: $ETAG" http://127.0.0.1:8000/links | head -3
+
+# измени данные — ETag сменится
+curl -s -X PATCH http://127.0.0.1:8000/links/1 \
+  -H 'Content-Type: application/json' -d '{"title":"Новое название"}'
+curl -s -D - -o /dev/null http://127.0.0.1:8000/links | grep -i etag
+
+redis-cli -p 6390 shutdown nosave</code></pre>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 30 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Ускорь список ссылок.</b> Добавь <code class="inl">app/cache.py</code>, кэшируй <code class="inl">GET /links</code> в Redis с TTL, сбрасывай ключ при <code class="inl">POST</code>, <code class="inl">PATCH</code> и <code class="inl">DELETE</code>. Добавь <code class="inl">ETag</code> и <code class="inl">Cache-Control</code>: повторный запрос с тем же ETag должен получать <code class="inl">304</code> без тела.</p>
+        <ul class="criteria">
+          <li><code class="inl">GET /links</code> отвечает конвертом <code class="inl">LinkPage</code>: <code class="inl">items</code>, <code class="inl">total</code>, <code class="inl">limit</code>, <code class="inl">offset</code>; <code class="inl">total</code> считает <code class="inl">count()</code> по тем же фильтрам, что и страница.</li>
+          <li>Ключ <code class="inl">links:list:{tag}:{q}:{limit}:{offset}</code> (единый префикс <code class="inl">links:</code>), TTL 30 секунд, заголовок <code class="inl">X-Cache: HIT/MISS</code> для проверки.</li>
+          <li>После каждой записи ключ удаляется — следующий GET снова <code class="inl">MISS</code>.</li>
+          <li><code class="inl">ETag</code> — хэш содержимого; при совпадении <code class="inl">If-None-Match</code> ответ <code class="inl">304</code> с пустым телом.</li>
+          <li><code class="inl">Cache-Control: public, max-age=30</code> в обоих ответах.</li>
+          <li>Кэшируется только публичный список: никаких заголовков авторизации в ключе пока нет — и это осознанно.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>два GET подряд</td><td><code>MISS</code>, затем <code>HIT</code></td></tr>
+              <tr><td>GET с If-None-Match</td><td><code>304</code>, тело 0 байт</td></tr>
+              <tr><td>POST, затем GET</td><td>ключ удалён, ответ <code>MISS</code></td></tr>
+              <tr><td>PATCH, затем GET с прежним ETag</td><td><code>200</code> и новый ETag</td></tr>
+              <tr><td>31 секунда без запросов</td><td>ключа нет, следующий GET — <code>MISS</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/main.py · фрагмент</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">@app.get("/links", response_model=LinkPage)
+async def links(request: Request, tag: str | None = None, q: str | None = None,
+                limit: int = 10, offset: int = 0,
+                session: AsyncSession = Depends(get_session)) -&gt; Response:
+    key = links_cache_key(tag, q, limit, offset)
+    cached = await get_cached(key)
+    if cached is not None:
+        page = json.loads(cached)
+        etag = make_etag(page)
+        headers = {"X-Cache": "HIT", "ETag": etag, "Cache-Control": "public, max-age=30"}
+        if request.headers.get("if-none-match") == etag:
+            return Response(status_code=304, headers=headers)
+        return JSONResponse(page, headers=headers)
+
+    repo = LinkRepo(session)
+    rows = await repo.all(tag=tag, q=q, limit=limit, offset=offset)
+    page = LinkPage(
+        items=[LinkRead.model_validate(row) for row in rows],
+        total=await repo.count(tag=tag, q=q),
+        limit=limit,
+        offset=offset,
+    )
+    payload = page.model_dump(mode="json")
+    etag = make_etag(payload)
+    await set_cached(key, json.dumps(payload, ensure_ascii=False))
+    return JSONResponse(
+        payload,
+        headers={"X-Cache": "MISS", "ETag": etag,
+                 "Cache-Control": "public, max-age=30"},
+    )</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Проверка</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text">$ curl -s -D - -o /dev/null http://127.0.0.1:8000/links | grep -i x-cache
+x-cache: MISS
+
+$ curl -s -D - -o /dev/null http://127.0.0.1:8000/links | grep -i x-cache
+x-cache: HIT
+
+$ curl -s -X POST http://127.0.0.1:8000/links \
+    -H 'Content-Type: application/json' \
+    -d '{"url": "http://127.0.0.1:8099/fast?n=8", "title": "Cache"}'
+# [201]
+
+$ curl -s -D - -o /dev/null http://127.0.0.1:8000/links | grep -i x-cache
+x-cache: MISS</code></pre>
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что ломает кэш</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ Забыли инвалидацию</div>
+          <div class="error-card__row"><b>Причина:</b> запись прошла, ключ остался — до истечения TTL клиент видит старый список.</div>
+          <div class="error-card__row"><b>Лечение:</b> сбрасывать ключ в каждом обработчике записи, после коммита; TTL — страховка, а не замена.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Один ключ на все варианты</div>
+          <div class="error-card__row"><b>Причина:</b> в ключе нет параметров запроса или пользователя — <code class="inl">/links?tag=python</code> и <code class="inl">/links?tag=db</code> делят один ответ.</div>
+          <div class="error-card__row"><b>Лечение:</b> строить ключ из всех параметров, влияющих на ответ: <code class="inl">links:list:{tag}:{q}:{limit}:{offset}</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ В кэш попало приватное</div>
+          <div class="error-card__row"><b>Причина:</b> ответ, собранный для одного пользователя, отдали другому — утечка данных.</div>
+          <div class="error-card__row"><b>Лечение:</b> кэшировать только публичное; для персонального — ключ с идентификатором пользователя и <code class="inl">private</code> в Cache-Control.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Кэш как источник правды</div>
+          <div class="error-card__row"><b>Причина:</b> логика читает данные только из кэша, а база при этом изменилась в обход API (воркер, миграция, psql).</div>
+          <div class="error-card__row"><b>Лечение:</b> источник правды — база; кэш всегда можно удалить без потери данных.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 3 минуты · HIT или MISS</div>
+      <p>Что вернёт <code class="inl">X-Cache</code> в каждом случае: первый GET после старта; второй GET; GET сразу после POST; GET через минуту без запросов; GET с валидным <code class="inl">If-None-Match</code>?</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p><code class="inl">MISS</code>, <code class="inl">HIT</code>, <code class="inl">MISS</code> (ключ сброшен), <code class="inl">MISS</code> (TTL истёк), <code class="inl">HIT</code> + <code class="inl">304</code> (данные не менялись).</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>Кэш ускоряет чтение, но может устареть: TTL ограничивает срок, инвалидация убирает сразу.</li>
+        <li>Сбрасывать ключ — после коммита, в каждом обработчике записи.</li>
+        <li>Кэшируют публичное и часто читаемое; приватное и быстро меняющееся — нет.</li>
+        <li><code class="inl">ETag</code> + <code class="inl">If-None-Match</code> дают <code class="inl">304</code> без тела: экономия трафика.</li>
+        <li><code class="inl">Cache-Control</code> задаёт, сколько клиент может не спрашивать сервер.</li>
+        <li>Серверный и HTTP-кэш — два разных уровня, они дополняют друг друга.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 41</div>
+        <p>Кэш и очередь сделали сервис быстрее и надёжнее, но он по-прежнему открыт всем: один клиент может засыпать его запросами, а повторный POST создаст дубль.</p>
+        <p>Завтра — лимиты и идемпотентность: Redis как счётчик запросов, <code class="inl">429</code> с <code class="inl">Retry-After</code> и <code class="inl">Idempotency-Key</code>, чтобы повтор запроса не создавал вторую ссылку.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 40 · «Кэш»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

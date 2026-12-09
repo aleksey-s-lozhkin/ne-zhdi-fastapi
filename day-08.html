@@ -1,0 +1,682 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 8. Задачи и gather — Не жди</title>
+<meta name="description" content="create_task запускает корутину и не ждёт, ссылку на задачу нужно хранить, gather собирает результаты в порядке аргументов, TaskGroup отменяет сотоварищей и поднимает ExceptionGroup. Замер: пять задач по 0.5 с — 0.50 с.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<meta name="theme-color" content="#faf5ea">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-08.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="День 8. Задачи и gather — Не жди">
+<meta property="og:description" content="create_task запускает корутину и не ждёт, ссылку на задачу нужно хранить, gather собирает результаты в порядке аргументов, TaskGroup отменяет сотоварищей и поднимает ExceptionGroup. Замер: пять задач по 0.5 с — 0.50 с.">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-08.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="День 8. Задачи и gather — Не жди">
+<meta name="twitter:description" content="create_task запускает корутину и не ждёт, ссылку на задачу нужно хранить, gather собирает результаты в порядке аргументов, TaskGroup отменяет сотоварищей и поднимает ExceptionGroup. Замер: пять задач по 0.5 с — 0.50 с.">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="day-08" data-part="2">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num">НЖ</span>
+      <span class="brand__title">Не жди<small>День 8 · задачи</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>8</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 8 · Часть II. Асинхронность</div>
+      <h1>Задачи и gather</h1>
+      <p class="dayhead__lead">await выполняет корутину и ждёт её прямо здесь. Но ждать можно иначе: отправить работу в фон и продолжить. Сегодня — <code class="inl">create_task</code>, ссылки на задачи, <code class="inl">gather</code> и его порядок результатов, <code class="inl">TaskGroup</code> и группа исключений.</p>
+      <div class="meta">
+        <span class="chip">⏱ 35–40 минут · урок</span>
+        <span class="chip">🧵 create_task, gather</span>
+        <span class="chip">🧪 лаборатория порядка</span>
+        <span class="chip">🎯 задача: baseline</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p><code class="inl">await</code> — это «пойди и принеси, я подожду у стойки». <code class="inl">create_task</code> — «беги, а я пока приму следующий заказ».</p>
+        <p>Сегодня научимся отправлять несколько дел сразу и собирать ответы по порядку, даже если прибежали они вразнобой.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Три вопроса из дней 6–7. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Что произойдёт, если вызвать асинхронную функцию и не написать <code class="inl">await</code>? <details><summary>Показать ответ</summary><p>Получится объект-корутина, а тело функции не выполнится. Python предупредит: <code class="inl">RuntimeWarning: coroutine ... was never awaited</code>.</p></details></li>
+        <li>Чем <code class="inl">await asyncio.sleep(0)</code> отличается от <code class="inl">time.sleep(0)</code>? <details><summary>Показать ответ</summary><p><code class="inl">asyncio.sleep(0)</code> уступает управление циклу: другие готовые задачи успевают сделать шаг. <code class="inl">time.sleep(0)</code> ничего не ждёт и никому хода не даёт.</p></details></li>
+        <li>Почему <code class="inl">gather</code> двух <code class="inl">sleep(1)</code> занимает около секунды, а два <code class="inl">await sleep(1)</code> подряд — около двух? <details><summary>Показать ответ</summary><p>Подряд первый <code class="inl">await</code> полностью завершается до начала второго. <code class="inl">gather</code> запускает обе корутины и ждёт их одновременно, поэтому их секунды совпадают.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="task">
+      <div class="kicker">Задача</div>
+      <h2 class="h2"><span class="badge">🧵</span>Корутина в руках цикла</h2>
+      <p>Функция, объявленная через <code class="inl">async def</code>, при вызове не выполняет тело. Она создаёт корутину — объект, который умеет выполняться по шагам. Цикл событий берёт такую корутину, ведёт её до <code class="inl">await</code>, ставит на паузу и переключается на другие.</p>
+      <p><code class="inl">asyncio.create_task</code> упаковывает корутину в задачу и сразу отдаёт её циклу. Управление возвращается к тебе немедленно — задача начнёт выполняться, когда цикл до неё дойдёт.</p>
+
+      <div class="term">
+        <div class="term__word">Задача (Task)</div>
+        <p>Обёртка над корутиной, которой управляет цикл событий. Задачу можно запустить в фоне, дождаться её, отменить, проверить <code class="inl">done()</code> и <code class="inl">cancelled()</code>. Результат и исключение хранятся внутри задачи, пока их не заберут.</p>
+        <p class="term__example">Задача — это заказ, отданный на кухню: он уже в работе, даже если ты не стоишь у раздачи.</p>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+import time
+
+async def work() -> str:
+    await asyncio.sleep(0.5)
+    return "готово"
+
+async def main() -> None:
+    start = time.perf_counter()
+    task = asyncio.create_task(work())
+    print("после create_task:", f"{time.perf_counter() - start:.3f} с")
+    print("task:", task.get_name(), "| done:", task.done())
+    result = await task
+    print("после await:", f"{time.perf_counter() - start:.3f} с", "| результат:", result)
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">после create_task: 0.000 с
+task: Task-2 | done: False
+после await: 0.502 с | результат: готово</code></pre>
+      </div>
+
+      <p>Смотри на строки: сразу после <code class="inl">create_task</code> прошло <b>0.000 с</b>, задача ещё не готова. Работа пошла в фон. <code class="inl">await task</code> в конце — это уже «принеси результат»: он ждёт завершения и забирает значение.</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Что делаем</th><th>Кто ждёт</th><th>Когда результат</th></tr></thead>
+          <tbody>
+            <tr><td><code>await work()</code></td><td>текущая корутина</td><td>сразу, в этой же строке</td></tr>
+            <tr><td><code>task = create_task(work())</code></td><td>никто</td><td>позже, когда заберёшь <code>await task</code></td></tr>
+            <tr><td><code>await asyncio.gather(...)</code></td><td>текущая корутина</td><td>когда готовы все переданные</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="refs">
+      <div class="kicker">Ссылка</div>
+      <h2 class="h2"><span class="badge">🪝</span>Задачу надо держать за руку</h2>
+      <p>У <code class="inl">create_task</code> есть ловушка. Если не сохранить ссылку на задачу, её может собрать сборщик мусора — прямо посреди работы. Цикл не обязан помнить о задаче, которую никто не ждёт.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">bug.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+
+async def work() -> None:
+    await asyncio.sleep(5)
+
+loop = asyncio.new_event_loop()
+try:
+    loop.create_task(work())
+    loop.run_until_complete(asyncio.sleep(0.1))
+finally:
+    loop.close()</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">Task was destroyed but it is pending!</code></pre>
+      </div>
+
+      <p>Следующей строкой asyncio печатает представление самой задачи: имя, где определена корутина и чего она ждёт. Предупреждение означает ровно одно: задача была уничтожена, не дождавшись завершения.</p>
+
+      <p>Лечение — сохранить ссылку и корректно завершить работу. В обычном коде с <code class="inl">asyncio.run</code> достаточно держать задачу в переменной и отменить её перед выходом.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">fix.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+
+async def ping() -> None:
+    await asyncio.sleep(5)
+    print("пинг готов")
+
+async def main() -> None:
+    task = asyncio.create_task(ping())   # ссылка сохранена
+    await asyncio.sleep(0.1)
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        print("задача отменена, предупреждения нет")
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">задача отменена, предупреждения нет</code></pre>
+      </div>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ «Создал и забыл» — это не фон</div>
+        <p>Задача без ссылки живёт до первого сбора мусора. В долгой программе это выглядит как «работа иногда пропадает без ошибки». Правило короткое: результат <code class="inl">create_task</code> клади в переменную, список или коллекцию задач — туда, откуда её видно.</p>
+      </div>
+    </section>
+
+    <section class="section" id="measure">
+      <div class="kicker">Замер</div>
+      <h2 class="h2"><span class="badge">⏱️</span>Цена ожидания подряд</h2>
+      <p>Сначала честный синхронный вариант внутри асинхронного кода: пять корутин по 0.5 с, каждая через <code class="inl">await</code> в цикле.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">seq.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+import time
+
+async def work(name: str, delay: float) -> str:
+    await asyncio.sleep(delay)
+    return name
+
+async def main() -> None:
+    start = time.perf_counter()
+    for i in range(5):
+        await work(f"задача-{i}", 0.5)
+    print(f"await подряд: {time.perf_counter() - start:.2f} с")
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">await подряд: 2.51 с</code></pre>
+      </div>
+
+      <p>2.51 с — это пять раз по половине секунды. Ожидания не накладываются: каждое следующее начинается после предыдущего.</p>
+
+      <p>Теперь те же пять работ, но сначала создаём задачи и только потом ждём все вместе через <code class="inl">gather</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">tasks.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+import time
+
+async def work(name: str, delay: float) -> str:
+    await asyncio.sleep(delay)
+    return name
+
+async def main() -> None:
+    start = time.perf_counter()
+    tasks = [asyncio.create_task(work(f"задача-{i}", 0.5)) for i in range(5)]
+    results = await asyncio.gather(*tasks)
+    print(f"create_task + gather: {time.perf_counter() - start:.2f} с")
+    print("результаты:", results)
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">create_task + gather: 0.50 с
+результаты: ['задача-0', 'задача-1', 'задача-2', 'задача-3', 'задача-4']</code></pre>
+      </div>
+
+      <p>0.50 с вместо 2.51. Пять ожиданий по 0.5 с наложились друг на друга и превратились в одно ожидание. Это и есть выигрыш, за которым мы шли с дня 5.</p>
+
+      <p>Быстрее, чем самая долгая задача, не станет: gather ждёт последнюю из них. Зато время больше не складывается. Десять задач по секунде через задачи — это секунда ожидания, а не десять.</p>
+    </section>
+
+    <section class="section" id="order">
+      <div class="kicker">Порядок</div>
+      <h2 class="h2"><span class="badge">📥</span>gather: результаты по порядку аргументов</h2>
+      <p>gather принимает корутины или задачи и ждёт их все. Результаты он возвращает списком — и порядок в нём совпадает с порядком аргументов, а не с тем, кто финишировал первым. Проверим на трёх задачах разной длительности.</p>
+
+      <figure class="art">
+        <img src="assets/maps/tasks.svg" alt="Схема: путь задачи от создания до результата слева; справа три задачи стартуют одновременно, завершаются в разное время, результаты gather идут в порядке аргументов" width="1000" height="740" loading="lazy">
+        <figcaption>Слева — жизнь одной задачи: создана, стоит в очереди, выполняется, ждёт на <code class="inl">await</code>. Справа — <code class="inl">gather</code>: три задачи идут одновременно, а результаты возвращаются в порядке аргументов.</figcaption>
+      </figure>
+
+      <div class="term">
+        <div class="term__word">asyncio.gather</div>
+        <p>Функция, которая запускает переданные корутины как задачи, ждёт их все и возвращает список результатов в порядке аргументов. Список готов только когда готовы все.</p>
+        <p class="term__example">Заказал суп, второе и десерт — принесут всё, и в списке «суп, второе, десерт», даже если десерт был готов раньше.</p>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">order.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+import time
+
+async def job(name: str, delay: float) -> str:
+    print(f"старт {name} ({delay} с)")
+    await asyncio.sleep(delay)
+    print(f"финиш {name}")
+    return name
+
+async def main() -> None:
+    start = time.perf_counter()
+    results = await asyncio.gather(job("A", 0.3), job("B", 0.1), job("C", 0.5))
+    print("результаты:", results)
+    print(f"всего: {time.perf_counter() - start:.2f} с")
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">старт A (0.3 с)
+старт B (0.1 с)
+старт C (0.5 с)
+финиш B
+финиш A
+финиш C
+результаты: ['A', 'B', 'C']
+всего: 0.50 с</code></pre>
+      </div>
+
+      <p>Все три стартовали сразу: ни одна не ждала другую. Финишировали в порядке длительности — B, A, C. А в списке результатов всё равно <code class="inl">['A', 'B', 'C']</code>, как в вызове.</p>
+
+      <p>Отсюда важное следствие: можно ждать результаты гурьбой, но разложить их по своим переменным как удобно. Твой список URL и список ответов будут совпадать по индексам.</p>
+
+      <div class="tip">
+        <div class="callout__title">💡 Общее время gather</div>
+        <p>Время работы <code class="inl">gather</code> равно длительности самой долгой задачи, а не сумме всех. Здесь <b>0.50 с</b> — ровно столько, сколько спала задача C.</p>
+      </div>
+    </section>
+
+    <section class="section" id="fail">
+      <div class="kicker">Сбои</div>
+      <h2 class="h2"><span class="badge">💥</span>Когда одна из задач упала</h2>
+      <p>Обычный <code class="inl">gather</code> на первой ошибке поднимает исключение в том, кто его ждал. Остальные задачи при этом не отменяются — они продолжают работать в фоне.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+
+async def job(name: str, delay: float) -> None:
+    print(f"старт {name}")
+    await asyncio.sleep(delay)
+    print(f"финиш {name}")
+
+async def fail() -> None:
+    await asyncio.sleep(0.1)
+    raise ValueError("битая ссылка")
+
+async def main() -> None:
+    tasks = [asyncio.create_task(job("долгая", 0.3)), asyncio.create_task(fail())]
+    try:
+        await asyncio.gather(*tasks)
+    except ValueError as exc:
+        print("gather упал:", exc)
+    await asyncio.sleep(0.4)
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">старт долгая
+gather упал: битая ссылка
+финиш долгая</code></pre>
+      </div>
+
+      <p>Задача «долгая» спокойно доработала после того, как упал gather. Иногда это то, что нужно, а иногда — утечка работы, о которой никто не узнает.</p>
+
+      <p>Если падение не должно прерывать остальных, есть <code class="inl">return_exceptions=True</code>: ошибка попадёт в список результатов как объект исключения.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+
+async def ok(name: str) -> str:
+    await asyncio.sleep(0.1)
+    return name
+
+async def bad() -> str:
+    await asyncio.sleep(0.1)
+    raise ValueError("битая ссылка")
+
+async def main() -> None:
+    results = await asyncio.gather(ok("первая"), bad(), ok("третья"), return_exceptions=True)
+    print("результаты:", results)
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">результаты: ['первая', ValueError('битая ссылка'), 'третья']</code></pre>
+      </div>
+
+      <p>Теперь каждый элемент списка нужно проверить: это исключение или результат. Зато ни одна задача не потерялась молча.</p>
+
+      <div class="term">
+        <div class="term__word">TaskGroup</div>
+        <p>Контекстный менеджер из Python 3.11: <code class="inl">async with asyncio.TaskGroup() as group</code>. Создаёт задачи и ждёт их. При падении одной задачи отменяет остальные и поднимает <code class="inl">ExceptionGroup</code> — группу исключений.</p>
+        <p class="term__example">Бригадир: если один рабочий упал с лесов, бригада останавливается и разбирается со всеми сразу.</p>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+
+async def job(name: str, delay: float) -> None:
+    print(f"старт {name}")
+    await asyncio.sleep(delay)
+    print(f"финиш {name}")
+
+async def fail() -> None:
+    await asyncio.sleep(0.2)
+    raise ValueError("битая ссылка")
+
+async def main() -> None:
+    async with asyncio.TaskGroup() as group:
+        group.create_task(job("долгая", 0.5))
+        group.create_task(fail())
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">старт долгая
+Exception Group Traceback (most recent call last):
+  ...
+ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
++-+---------------- 1 ----------------
+  | ValueError: битая ссылка
+  +------------------------------------</code></pre>
+      </div>
+
+      <p>Разница видна по выводу: у «долгой» нет строки <code class="inl">финиш</code> — её отменили, когда упала соседняя задача. Вместо одиночного исключения — <code class="inl">ExceptionGroup</code> с вложенной причиной.</p>
+
+      <p>Зачем так? Так безопаснее: если один кусок работы провалился, продолжать соседние часто бессмысленно. TaskGroup дожидается завершения всех и только потом сообщает обо всех ошибках сразу — их может быть несколько.</p>
+
+      <p>Обрабатывают его через <code class="inl">except*</code>: он вытаскивает из группы все исключения указанного типа.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+
+async def fail() -> None:
+    raise ValueError("битая ссылка")
+
+async def main() -> None:
+    try:
+        async with asyncio.TaskGroup() as group:
+            group.create_task(fail())
+    except* ValueError as group_error:
+        print("поймали:", group_error.exceptions)
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">поймали: (ValueError('битая ссылка'),)</code></pre>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Инструмент</th><th>Если задача упала</th><th>Результаты</th><th>Когда брать</th></tr></thead>
+          <tbody>
+            <tr><td><code>gather</code></td><td>исключение сразу, остальные живут</td><td>список по порядку аргументов</td><td>нужны все результаты, сбои — редкость</td></tr>
+            <tr><td><code>gather(..., return_exceptions=True)</code></td><td>исключение попадает в список</td><td>список значений и исключений</td><td>хочу обработать каждую ссылку отдельно</td></tr>
+            <tr><td><code>TaskGroup</code></td><td>отменяет остальных и поднимает <code>ExceptionGroup</code></td><td>результатов нет — задачи живут внутри блока</td><td>либо всё, либо ничего</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Руками</div>
+      <h2 class="h2"><span class="badge">🧪</span>Лаборатория: кто когда стартовал</h2>
+      <p>Собери файл и запусти. Обрати внимание на два момента: все три задачи печатают «старт» почти одновременно и завершаются в порядке длительности.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">lab.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+import time
+
+START = time.perf_counter()
+
+async def job(name: str, delay: float) -> str:
+    print(f"{name}: старт на {time.perf_counter() - START:.2f} с")
+    await asyncio.sleep(delay)
+    print(f"{name}: финиш на {time.perf_counter() - START:.2f} с")
+    return name
+
+async def main() -> None:
+    tasks = [
+        asyncio.create_task(job("A", 0.4)),
+        asyncio.create_task(job("B", 0.2)),
+        asyncio.create_task(job("C", 0.3)),
+    ]
+    print(f"задачи созданы на {time.perf_counter() - START:.2f} с")
+    results = await asyncio.gather(*tasks)
+    print("результаты:", results)
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">задачи созданы на 0.00 с
+A: старт на 0.00 с
+B: старт на 0.00 с
+C: старт на 0.00 с
+B: финиш на 0.20 с
+C: финиш на 0.30 с
+A: финиш на 0.40 с
+результаты: ['A', 'B', 'C']</code></pre>
+      </div>
+
+      <p>Попробуй поменять задержки местами и убедиться: результат всё равно идёт в порядке <code class="inl">A, B, C</code>, а финиш — в порядке задержек.</p>
+
+      <p>Вторая проверка: замени <code class="inl">create_task</code> на <code class="inl">await</code> внутри списка — и увидишь, как задачи стартуют по одной, а общее время станет суммой. Один и тот же цикл, два разных поведения.</p>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что ломает задачи</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ Task was destroyed but it is pending!</div>
+          <div class="error-card__row"><b>Причина:</b> задачу создали и не сохранили ссылку — сборщик мусора уничтожил её до завершения.</div>
+          <div class="error-card__row"><b>Лечение:</b> держать задачу в переменной и дожидаться её. <code class="inl">asyncio.run</code> сам отменяет и ждёт оставшиеся задачи.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ RuntimeWarning: coroutine ... was never awaited</div>
+          <div class="error-card__row"><b>Причина:</b> вызвали <code class="inl">async def</code> как обычную функцию и не передали в <code class="inl">await</code>, <code class="inl">create_task</code> или <code class="inl">gather</code>.</div>
+          <div class="error-card__row"><b>Лечение:</b> либо <code class="inl">await</code>, либо <code class="inl">create_task</code>. Корутина без владельца не выполнится.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ ValueError из gather</div>
+          <div class="error-card__row"><b>Причина:</b> одна задача упала, и gather поднял её исключение. Результаты остальных задач ты не получил.</div>
+          <div class="error-card__row"><b>Лечение:</b> <code class="inl">return_exceptions=True</code>, если нужны все ответы, или <code class="inl">TaskGroup</code>, если нужно «всё или ничего».</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ ExceptionGroup: unhandled errors in a TaskGroup</div>
+          <div class="error-card__row"><b>Причина:</b> TaskGroup поймал падение задачи и завернул его в группу; обычный <code class="inl">except</code> такую группу не ловит.</div>
+          <div class="error-card__row"><b>Лечение:</b> ловить через <code class="inl">except*</code> или не использовать TaskGroup там, где сбои — штатная ситуация.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 20 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Первый асинхронный замер.</b> Положи в <code class="inl">polka/measure_tasks.py</code> скрипт, который запускает пять работ по 0.5 с двумя способами: подряд через <code class="inl">await</code> и через задачи с <code class="inl">gather</code>. Результаты — в <code class="inl">notes/async-baseline.md</code>.</p>
+        <p>Этот baseline понадобится в день 13: там мы будем сравнивать асинхронный сканер с синхронным из дня 5.</p>
+        <ul class="criteria">
+          <li>Один файл, два способа запуска, время каждого замеряется <code class="inl">time.perf_counter</code>.</li>
+          <li>Подряд — <code class="inl">await</code> в цикле; параллельно — <code class="inl">create_task</code> + <code class="inl">asyncio.gather</code>.</li>
+          <li>Задачи хранятся в списке и дожидаются; предупреждений asyncio в выводе нет.</li>
+          <li>Отчёт <code class="inl">notes/async-baseline.md</code>: два числа, число задач, задержка каждой.</li>
+          <li>Скрипт запускается командой <code class="inl">python measure_tasks.py</code> из папки проекта.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>Запуск</td><td>Два числа: подряд ≈2.5 с, параллельно ≈0.5 с</td></tr>
+              <tr><td>Вывод</td><td>Нет слов <code>destroyed</code> и <code>RuntimeWarning</code></td></tr>
+              <tr><td>Отчёт</td><td>Файл перезаписывается при повторном запуске</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">measure_tasks.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">import asyncio
+import time
+from pathlib import Path
+
+HERE = Path(__file__).parent
+JOBS = 5
+DELAY = 0.5
+
+async def job(i: int) -> str:
+    await asyncio.sleep(DELAY)
+    return f"задача-{i}"
+
+async def sequential() -> float:
+    start = time.perf_counter()
+    for i in range(JOBS):
+        await job(i)
+    return time.perf_counter() - start
+
+async def concurrent() -> tuple[list[str], float]:
+    start = time.perf_counter()
+    tasks = [asyncio.create_task(job(i)) for i in range(JOBS)]
+    results = await asyncio.gather(*tasks)
+    return results, time.perf_counter() - start
+
+async def main() -> None:
+    seq = await sequential()
+    results, conc = await concurrent()
+    print(f"подряд: {seq:.2f} с")
+    print(f"задачи: {conc:.2f} с, результаты {results}")
+    lines = [
+        "# Асинхронный baseline", "",
+        f"- подряд (await в цикле): {seq:.2f} с",
+        f"- create_task + gather: {conc:.2f} с",
+        f"- задач: {JOBS}, задержка каждой: {DELAY} с", "",
+    ]
+    report = HERE / "notes" / "async-baseline.md"
+    report.write_text("\n".join(lines))
+    print(f"отчёт: {report.relative_to(HERE)}")
+
+asyncio.run(main())</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text">подряд: 2.51 с
+задачи: 0.50 с, результаты ['задача-0', 'задача-1', 'задача-2', 'задача-3', 'задача-4']
+отчёт: notes/async-baseline.md</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">notes/async-baseline.md</span><span class="codecard__badge">markdown</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text"># Асинхронный baseline
+
+- подряд (await в цикле): 2.51 с
+- create_task + gather: 0.50 с
+- задач: 5, задержка каждой: 0.5 с</code></pre>
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 3 минуты · API задач</div>
+      <p>Закрой страницу и по памяти объясни, что делают: <code class="inl">asyncio.create_task(coro)</code>, <code class="inl">await task</code>, <code class="inl">asyncio.gather(a, b, c)</code>, <code class="inl">gather(..., return_exceptions=True)</code>, <code class="inl">asyncio.TaskGroup()</code>.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p><code class="inl">create_task</code> — запустить корутину задачей и не ждать; <code class="inl">await task</code> — дождаться и забрать результат; <code class="inl">gather</code> — дождаться всех, результаты по порядку аргументов; <code class="inl">return_exceptions=True</code> — исключения в списке вместо падения; <code class="inl">TaskGroup</code> — все или ничего: падение отменяет остальных и приходит группой.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li><code class="inl">create_task</code> запускает корутину и сразу возвращает <code class="inl">Task</code>; выполнение начнётся, когда дойдёт цикл.</li>
+        <li>Ссылку на задачу надо хранить, иначе «Task was destroyed but it is pending!».</li>
+        <li><code class="inl">await</code> подряд — сумма времён: пять по 0.5 с дали <b>2.51 с</b>.</li>
+        <li><code class="inl">create_task</code> + <code class="inl">gather</code> — длительность самой долгой: <b>0.50 с</b>.</li>
+        <li><code class="inl">gather</code> возвращает результаты в порядке аргументов, а не финиша.</li>
+        <li><code class="inl">TaskGroup</code> отменяет сотоварищей при падении и поднимает <code class="inl">ExceptionGroup</code>.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 9</div>
+        <p>Ты научился отправлять задачи гурьбой. Но задачи падают, серверы молчат, а сто запросов разом положат и канал, и сервер.</p>
+        <p>Завтра — тормоза: таймауты, отмена и семафор. И первый настоящий асинхронный замер на десяти ссылках.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 8 · «Задачи и gather»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

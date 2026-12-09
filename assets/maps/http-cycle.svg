@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 440" width="1000" height="440" role="img" aria-labelledby="t d">
+  <title id="t">Цикл HTTP: клиент отправляет запрос, сервер возвращает ответ</title>
+  <desc id="d">Один HTTP-обмен слева направо: шаг 1 — клиент (браузер, curl или Python) шлёт запрос GET /links?limit=10 HTTP/1.1 с заголовками Host и Accept; шаг 2 — обработчик на сервере разбирает запрос, проверяет зависимости и вызывает код; шаг 3 — сервер отвечает HTTP/1.1 200 OK с JSON. Каждый запрос независим: сервер не помнит предыдущий.</desc>
+
+  <defs>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#2563eb"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#0f766e"/>
+    </marker>
+  </defs>
+
+  <!-- заголовок -->
+  <rect x="32" y="22" width="6" height="28" rx="3" fill="#e3530f"/>
+  <text x="52" y="45" font-family="Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#241d16">Один HTTP-обмен: запрос → обработка → ответ</text>
+  <text x="52" y="72" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">сервер разбирает запрос, зовёт обработчик и собирает ответ</text>
+
+  <!-- ==================== шаг 1: клиент ==================== -->
+  <g>
+    <rect x="24" y="96" width="280" height="280" rx="12" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <circle cx="52" cy="124" r="12" fill="#2563eb"/>
+    <text x="52" y="130" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#fffdf7">1</text>
+    <text x="72" y="130" font-family="Inter, Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#241d16">Клиент</text>
+    <text x="44" y="160" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">браузер · curl · Python</text>
+
+    <rect x="44" y="174" width="240" height="112" rx="10" fill="#e0e9ff" stroke="#2563eb" stroke-width="2"/>
+    <rect x="64" y="194" width="150" height="12" rx="6" fill="#2563eb" opacity=".55"/>
+    <rect x="64" y="218" width="110" height="10" rx="5" fill="#2563eb" opacity=".35"/>
+    <rect x="64" y="238" width="130" height="10" rx="5" fill="#2563eb" opacity=".35"/>
+    <rect x="64" y="258" width="90" height="10" rx="5" fill="#2563eb" opacity=".3"/>
+
+    <text x="44" y="322" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">шлёт запрос</text>
+    <text x="44" y="348" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">и ждёт ответ</text>
+  </g>
+
+  <!-- ==================== запрос: шаг 1 → 2 ==================== -->
+  <path d="M 310 190 H 690" fill="none" stroke="#2563eb" stroke-width="3" marker-end="url(#arr-blue)"/>
+  <text x="500" y="126" text-anchor="middle" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#2563eb">GET /links?limit=10 HTTP/1.1</text>
+  <text x="500" y="148" text-anchor="middle" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#7a6a58">Host: api.polka.dev</text>
+  <text x="500" y="170" text-anchor="middle" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#7a6a58">Accept: application/json</text>
+
+  <!-- ==================== шаг 2: обработчик ==================== -->
+  <rect x="420" y="216" width="160" height="34" rx="17" fill="#faf5ea" stroke="#e3d7c2" stroke-width="1.5"/>
+  <text x="500" y="238" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">2 — обработчик</text>
+
+  <!-- ==================== ответ: шаг 3 ==================== -->
+  <path d="M 690 288 H 310" fill="none" stroke="#0f766e" stroke-width="3" marker-end="url(#arr-teal)"/>
+  <text x="500" y="318" text-anchor="middle" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#0f766e">HTTP/1.1 200 OK</text>
+  <text x="500" y="340" text-anchor="middle" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#7a6a58">Content-Type: application/json</text>
+  <text x="500" y="362" text-anchor="middle" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#7a6a58">{"items": [...], "total": 42}</text>
+
+  <!-- ==================== шаг 3: сервер ==================== -->
+  <g>
+    <rect x="696" y="96" width="280" height="280" rx="12" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <circle cx="724" cy="124" r="12" fill="#0f766e"/>
+    <text x="724" y="130" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#fffdf7">3</text>
+    <text x="744" y="130" font-family="Inter, Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#241d16">Сервер</text>
+    <text x="716" y="160" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">uvicorn · FastAPI · БД</text>
+
+    <rect x="716" y="174" width="240" height="112" rx="10" fill="#d9f1ef" stroke="#0f766e" stroke-width="2"/>
+    <text x="732" y="206" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#0f766e">route → Depends</text>
+    <text x="732" y="236" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">async def handler</text>
+    <text x="732" y="266" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">return 200 / JSON</text>
+
+    <text x="716" y="322" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">зовёт обработчик</text>
+    <text x="716" y="348" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">и собирает ответ</text>
+  </g>
+
+  <!-- итог -->
+  <text x="500" y="412" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">каждый запрос независим: сервер не помнит предыдущий</text>
+</svg>

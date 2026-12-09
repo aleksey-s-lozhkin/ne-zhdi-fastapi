@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 18. Ответы и ошибки — Не жди</title>
+<meta name="description" content="response_model отсекает лишние поля, status_code=201 сообщает о создании, HTTPException возвращает detail, а responses= описывает ошибки в OpenAPI.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<meta name="theme-color" content="#faf5ea">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-18.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="День 18. Ответы и ошибки — Не жди">
+<meta property="og:description" content="response_model отсекает лишние поля, status_code=201 сообщает о создании, HTTPException возвращает detail, а responses= описывает ошибки в OpenAPI.">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-18.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="День 18. Ответы и ошибки — Не жди">
+<meta name="twitter:description" content="response_model отсекает лишние поля, status_code=201 сообщает о создании, HTTPException возвращает detail, а responses= описывает ошибки в OpenAPI.">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="day-18" data-part="3">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num">НЖ</span>
+      <span class="brand__title">Не жди<small>День 18 · ответы</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>18</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 18 · Часть III. FastAPI с нуля</div>
+      <h1>Ответы и ошибки</h1>
+      <p class="dayhead__lead">Вход закрыт контрактом, а выход — ещё нет: обработчик отдаёт всё, что вернул. Сегодня закроем и его: <code class="inl">response_model</code> отсечёт служебные поля, <code class="inl">HTTPException</code> скажет «не найдено», а <code class="inl">responses=</code> покажет ошибки в документации.</p>
+      <div class="meta">
+        <span class="chip">⏱ 30–35 минут · урок</span>
+        <span class="chip">📤 response_model</span>
+        <span class="chip">🧪 лаборатория /docs</span>
+        <span class="chip">🎯 задача: ответы «Полки»</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Вчера мы проверяли, что гость принёс. Сегодня — что мы ему отдаём. В словаре ссылки лежит служебное поле, и оно утекает в ответ, потому что обработчик возвращает словарь целиком.</p>
+        <p>Ответ — тоже контракт. <code class="inl">response_model</code> — это список того, что клиент увидит; всё остальное отрезается на выходе.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Три вопроса из вчерашнего дня. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Как FastAPI понимает, что <code class="inl">payload: LinkCreate</code> — это тело запроса? <details><summary>Показать ответ</summary><p>По типу: параметр-наследник <code class="inl">BaseModel</code> не может быть из пути или query, значит его место — тело. FastAPI читает JSON, валидирует и передаёт объект.</p></details></li>
+        <li>Что означают <code class="inl">loc</code>, <code class="inl">type</code> и <code class="inl">msg</code> в ответе <code class="inl">422</code>? <details><summary>Показать ответ</summary><p><code class="inl">loc</code> — путь до поля (<code>["body", "title"]</code>), <code class="inl">type</code> — машинный код ошибки (<code>missing</code>, <code>extra_forbidden</code>), <code class="inl">msg</code> — объяснение для человека.</p></details></li>
+        <li>Зачем в схеме <code class="inl">extra="forbid"</code>? <details><summary>Показать ответ</summary><p>Чтобы лишнее поле было ошибкой, а не тихо выбрасывалось. Контракт становится явным: клиент узнаёт о проблеме сразу.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="response-model">
+      <div class="kicker">Выход</div>
+      <h2 class="h2"><span class="badge">📤</span>response_model: что отдаём наружу</h2>
+      <p>Сейчас <code class="inl">GET /links</code> возвращает список словарей прямо из <code class="inl">LINKS</code>. В словаре есть служебное поле <code class="inl">internal_note</code> — и оно уходит клиенту:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">json</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-json">[
+  {
+    "id": 1,
+    "url": "https://example.com/x",
+    "title": "Ещё ссылка",
+    "description": null,
+    "tags": [],
+    "is_public": false,
+    "created_at": "2026-12-01T18:26:07.596115Z",
+    "internal_note": "черновик, наружу не отдаём"
+  }
+]</code></pre>
+      </div>
+
+      <p>Лечится моделью ответа. Опиши <code class="inl">LinkRead</code> — то, что действительно видит клиент:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/models.py — добавили</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from datetime import datetime
+
+
+class LinkRead(BaseModel):
+    id: int
+    url: str
+    title: str
+    description: str | None
+    tags: list[str]
+    is_public: bool
+    created_at: datetime</code></pre>
+      </div>
+
+      <p>И укажи её в декораторе: <code class="inl">response_model=list[LinkRead]</code>. Тот же обработчик, тот же список словарей — но наружу уходит только то, что описано в <code class="inl">LinkRead</code>:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">json</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-json">[
+  {
+    "id": 1,
+    "url": "https://example.com/x",
+    "title": "Ещё ссылка",
+    "description": null,
+    "tags": [],
+    "is_public": false,
+    "created_at": "2026-12-01T18:26:36.913863Z"
+  }
+]</code></pre>
+      </div>
+
+      <p><code class="inl">internal_note</code> исчез. При этом словарь в <code class="inl">LINKS</code> не изменился — фильтр работает на выходе, а не на данных.</p>
+
+      <div class="term">
+        <div class="term__word">response_model</div>
+        <p>Схема ответа в декораторе маршрута. FastAPI приводит возвращённое значение к этой модели: оставляет только описанные поля, проверяет типы и документирует форму ответа в OpenAPI. Может быть и списком: <code class="inl">response_model=list[LinkRead]</code>.</p>
+        <p class="term__example">Витрина магазина: на складе лежит всё, но на полку выставляют только то, что в списке.</p>
+      </div>
+
+      <p>Ответ проверяется так же, как тело, только наоборот: не вход в обработчик, а выход из него.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py — временный маршрут</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@app.get("/broken", response_model=LinkRead)
+async def broken() -&gt; dict:
+    return {"id": 7, "url": "https://example.com", "title": "Без полей"}</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">HTTP/1.1 500 Internal Server Error
+content-type: text/plain; charset=utf-8
+
+Internal Server Error</code></pre>
+      </div>
+
+      <p>Схема ответа — это ещё и страховка от собственных ошибок: если поле потеряется при пересборке словаря, сервер не отдаст неполный JSON молча, а упадёт и расскажет, чего не хватает.</p>
+
+      <p>Ответ не сошёлся со схемой — и вместо <code class="inl">500</code> в лог упал <code class="inl">ResponseValidationError</code> с четырьмя ошибками <code>missing</code>. Клиент получает <code>500</code>, а разработчик — точный список недостающих полей. Это защита от собственной ошибки: модель ответа гарантирует, что наружу не уйдёт половина.</p>
+    </section>
+
+    <section class="section" id="created">
+      <div class="kicker">Создано</div>
+      <h2 class="h2"><span class="badge">🆕</span>201 на создании: response_model поверх</h2>
+      <p><code class="inl">POST /links</code> уже отвечает <code class="inl">201</code> с дня 17 — код для «создано» стоит в декораторе. Сегодня к нему добавляется <code class="inl">response_model</code>, чтобы наружу ушли только поля схемы. Заодно заменим число на читаемую константу <code class="inl">status.HTTP_201_CREATED</code>:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from fastapi import status
+
+
+@app.post("/links", response_model=LinkRead, status_code=status.HTTP_201_CREATED)
+async def create_link(payload: LinkCreate) -&gt; dict:
+    link = {
+        "id": next_id(),
+        **payload.model_dump(mode="json"),
+        "created_at": datetime.now(timezone.utc),
+    }
+    LINKS.append(link)
+    return link</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">HTTP/1.1 201 Created
+content-type: application/json
+
+{"id": 3, "url": "https://example.com/x", "title": "Ещё ссылка", "description": null, "tags": [], "is_public": false, "created_at": "2026-12-05T22:42:47.031471Z"}</code></pre>
+      </div>
+
+      <p><code class="inl">status.HTTP_201_CREATED</code> — это константа со значением 201; можно писать и число, но константа читается лучше. Заголовок <code class="inl">Location</code> с адресом новой ссылки FastAPI сам не ставит: если он нужен клиенту, добавь его вручную через <code class="inl">response.headers</code>.</p>
+    </section>
+
+    <section class="section" id="http-exception">
+      <div class="kicker">Ошибки</div>
+      <h2 class="h2"><span class="badge">🛑</span>HTTPException и формат detail</h2>
+      <div class="term">
+        <div class="term__word">HTTPException</div>
+        <p>Исключение FastAPI для осмысленных HTTP-ошибок: принимает <code class="inl">status_code</code> и <code class="inl">detail</code>. Обработчик может его поднять в любой момент — фреймворк сам превратит исключение в ответ JSON с кодом и телом.</p>
+        <p class="term__example">Официант, который возвращается и говорит «такого блюда сегодня нет» — вместо того чтобы молча уйти.</p>
+      </div>
+
+      <p>Не всякая проблема — ошибка валидации. «Ссылки с таким id нет» — нормальная ситуация: запрос корректный, данных не существует. Для таких случаев есть <code class="inl">HTTPException</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from fastapi import HTTPException
+
+
+@app.get("/links/{link_id}", response_model=LinkRead)
+async def get_link(link_id: int) -&gt; dict:
+    for link in LINKS:
+        if link["id"] == link_id:
+            return link
+    raise HTTPException(status_code=404, detail="Ссылка не найдена")</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">HTTP/1.1 404 Not Found
+content-type: application/json
+
+{"detail":"Ссылка не найдена"}</code></pre>
+      </div>
+
+      <p>FastAPI перехватывает исключение и превращает его в ответ: код из <code class="inl">status_code</code>, тело — <code class="inl">{"detail": ...}</code>. <code class="inl">detail</code> может быть строкой, словарём или списком — форма зависит от задачи:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">raise HTTPException(
+    status_code=404,
+    detail={"error": "link_not_found", "link_id": link_id},
+)</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">json</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-json">{"detail": {"error": "link_not_found", "link_id": 99}}</code></pre>
+      </div>
+
+      <p>Если <code class="inl">detail</code> не передать, подставится стандартная фраза: <code class="inl">{"detail": "Not Found"}</code>. Это же тело отдаёт и любой несуществующий маршрут, например <code class="inl">GET /nope</code>.</p>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ HTTPException — не для ошибок валидации</div>
+        <p>Валидацию делает FastAPI до обработчика, и ответ <code class="inl">422</code> уже сформирован. Ловить её через <code class="inl">HTTPException</code> не надо — это разные слои. <code class="inl">HTTPException</code> — для ситуаций, которые валидация предусмотреть не может: нет записи, нет прав, конфликт.</p>
+      </div>
+    </section>
+
+    <section class="section" id="codes">
+      <div class="kicker">Коды</div>
+      <h2 class="h2"><span class="badge">🔢</span>422, 404, 405: кто чем отвечает</h2>
+      <div class="term">
+        <div class="term__word">Код ответа</div>
+        <p>Трёхзначное число в первой строке HTTP-ответа: <code class="inl">2xx</code> — успех, <code class="inl">4xx</code> — виноват клиент, <code class="inl">5xx</code> — виноват сервер. Код и тело — одна история: клиент смотрит на код, а в <code class="inl">detail</code> читает подробности.</p>
+        <p class="term__example">Светофор на выезде: зелёный, красный и жёлтый — три разных сценария, а не три оттенка одного.</p>
+      </div>
+
+      <p>Клиенту важно понимать, что произошло: тело не то, ресурса нет или метод не тот. Вот реальные ответы одного и того же приложения:</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Запрос</th><th>Ответ</th><th>Тело</th></tr></thead>
+          <tbody>
+            <tr><td><code>POST /links</code> с плохим телом</td><td><code>422</code></td><td><code>{"detail": [ ... ]}</code> — список ошибок</td></tr>
+            <tr><td><code>GET /links/999</code></td><td><code>404</code></td><td><code>{"detail": "Ссылка не найдена"}</code></td></tr>
+            <tr><td><code>PATCH /links/1</code></td><td><code>405</code></td><td><code>{"detail": "Method Not Allowed"}</code></td></tr>
+            <tr><td><code>GET /nope</code></td><td><code>404</code></td><td><code>{"detail": "Not Found"}</code></td></tr>
+            <tr><td><code>GET /links/abc</code></td><td><code>422</code></td><td><code>loc: ["path", "link_id"]</code>, <code>int_parsing</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Два разных <code class="inl">404</code> — не ошибка курса. Один говорит «такого маршрута нет», другой — «маршрут есть, записи нет». Клиенту оба означают «сюда ходить бесполезно», но в логах и тестах разница видна.</p>
+    </section>
+
+    <section class="section" id="responses">
+      <div class="kicker">Документация</div>
+      <h2 class="h2"><span class="badge">📖</span>responses=: ошибки в OpenAPI</h2>
+      <p>Пока ошибки описаны только кодом, <code class="inl">/docs</code> о них молчит. Параметр <code class="inl">responses</code> добавляет их в документацию:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@app.get("/links/{link_id}", response_model=LinkRead,
+         responses={404: {"description": "Ссылки с таким id нет"}})
+async def get_link(link_id: int) -&gt; dict:
+    ...</code></pre>
+      </div>
+
+      <p>В <code class="inl">/openapi.json</code> у маршрута появляются три ответа:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">/openapi.json — фрагмент</span><span class="codecard__badge">json</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-json">"responses": {
+  "200": {"description": "Successful Response",
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LinkRead"}}}},
+  "404": {"description": "Ссылки с таким id нет"},
+  "422": {"description": "Validation Error",
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/HTTPValidationError"}}}}
+}</code></pre>
+      </div>
+
+      <p><code class="inl">200</code> и <code class="inl">422</code> FastAPI добавляет сам, <code class="inl">404</code> — твой. Теперь в <code class="inl">/docs</code> у маршрута видно, что кроме успеха возможен «не найдено», и это знание не надо держать в голове.</p>
+    </section>
+
+    <section class="section" id="response">
+      <div class="kicker">Ручной ответ</div>
+      <h2 class="h2"><span class="badge">🧰</span>Response и JSONResponse: когда модель не подходит</h2>
+      <p>Иногда ответ — не данные, а файл, редирект или поток. Тогда обработчик возвращает объект <code class="inl">Response</code> или <code class="inl">JSONResponse</code>. В этом случае FastAPI не применяет <code class="inl">response_model</code> и не сериализует модель — отдаёт ровно то, что собрано руками.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@app.post("/explain", status_code=status.HTTP_201_CREATED)
+async def explain() -&gt; JSONResponse:
+    return JSONResponse(content={"note": "этот ответ собран руками"},
+                        status_code=status.HTTP_200_OK)</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">HTTP/1.1 200 OK
+{"note":"этот ответ собран руками"}</code></pre>
+      </div>
+
+      <p>В декораторе стоял <code class="inl">201</code>, а клиент увидел <code class="inl">200</code>: <code class="inl">JSONResponse</code> со своим кодом перекрыл декоратор. Это не баг — так устроен ручной ответ, но забыть про это легко.</p>
+
+      <p>Ручной ответ нужен, когда данные — не JSON-структура из модели: отдать csv-файл, картинку, заставить браузер скачать что-то или перевести его на другой адрес. Для обычных ссылок и списков возвращай модель: фильтр полей и документация достаются бесплатно.</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Что вернули</th><th>Код ответа</th><th>response_model</th></tr></thead>
+          <tbody>
+            <tr><td>модель или словарь</td><td>из декоратора</td><td>применяется, лишние поля режутся</td></tr>
+            <tr><td><code>Response</code> / <code>JSONResponse</code></td><td>из объекта</td><td>не применяется</td></tr>
+            <tr><td><code>FileResponse</code> / <code>StreamingResponse</code></td><td>из объекта</td><td>не применяется, содержимое — байты файла</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Руками</div>
+      <h2 class="h2"><span class="badge">🧪</span>Лаборатория: ответы в /docs и curl</h2>
+      <p>Запусти приложение и пройди три проверки. Первая — глазами: открой <code class="inl">/docs</code>, найди <code class="inl">GET /links/{link_id}</code> и посмотри, какие коды перечислены у маршрута.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">cd ~/Documents/polka
+source .venv/bin/activate
+uvicorn app.main:app --reload
+
+# есть ли запись
+curl -s -i http://127.0.0.1:8000/links/999
+
+# создание: код 201
+curl -s -i -X POST http://127.0.0.1:8000/links \
+  -H 'content-type: application/json' \
+  -d '{"url": "https://example.com", "title": "Заметка"}'
+
+# лишнее поле: 422
+curl -s -X POST http://127.0.0.1:8000/links \
+  -H 'content-type: application/json' \
+  -d '{"url": "https://example.com", "title": "Заметка", "color": "red"}'</code></pre>
+      </div>
+
+      <p>Вторая проверка — открыть <code class="inl">/openapi.json</code> и убедиться, что у <code class="inl">404</code> появилось твоё описание. Третья — посмотреть в лог uvicorn: там появится строка <code class="inl">"GET /links/999 HTTP/1.1" 404 Not Found</code>, и по ней видно, что маршрут сработал, а обработчик вернул ошибку.</p>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что ломает ответы</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ response_model не сработал</div>
+          <div class="error-card__row"><b>Причина:</b> обработчик вернул <code class="inl">Response</code> или <code class="inl">JSONResponse</code>. Ручной ответ обходит схему, и служебные поля снова утекают.</div>
+          <div class="error-card__row"><b>Лечение:</b> возвращать словарь или модель, когда нужен фильтр; ручной ответ — только для файлов и особых случаев.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ 201 в декораторе, а клиент видит 200</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">JSONResponse(..., status_code=200)</code> перекрывает код декоратора.</div>
+          <div class="error-card__row"><b>Лечение:</b> не забывать про код в ручном ответе или не использовать ручной ответ там, где хватает модели.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ 500 вместо ответа: response_model не сошёлся</div>
+          <div class="error-card__row"><b>Причина:</b> обработчик вернул словарь не по схеме, упал <code class="inl">ResponseValidationError</code>.</div>
+          <div class="error-card__row"><b>Лечение:</b> сверять возвращаемое значение с моделью; в логе будет список <code class="inl">missing</code>-полей и их <code class="inl">loc</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ HTTPException наружу летит 500</div>
+          <div class="error-card__row"><b>Причина:</b> в <code class="inl">detail</code> что-то, что JSON не умеет, например <code class="inl">datetime</code> без преобразования.</div>
+          <div class="error-card__row"><b>Лечение:</b> держать в <code class="inl">detail</code> строки, числа, словари примитивов. Наружу всё равно уйдёт JSON.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 25 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Ответы «Полки».</b> Доведи эндпоинты до канона: список и одна ссылка отдают <code class="inl">LinkRead</code>, создание — <code class="inl">201</code>, отсутствующая запись — <code class="inl">404</code> с понятным <code class="inl">detail</code>. Служебные поля наружу больше не уходят.</p>
+        <ul class="criteria">
+          <li>В <code class="inl">app/models.py</code> добавь <code class="inl">LinkRead</code>: <code>id</code>, <code>url: str</code>, <code>title</code>, <code>description: str | None</code>, <code>tags</code>, <code>is_public</code>, <code>created_at: datetime</code>.</li>
+          <li><code class="inl">GET /links</code> — <code>response_model=list[LinkRead]</code>; <code>GET /links/{link_id}</code> — <code>response_model=LinkRead</code>.</li>
+          <li><code class="inl">POST /links</code> — <code>response_model=LinkRead</code>, <code>status_code=201</code>.</li>
+          <li>На 404 и 422 — <code class="inl">responses={...}</code> с описаниями, чтобы они были видны в <code class="inl">/docs</code>.</li>
+          <li>Запрос несуществующего id даёт <code>{"detail": "..."}</code> и не роняет сервер.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Запрос</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td><code>POST /links</code> с валидным телом</td><td><code>201</code>, в теле только поля <code>LinkRead</code></td></tr>
+              <tr><td><code>GET /links/1</code></td><td><code>200</code>, без <code>internal_note</code></td></tr>
+              <tr><td><code>GET /links/999</code></td><td><code>404</code>, <code>{"detail": "Ссылка не найдена"}</code></td></tr>
+              <tr><td><code>PATCH /links/1</code></td><td><code>405</code>, <code>{"detail": "Method Not Allowed"}</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/main.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">from datetime import datetime, timezone
+
+from fastapi import FastAPI, HTTPException, status
+
+from app.links import LINKS, next_id
+from app.models import LinkCreate, LinkRead
+
+app = FastAPI(title="Полка")
+
+
+@app.get("/links", response_model=list[LinkRead])
+async def links() -&gt; list[dict]:
+    return LINKS
+
+
+@app.post("/links", response_model=LinkRead, status_code=status.HTTP_201_CREATED,
+          responses={422: {"description": "Тело не прошло валидацию"}})
+async def create_link(payload: LinkCreate) -&gt; dict:
+    link = {
+        "id": next_id(),
+        **payload.model_dump(mode="json"),
+        "created_at": datetime.now(timezone.utc),
+    }
+    LINKS.append(link)
+    return link
+
+
+@app.get("/links/{link_id}", response_model=LinkRead,
+         responses={404: {"description": "Ссылки с таким id нет"}})
+async def get_link(link_id: int) -&gt; dict:
+    for link in LINKS:
+        if link["id"] == link_id:
+            return link
+    raise HTTPException(status_code=404, detail="Ссылка не найдена")</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text">HTTP/1.1 201 Created
+{"id": 3, "url": "https://example.com/x", "title": "Ещё ссылка", "description": null, "tags": [], "is_public": false, "created_at": "2026-12-05T22:42:47.031471Z"}
+
+HTTP/1.1 404 Not Found
+{"detail": "Ссылка не найдена"}</code></pre>
+          </div>
+          <p>Создание отдало <code class="inl">201</code>, отсутствующая запись — <code class="inl">404</code> с понятным текстом, и ни в одном ответе нет служебного поля. В <code class="inl">/docs</code> у маршрутов теперь видны 404 и 422 с описаниями.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 3 минуты · кто отвечает</div>
+      <p>Не подглядывая, скажи: кто вернёт <code>422</code>, кто <code>404</code> и кто <code>201</code> — FastAPI до обработчика, обработчик через <code class="inl">HTTPException</code> или декоратор?</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p><code>422</code> — валидация FastAPI до обработчика; <code>404</code> — <code class="inl">HTTPException</code> внутри обработчика; <code>201</code> — <code class="inl">status_code</code> в декораторе; <code>405</code> и <code>404</code> «маршрута нет» — сам FastAPI без твоего кода.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li><code class="inl">response_model</code> фильтрует и проверяет ответ; без него наружу уходит всё.</li>
+        <li>Ошибка соответствия ответа схеме — <code class="inl">500</code> и <code class="inl">ResponseValidationError</code> в логе.</li>
+        <li><code class="inl">status_code=201</code> — в декораторе; ручной <code class="inl">JSONResponse</code> этот код перекрывает.</li>
+        <li><code class="inl">HTTPException(status_code, detail)</code> отдаёт <code>{"detail": ...}</code>; <code class="inl">detail</code> — строка, словарь или список.</li>
+        <li><code class="inl">422</code> — данные не прошли проверку, <code class="inl">404</code> — ресурса нет, <code class="inl">405</code> — метод не тот.</li>
+        <li><code class="inl">responses={...}</code> добавляет ошибки в OpenAPI, и они видны в <code class="inl">/docs</code>.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 19</div>
+        <p>Вход и выход у «Полки» теперь описаны. Но остался вопрос, который мы откладывали с дня 15: каким делать обработчик — <code class="inl">async def</code> или обычным <code class="inl">def</code>?</p>
+        <p>Завтра поймаем разницу на замерах: что будет с циклом событий, если внутри <code class="inl">async def</code> вызвать блокирующий <code class="inl">time.sleep</code> или <code class="inl">requests</code>. И зачем FastAPI держит threadpool.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 18 · «Ответы и ошибки»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

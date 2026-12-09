@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Установить приложение — Не жди</title>
+<meta name="description" content="Как установить курс «Не жди» как приложение на Android, iPhone и iPad, Windows и macOS: иконка на экране, офлайн-доступ ко всем 62 дням, проверка офлайна и разбор проблем.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/install.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="Установить приложение — Не жди">
+<meta property="og:description" content="Как установить курс «Не жди» как приложение на Android, iPhone и iPad, Windows и macOS: иконка на экране, офлайн-доступ ко всем 62 дням, проверка офлайна и разбор проблем.">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/install.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Установить приложение — Не жди">
+<meta name="twitter:description" content="Как установить курс «Не жди» как приложение на Android, iPhone и iPad, Windows и macOS: иконка на экране, офлайн-доступ ко всем 62 дням, проверка офлайна и разбор проблем.">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="install" data-part="1" data-nopager="1">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>FastAPI от первого запроса до прода</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">Приложение</div>
+      <h1>Установить «Не жди» на телефон и компьютер</h1>
+      <p class="dayhead__lead">Курс — обычный сайт, но его можно поставить как приложение: иконка на домашнем экране, отдельное окно без адресной строки и все 62 дня в офлайне. Интернет нужен только в первый раз — когда страницы скачиваются в кэш.</p>
+      <div class="meta">
+        <span class="chip">⏱ 3 минуты</span>
+        <span class="chip">💾 5 МБ</span>
+        <span class="chip">📶 работает офлайн</span>
+        <span class="chip">🔒 без аккаунта</span>
+      </div>
+    </header>
+
+    <section class="section" id="why">
+      <div class="kicker">Зачем</div>
+      <h2 class="h2"><span class="badge">🧠</span>Что даёт установка</h2>
+      <p>Установленное приложение открывается одним касанием, не теряет прогресс и работает без сети. Это удобно в метро, в самолёте и на даче — ровно там, где конспект нужен больше всего.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Что</th><th>Как это работает</th></tr></thead>
+          <tbody>
+            <tr><td><b>Иконка</b></td><td>Приложение ставится на домашний экран или в меню «Пуск» как обычная программа</td></tr>
+            <tr><td><b>Офлайн</b></td><td>Service worker скачивает 108 файлов (около 5 МБ): все дни, картинки, схемы, шрифты и скрипты. Дальше страницы открываются из кэша</td></tr>
+            <tr><td><b>Прогресс</b></td><td>Отметки дней, закладки и «продолжить чтение» хранятся в браузере и не пропадают между запусками</td></tr>
+            <tr><td><b>Обновления</b></td><td>При онлайн-запуске страница тихо обновляет свой кэш; новое содержимое появится со следующего открытия</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="note">
+        <div class="callout__title">💡 Первый визит — не последний</div>
+        <p>Офлайн включается не «после нажатия кнопки», а после того, как страницы загрузились в кэш. Походи по курсу пару минут при интернете — и можно выключать сеть.</p>
+      </div>
+    </section>
+
+    <section class="section" id="android">
+      <div class="kicker">Телефон</div>
+      <h2 class="h2"><span class="badge">🤖</span>Android: Chrome, Edge, Samsung Internet</h2>
+      <ol>
+        <li>Открой сайт курса в <b>Chrome</b> (или Edge, Samsung Internet) при включённом интернете.</li>
+        <li>Нажми меню из трёх точек в правом верхнем углу.</li>
+        <li>Выбери <b>«Установить приложение»</b> — в некоторых сборках пункт называется <b>«Добавить на главный экран»</b>.</li>
+        <li>Подтверди установку. Иконка «Не жди» появится на домашнем экране.</li>
+      </ol>
+      <p class="small">Иногда Chrome сам показывает внизу баннер «Установить приложение». Это тот же самый механизм — можно нажать и не искать меню.</p>
+      <div class="note">
+        <div class="callout__title">🫧 Если пункта нет</div>
+        <p>Проверь три вещи: сайт открыт по <b>https</b>, ты не в режиме инкогнито и браузер обновлён. В старых версиях вместо установки бывает только «Добавить на главный экран» — это тоже подходит: офлайн работать будет.</p>
+      </div>
+    </section>
+
+    <section class="section" id="ios">
+      <div class="kicker">iPhone и iPad</div>
+      <h2 class="h2"><span class="badge">🍎</span>iOS и iPadOS: только Safari</h2>
+      <ol>
+        <li>Открой сайт курса в <b>Safari</b> — именно в нём, а не во встроенном браузере Telegram или Chrome для iOS.</li>
+        <li>Нажми кнопку <b>«Поделиться»</b> — квадрат со стрелкой вверх.</li>
+        <li>Прокрути список действий и выбери <b>«На экран „Домой“»</b>.</li>
+        <li>Проверь название и нажми «Добавить». Иконка появится на домашнем экране.</li>
+      </ol>
+      <p>На iPhone и iPad нет аналога кнопки «Установить приложение» из Android — «Добавить на экран „Домой“» делает ровно то же самое. В iOS 16.4+ такие приложения умеют и уведомления, но курсу они не нужны.</p>
+      <div class="note">
+        <div class="callout__title">🍏 Почему только Safari</div>
+        <p>В iOS все браузеры работают на системном движке, но добавлять сайты на домашний экран умеет только Safari. Chrome и Firefox для iOS такой функции не дают — это ограничение системы, а не курса.</p>
+      </div>
+    </section>
+
+    <section class="section" id="desktop">
+      <div class="kicker">Компьютер</div>
+      <h2 class="h2"><span class="badge">💻</span>Windows, macOS и Linux</h2>
+      <p>В Chrome и Edge установка занимает два клика: в адресной строке справа появляется иконка «установить» (монитор со стрелкой), либо тот же пункт есть в меню браузера. После установки курс открывается в отдельном окне и появляется в «Пуске» / Launchpad.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Браузер</th><th>Где кнопка</th><th>Что получится</th></tr></thead>
+          <tbody>
+            <tr><td><b>Chrome</b> (Windows, macOS, Linux)</td><td>Иконка установки справа в адресной строке или меню ⋮ → «Установить «Не жди»»</td><td>Отдельное окно приложения, ярлык в системе</td></tr>
+            <tr><td><b>Edge</b> (Windows, macOS)</td><td>Меню ⋯ → «Приложения» → «Установить этот сайт как приложение»</td><td>Отдельное окно, ярлык в «Пуске»</td></tr>
+            <tr><td><b>Safari 17+</b> (macOS Sonoma и новее)</td><td>Меню «Файл» → «Добавить в Dock»</td><td>Иконка в Dock, окно без адресной строки</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small">На Linux установка работает в Chrome и Chromium-браузерах; в системном меню приложение может называться «Не жди» или «Chrome: Не жди».</p>
+    </section>
+
+    <section class="section" id="firefox">
+      <div class="kicker">Честно</div>
+      <h2 class="h2"><span class="badge">🦊</span>Firefox: офлайн — да, установка — нет</h2>
+      <p>Firefox (на компьютере и на Android) не устанавливает сайты как приложения: отдельной иконки в системе не будет. Но service worker в нём работает, поэтому после первого визита страницы курса открываются и без сети — просто через закладку или историю.</p>
+      <p>Если хочется именно приложение с иконкой — открой курс в Chrome, Edge или Safari. Читать в Firefox при этом можно: прогресс общий, он хранится в браузере, так что отмечай дни там, где удобнее.</p>
+    </section>
+
+    <section class="section" id="check">
+      <div class="kicker">Проверка</div>
+      <h2 class="h2"><span class="badge">✈️</span>Как убедиться, что офлайн работает</h2>
+      <ol>
+        <li>Открой приложение при интернете и пролистай пару дней — пусть кэш наполнится.</li>
+        <li>Включи авиарежим (или выключи Wi-Fi и мобильные данные).</li>
+        <li>Открой установленное приложение и любую страницу, например «Карту курса».</li>
+        <li>Если страница и схемы на месте — всё получилось. Если видишь ошибку сети — вернись в онлайн, открой пару страниц и проверь снова.</li>
+      </ol>
+      <div class="note">
+        <div class="callout__title">📦 Сколько места занимает</div>
+        <p>Около 5 МБ на всё: 62 дня, картинки Оси, SVG-схемы и локальные шрифты. Это меньше одной фотографии с телефона.</p>
+      </div>
+    </section>
+
+    <section class="section" id="trouble">
+      <div class="kicker">Если что-то не так</div>
+      <h2 class="h2"><span class="badge">🛠️</span>Частые проблемы</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Симптом</th><th>Причина</th><th>Что делать</th></tr></thead>
+          <tbody>
+            <tr><td>Нет кнопки «Установить»</td><td>Сайт открыт по http, в приватном окне или браузер старый</td><td>Открой по https в обычном окне, обнови браузер</td></tr>
+            <tr><td>На iPhone нет пункта «На экран „Домой“»</td><td>Открыто не в Safari</td><td>Скопируй адрес и открой его в Safari</td></tr>
+            <tr><td>Офлайн пусто или ошибка</td><td>Страницы не успели попасть в кэш</td><td>Открой пару страниц при интернете и проверь снова</td></tr>
+            <tr><td>Пропал прогресс</td><td>Очищены данные сайта или включён приватный режим</td><td>Прогресс живёт в хранилище браузера; в приватном режиме он не сохраняется</td></tr>
+            <tr><td>Показана старая версия</td><td>Кэш обновляется фоново при онлайн-запуске</td><td>Открой любую страницу с интернетом и перезапусти приложение</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="osya">
+      <div class="kicker">Ося</div>
+      <h2 class="h2"><span class="badge">🐙</span>Ося ставит себя сам</h2>
+      <div class="osya">
+        <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+        <div>
+          <div class="osya__label">Ося объясняет</div>
+          <p>Я диспетчер, у меня восемь щупалец: одно держит иконку на твоём экране, остальные — 62 дня в кэше. Когда сеть пропадает, я просто достаю страницу из кэша — так же, как достаю заказ из буфера, если кухня занята.</p>
+          <p>Первый раз надо подождать, пока я скачаю 5 мегабайт. Зато потом курс открывается даже в самолёте.</p>
+        </div>
+      </div>
+      <div class="osya">
+        <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+        <div>
+          <div class="osya__label">И напоследок</div>
+          <p>Если установка не идёт, не геройствуй: открой курс в обычном браузере — читать можно и так, все дни на месте. А приложение — бонус для метро и самолёта.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="next">
+      <div class="kicker">Дальше</div>
+      <h2 class="h2"><span class="badge">🧭</span>Куда идти</h2>
+      <p>Приложение установлено — самое время начать. Если не знаешь, с чего именно, пройди короткую диагностику и вернись на карту курса.</p>
+      <div class="pager">
+        <a class="pager__link" href="diagnostic.html"><div class="pager__dir">← Проверить себя</div><div class="pager__title">🩺 Диагностика</div></a>
+        <a class="pager__link pager__link--next" href="roadmap.html"><div class="pager__dir">Дальше →</div><div class="pager__title">🗺️ Карта курса</div></a>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span>Курс «Не жди» · приложение</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a></span>
+    </footer>
+  </div>
+</main>
+
+
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

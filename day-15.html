@@ -1,0 +1,479 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 15. Первое приложение — Не жди</title>
+<meta name="description" content="FastAPI и ASGI: app = FastAPI(), uvicorn app.main:app --reload, /docs, /redoc, /openapi.json. Первые эндпоинты /health и /. Реальные ответы curl и что происходит при импорте.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-15.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="День 15. Первое приложение — Не жди">
+<meta property="og:description" content="FastAPI и ASGI: app = FastAPI(), uvicorn app.main:app --reload, /docs, /redoc, /openapi.json. Первые эндпоинты /health и /. Реальные ответы curl и что происходит при импорте.">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-15.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="День 15. Первое приложение — Не жди">
+<meta name="twitter:description" content="FastAPI и ASGI: app = FastAPI(), uvicorn app.main:app --reload, /docs, /redoc, /openapi.json. Первые эндпоинты /health и /. Реальные ответы curl и что происходит при импорте.">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="day-15" data-part="3">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 15 · первое приложение</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>15</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 15 · Часть III. FastAPI с нуля</div>
+      <h1>Первое приложение</h1>
+      <p class="dayhead__lead">Две недели ты был клиентом: отправлял запросы и читал ответы. Теперь становишься сервером. Соберём минимальное приложение на FastAPI, запустим его через uvicorn и посмотрим, что фреймворк делает за тебя — включая страницу документации, которую ты не писал.</p>
+      <div class="meta">
+        <span class="chip">⏱ 35–40 минут · урок</span>
+        <span class="chip">🚀 FastAPI и uvicorn</span>
+        <span class="chip">🧪 запуск и curl</span>
+        <span class="chip">🎯 задача: hello, Полка</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>До сих пор я только ходил к чужим столикам и записывал, что мне ответили. Сегодня у зала появляется вход: гость стучится, а диспетчер отвечает.</p>
+        <p>Поставим дверь, табличку «открыто» и журнал, в который записываются все обращения. Журнал, кстати, фреймворк нарисует сам.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Три вопроса из части II. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Что делает <code class="inl">asyncio.gather</code>? <details><summary>Показать ответ</summary><p>Запускает корутины вместе, ждёт все и возвращает результаты в порядке аргументов, а не в порядке завершения.</p></details></li>
+        <li>Почему <code class="inl">async def</code> с <code class="inl">requests</code> внутри не ускоряет сканер? <details><summary>Показать ответ</summary><p><code class="inl">requests</code> — блокирующий вызов: он держит поток, и цикл не может переключиться на другую корутину. Нужен <code class="inl">httpx.AsyncClient</code>.</p></details></li>
+        <li>Сколько стоил скан десяти медленных ссылок синхронно и асинхронно? <details><summary>Показать ответ</summary><p><b>16.31 с</b> синхронно и <b>2.89 с</b> на httpx с <code class="inl">Semaphore</code>. На быстрых ссылках — 4.47 с против 1.22 с.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="why">
+      <div class="kicker">Зачем</div>
+      <h2 class="h2"><span class="badge">🌐</span>Теперь ты сервер</h2>
+      <p>Сканер из «Полки» — клиент: он стучится в чужие API. Сервер — зеркальная роль: кто-то стучится к тебе, а твой код решает, что ответить. Для «Полки» это естественный следующий шаг: ссылки пора не только проверять, но и хранить.</p>
+      <p>FastAPI — веб-фреймворк для Python. Он принимает HTTP-запрос, находит обработчик по методу и адресу, проверяет данные и сериализует ответ. Часть работы, которую в старых фреймворках писали руками, здесь выводится из аннотаций типов.</p>
+
+      <div class="term">
+        <div class="term__word">Веб-фреймворк</div>
+        <p>Библиотека, которая берёт на себя разбор HTTP, маршрутизацию, валидацию и сериализацию ответа. Ты пишешь функции-обработчики, фреймворк вызывает их.</p>
+        <p class="term__example">Каркас здания: стены и коммуникации уже проложены, тебе остаётся расставить мебель.</p>
+      </div>
+
+      <p>Между приложением и сервером стоит стандарт ASGI. Он описывает, как сервер передаёт запрос приложению и как забирает ответ. Приложение про один конкретный сервер не знает — поэтому запускать его можно разными ASGI-серверами.</p>
+
+      <div class="term">
+        <div class="term__word">ASGI</div>
+        <p>Асинхронный интерфейс между веб-сервером и Python-приложением: единый контракт на вызов приложения с запросом. FastAPI-приложение — ASGI-приложение.</p>
+        <p class="term__example">Розетка и вилка: сервер и приложение совпадают по разъёму, кто именно производитель — не важно.</p>
+      </div>
+
+      <p>Сервер — отдельная программа. В курсе это uvicorn: он слушает порт, разбирает HTTP и зовёт приложение. FastAPI сам по себе не слушает сеть.</p>
+      <p>Почему для «Полки» это удачный выбор? Накопились ссылки, теги и заметки — их хочется отдавать другим программам и проверять браузером. FastAPI даёт HTTP-слой без ручной возни: разбор запроса, проверка типов, JSON-ответ, документация. А когда появятся фоновые задачи и база, пригодится асинхронность из части II.</p>
+      <p>Под капотом FastAPI стоит Starlette — лёгкий ASGI-фреймворк, который отвечает за маршрутизацию и middleware. Плюс Pydantic — библиотека проверки данных. FastAPI связывает их так, чтобы типы из аннотаций становились проверками и описанием API.</p>
+
+      <div class="term">
+        <div class="term__word">uvicorn</div>
+        <p>ASGI-сервер: принимает TCP-соединения, разбирает HTTP-запрос и передаёт его приложению. Умеет перезапускаться при изменении файлов.</p>
+        <p class="term__example">Швейцар на входе: встречает гостя, провожает внутрь и передаёт ответ обратно.</p>
+      </div>
+
+      <p>Сравнивать FastAPI с Flask или Django здесь не будем: у каждого своя ниша. Для «Полки» важны две вещи — нативный async и автоматическая документация. Первое пригодится, когда приложение начнёт ходить в чужие API, второе — когда API начнут пользоваться другие.</p>
+      <p>Получается цепочка из трёх уровней. ASGI-сервер (uvicorn) слушает порт и умеет говорить по HTTP. ASGI-приложение (Starlette внутри FastAPI) принимает уже разобранный запрос. Твой код — обработчики, которые фреймворк вызывает по методу и пути. Каждый уровень можно заменить: другой сервер, другой фреймворк, другой валидатор.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Устанавливаем в проект</div>
+        <p>В активированном окружении «Полки»: <code class="inl">python -m pip install fastapi "uvicorn[standard]"</code>. На этой машине встали FastAPI <b>0.165.0</b>, uvicorn <b>0.55.0</b>, Pydantic <b>2.14.4</b>. Квадратные скобки в <code class="inl">uvicorn[standard]</code> — необязательные ускорители: <code class="inl">watchfiles</code> для <code class="inl">--reload</code> и компания.</p>
+      </div>
+    </section>
+
+    <section class="section" id="first-app">
+      <div class="kicker">Код</div>
+      <h2 class="h2"><span class="badge">🧱</span>app/main.py и два эндпоинта</h2>
+      <p>В уже существующем пакете <code class="inl">app/</code> появятся <code class="inl">__init__.py</code> и новый <code class="inl">main.py</code>: демонстрационный файл дня 2 заменим приложением. <code class="inl">.gitignore</code> создан ещё в дне 2 — здесь его не трогаем. Пока в главном файле два маршрута — здоровья и корня.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from fastapi import FastAPI
+
+app = FastAPI(title="Полка")
+
+
+@app.get("/health")
+async def health() -&gt; dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.get("/")
+async def root() -&gt; dict[str, str]:
+    return {"service": "polka", "docs": "/docs"}</code></pre>
+      </div>
+
+      <p>Здесь всего три вещи, о которых стоит знать. <code class="inl">FastAPI()</code> создаёт приложение — объект, который uvicorn будет вызывать. Декоратор <code class="inl">@app.get(...)</code> регистрирует обработчик на метод и путь. Аннотация возвращаемого типа помогает фреймворку понять, что ответ — JSON-объект со строковыми значениями.</p>
+
+      <div class="term">
+        <div class="term__word">Эндпоинт</div>
+        <p>Пара «метод + путь», на которую приложение отвечает: <code class="inl">GET /health</code>. Обработчик эндпоинта — функция, которую вызовет фреймворк.</p>
+        <p class="term__example">Окошко в банке: адрес и вид операции. Пришёл не туда или не с той бумагой — тебя развернут.</p>
+      </div>
+
+      <p>Проверим, что приложение вообще импортируется, ещё до запуска сервера:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">cd ~/Documents/polka
+python -c "from app.main import app; print(type(app).__name__, app.title)"</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">FastAPI Полка</code></pre>
+      </div>
+
+      <p>Код вне функций здесь не случайно. При импорте модуля выполняется всё верхнеуровневое: создаётся объект <code class="inl">FastAPI</code>, декораторы регистрируют маршруты. К моменту, когда uvicorn попросит приложение, оно уже собрано.</p>
+      <p>Обработчики объявлены через <code class="inl">async def</code>. Пока это не важно — функций внутри почти нет. Но запомни: FastAPI умеет вызывать и обычные <code class="inl">def</code>, разница станет критичной в дне 19, когда мы сравним два типа обработчиков под нагрузкой.</p>
+      <p>Запускаем сервер. В курсе команда одна: <code class="inl">uvicorn app.main:app --reload</code> из папки проекта. Строка <code class="inl">app.main:app</code> — это «модуль и переменная»: uvicorn импортирует модуль <code class="inl">app.main</code> и возьмёт из него объект <code class="inl">app</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">uvicorn app.main:app --reload</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">INFO:     Will watch for changes in these directories: ['/Users/asl/Documents/polka']
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     Started reloader process [58460] using WatchFiles
+INFO:     Started server process [58463]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.</code></pre>
+      </div>
+
+      <div class="note">
+        <div class="callout__title">💡 Порт в моих замерах</div>
+        <p>На этой машине порт 8000 был занят другим процессом, поэтому дальше я проверял на <b>8001</b>. У тебя на машине будет 8000: в командах оставляй его, а если занят — добавь <code class="inl">--port 8001</code>.</p>
+      </div>
+
+      <p><code class="inl">--reload</code> — режим разработки: uvicorn следит за файлами и перезапускает процесс при изменении. В бою его не включают: перезапуск на каждое сохранение мешает и тратит ресурсы. Для учебного проекта это удобно: поправил ответ — и сразу видишь результат, не трогая терминал.</p>
+      <p>Теперь стучимся в оба адреса:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -s http://127.0.0.1:8001/health
+curl -s http://127.0.0.1:8001/</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">{"status":"ok"}
+{"service":"polka","docs":"/docs"}</code></pre>
+      </div>
+
+      <p>Почему ответ именно такой? Обработчик вернул словарь Python, а FastAPI превратил его в JSON. Обрати внимание на ключ <code class="inl">"docs": "/docs"</code> — это подсказка человеку, который открыл корень: документация рядом.</p>
+      <p>Заодно проверь, как ведёт себя сервер с незнакомым адресом. <code class="inl">curl /nope</code> вернёт <code>{"detail": "Not Found"}</code> и код <code class="inl">404</code>, а <code class="inl">POST /health</code> — код <code class="inl">405</code>. Оба ответа фреймворк тоже построил сам.</p>
+      <p>Ответы пришли с заголовками, которые поставил uvicorn. Посмотрим на них:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -i -s http://127.0.0.1:8001/health</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">HTTP/1.1 200 OK
+date: Tue, 01 Dec 2026 18:22:24 GMT
+server: uvicorn
+content-length: 15
+content-type: application/json
+
+{"status":"ok"}</code></pre>
+      </div>
+
+      <p><code class="inl">200</code> — успех, <code class="inl">application/json</code> — тип тела. Обрати внимание: ты не писал ни сериализации, ни заголовка, ни кода ответа — всё сделал фреймворк.</p>
+    </section>
+
+    <section class="section" id="docs">
+      <div class="kicker">Документация</div>
+      <h2 class="h2"><span class="badge">📚</span>Страница, которую ты не писал</h2>
+      <p>Открой <code class="inl">http://127.0.0.1:8000/docs</code> в браузере. Там живая документация: список эндпоинтов, кнопка «Try it out» и схемы ответов. Рядом — <code class="inl">/redoc</code> и <code class="inl">/openapi.json</code>.</p>
+
+      <figure class="art">
+        <img src="assets/maps/request-path.svg" alt="Схема пути запроса через FastAPI: клиент, uvicorn как ASGI-сервер, middleware, APIRouter, Depends, Pydantic-валидация, обработчик и response_model, ответ через middleware обратно" width="1000" height="720" loading="lazy">
+        <figcaption>Весь путь запроса: uvicorn принимает HTTP, middleware оборачивает запрос, роутер находит маршрут, зависимости готовят параметры, Pydantic проверяет данные, обработчик возвращает ответ. Пока из этой схемы ты собрал только первые шаги — остальные появятся в следующих днях.</figcaption>
+      </figure>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -s -o /dev/null \
+  -w '%{http_code} %{content_type} %{size_download}\n' \
+  http://127.0.0.1:8001/docs
+curl -s -o /dev/null \
+  -w '%{http_code} %{content_type} %{size_download}\n' \
+  http://127.0.0.1:8001/redoc</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">200 text/html; charset=utf-8 1009
+200 text/html; charset=utf-8 891</code></pre>
+      </div>
+
+      <p>Заголовок страницы подставлен из <code class="inl">title="Полка"</code> — это реальное название в HTML:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · фрагмент</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">title: Полка - Swagger UI</code></pre>
+      </div>
+
+      <div class="term">
+        <div class="term__word">OpenAPI</div>
+        <p>Стандарт описания HTTP API: какие пути, методы, параметры и ответы есть у сервиса. FastAPI генерирует его из кода автоматически.</p>
+        <p class="term__example">Меню с составом и ценами: не нужно спрашивать, что в блюде.</p>
+      </div>
+
+      <div class="term">
+        <div class="term__word">Swagger UI</div>
+        <p>Страница, которая читает OpenAPI-описание и превращает его в интерактивный справочник с кнопкой «попробовать».</p>
+        <p class="term__example">Меню с картинками и возможностью заказать прямо из него.</p>
+      </div>
+
+      <p>Посмотрим, что лежит в <code class="inl">/openapi.json</code>:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · фрагмент</span><span class="codecard__badge">json</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-json">{
+    "openapi": "3.1.0",
+    "info": {
+        "title": "Полка",
+        "version": "0.1.0"
+    },
+    "paths": {
+        "/health": { ... },
+        "/": { ... }
+    }
+}</code></pre>
+      </div>
+
+      <p>Описание сгенерировано из кода: два обработчика — два пути. Добавишь третий — он появится и здесь, и в <code class="inl">/docs</code>. Документацию не пишут отдельно, она растёт вместе с приложением.</p>
+      <p>Зачем две страницы? <code class="inl">/docs</code> — Swagger UI: можно отправить запрос прямо со страницы и увидеть ответ. <code class="inl">/redoc</code> — ReDoc: та же спецификация, но свёрстанная как читаемый справочник. Для проверки руками удобнее первая, для чтения и передачи коллегам — вторая. Данные обе берут из одного <code class="inl">/openapi.json</code>.</p>
+      <p>Это ещё и контракт. Когда появится фронтенд или другая команда, ей не нужно читать твой код: достаточно открыть <code class="inl">/openapi.json</code>. Пока в описании только два пути, но дальше оно будет расти и станет главным документом API.</p>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Лаборатория</div>
+      <h2 class="h2"><span class="badge">🧪</span>Запусти, постучись, посмотри</h2>
+      <p>Запусти сервер и проверь три адреса: <code class="inl">/health</code>, <code class="inl">/</code> и <code class="inl">/docs</code>. Потом пройди те же адреса скриптом на httpx — увидишь коды и типы ответов.</p>
+      <p>Смысл лаборатории не в том, чтобы запомнить три команды. Важно увидеть своими глазами: сервер живёт отдельно от терминала, а твой скрипт — обычный клиент, как сканер из части II. Один и тот же httpx может стучаться и в чужой API, и в твоё приложение.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">check_app.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import httpx
+
+for path in ("/health", "/", "/openapi.json"):
+    response = httpx.get("http://127.0.0.1:8001" + path)
+    print(path, response.status_code, response.headers["content-type"])</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">/health 200 application/json
+/ 200 application/json
+/openapi.json 200 application/json</code></pre>
+      </div>
+
+      <p>Проверяй не только «работает / не работает», но и что именно вернулось: код, тип, тело. Привычка смотреть на все три части ответа пригодится в части IV, когда появятся ошибки и статусы.</p>
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Что проверить</th><th>Что должно быть</th></tr></thead>
+          <tbody>
+            <tr><td>Ответ <code>/health</code></td><td><code>{"status":"ok"}</code>, код 200</td></tr>
+            <tr><td>Ответ <code>/</code></td><td><code>{"service":"polka","docs":"/docs"}</code></td></tr>
+            <tr><td><code>/docs</code> в браузере</td><td>Swagger UI с двумя эндпоинтами</td></tr>
+            <tr><td><code>/openapi.json</code></td><td>Описание с путями <code>/health</code> и <code>/</code></td></tr>
+            <tr><td>Изменить ответ в коде</td><td>С <code>--reload</code> сервер перезапустится сам</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что бывает при запуске</h2>
+      <p>Почти все проблемы первого запуска — не про FastAPI, а про окружение: порт, папка, имя модуля. Четыре самые частые:</p>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ ERROR: [Errno 48] address already in use</div>
+          <div class="error-card__row"><b>Причина:</b> порт 8000 занят другим процессом — часто это уже запущенный uvicorn из соседнего терминала.</div>
+          <div class="error-card__row"><b>Лечение:</b> остановить старый сервер по <code class="inl">Ctrl+C</code> или взять другой порт: <code class="inl">uvicorn app.main:app --reload --port 8001</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ ERROR: Error loading ASGI app. Could not import module "app.mian".</div>
+          <div class="error-card__row"><b>Причина:</b> опечатка в строке импорта — uvicorn ищет модуль ровно по тому имени, которое ты написал.</div>
+          <div class="error-card__row"><b>Лечение:</b> сверить путь: модуль <code class="inl">app.main</code>, объект <code class="inl">app</code>. Точка перед <code class="inl">app</code> — разделитель пакета и модуля.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ ModuleNotFoundError: No module named 'app'</div>
+          <div class="error-card__row"><b>Причина:</b> uvicorn запущен не из папки проекта. Python ищет пакет <code class="inl">app</code> относительно текущей папки.</div>
+          <div class="error-card__row"><b>Лечение:</b> <code class="inl">cd ~/Documents/polka</code> и запускать оттуда. Проверка: <code class="inl">ls app/main.py</code> видит файл.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Поменял код, а ответ старый</div>
+          <div class="error-card__row"><b>Причина:</b> сервер запущен без <code class="inl">--reload</code> и держит в памяти старую версию модуля.</div>
+          <div class="error-card__row"><b>Лечение:</b> добавить <code class="inl">--reload</code> в разработке или перезапускать сервер после правок вручную.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 20 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Подними «Полку» как сервис.</b> Добавь в проект FastAPI-приложение с двумя эндпоинтами из канона: <code class="inl">GET /health</code> и <code class="inl">GET /</code>. Запусти его, проверь ответы и документацию, закоммить.</p>
+        <ul class="criteria">
+          <li>Есть пакет <code class="inl">app/</code> с <code class="inl">__init__.py</code> и <code class="inl">main.py</code>.</li>
+          <li><code class="inl">app = FastAPI(title="Полка")</code>.</li>
+          <li><code class="inl">GET /health</code> возвращает <code>{"status": "ok"}</code>, <code>GET /</code> — <code>{"service": "polka", "docs": "/docs"}</code>.</li>
+          <li>Сервер запускается командой <code class="inl">uvicorn app.main:app --reload</code> из папки проекта.</li>
+          <li><code class="inl">/docs</code> открывается и показывает оба эндпоинта.</li>
+          <li>Результат закоммичен.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td><code>curl /health</code></td><td>200 и <code>{"status":"ok"}</code></td></tr>
+              <tr><td><code>curl /</code></td><td>200 и объект с полями <code>service</code>, <code>docs</code></td></tr>
+              <tr><td>Открыть <code>/docs</code></td><td>Swagger UI, два пути</td></tr>
+              <tr><td>Поменять ответ и сохранить файл</td><td>С <code>--reload</code> новое значение видно сразу</td></tr>
+              <tr><td>Запуск не из папки проекта</td><td>Ошибка импорта модуля <code>app</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/main.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">from fastapi import FastAPI
+
+app = FastAPI(title="Полка")
+
+
+@app.get("/health")
+async def health() -&gt; dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.get("/")
+async def root() -&gt; dict[str, str]:
+    return {"service": "polka", "docs": "/docs"}</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-bash">git add app pyproject.toml
+git commit -m "День 15: первое приложение FastAPI"</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text">[main c0f9bb6] День 15: первое приложение FastAPI
+ 2 files changed, 8 insertions(+), 10 deletions(-)
+ create mode 100644 app/__init__.py</code></pre>
+          </div>
+          <p><code class="inl">app/main.py</code> показан как новый, но в git он существующий: файл пришёл из дня 2, поэтому в статистике он идёт как изменённый, а не <code class="inl">create mode</code>. Новый в коммите только <code class="inl">app/__init__.py</code>. Хеш у тебя будет другим: он зависит от содержимого и времени.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 4 минуты · команда запуска</div>
+      <p>Закрой страницу и по памяти: собери команду запуска сервера из папки проекта, назови три адреса, которые открывает FastAPI, и объясни, что означает двоеточие в <code class="inl">app.main:app</code>.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p><code class="inl">uvicorn app.main:app --reload</code>. Адреса: <code class="inl">/health</code>, <code class="inl">/</code>, <code class="inl">/docs</code> (плюс <code class="inl">/redoc</code> и <code class="inl">/openapi.json</code>). Двоеточие разделяет модуль <code class="inl">app.main</code> и объект <code class="inl">app</code> внутри него.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>FastAPI — фреймворк, uvicorn — ASGI-сервер; приложение не слушает сеть само.</li>
+        <li><code class="inl">app = FastAPI(title="Полка")</code> — точка, из которой uvicorn берёт приложение.</li>
+        <li>Запуск: <code class="inl">uvicorn app.main:app --reload</code> из папки проекта.</li>
+        <li><code class="inl">/health</code> и <code class="inl">/</code> — первые эндпоинты «Полки».</li>
+        <li><code class="inl">/docs</code>, <code class="inl">/redoc</code>, <code class="inl">/openapi.json</code> появляются сами из кода.</li>
+        <li>Ошибки запуска говорят о занятом порте, опечатке в модуле или неверной папке.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 16</div>
+        <p>Дверь открыта, но пока диспетчер умеет отвечать только «живой» и «вот документация». Настоящие гости приходят с данными: номером столика, фильтром в блокноте, заказом в теле сообщения.</p>
+        <p>Завтра научим приложение разбирать путь, query-параметры и тело. И увидим, что бывает, когда в номер столика прислали слово.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 15 · «Первое приложение»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

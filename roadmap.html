@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Карта курса — Не жди</title>
+<meta name="description" content="Все 62 дня курса по FastAPI: восемь частей, темы дней, сборки и петли, сквозной проект «Полка».">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/roadmap.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="Карта курса — Не жди">
+<meta property="og:description" content="Все 62 дня курса по FastAPI: восемь частей, темы дней, сборки и петли, сквозной проект «Полка».">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/roadmap.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Карта курса — Не жди">
+<meta name="twitter:description" content="Все 62 дня курса по FastAPI: восемь частей, темы дней, сборки и петли, сквозной проект «Полка».">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="roadmap" data-part="1" data-nopager="1">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>FastAPI от первого запроса до прода</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">Карта курса</div>
+      <h1>62 дня: что и зачем</h1>
+      <p class="dayhead__lead">Восемь частей, в каждой — дни, две сборки и петля. Здесь видно всю программу сразу: можно планировать неделю и возвращаться к нужному дню.</p>
+      <div class="meta">
+        <span class="chip">🐙 62 дня</span>
+        <span class="chip">🧱 одна «Полка»</span>
+        <span class="chip">⏱ 30–40 минут урока · задача отдельно</span>
+      </div>
+    </header>
+
+    <div class="course-progress">
+      <div class="course-progress__top">
+        <span class="course-progress__label">Ваш прогресс</span>
+        <span class="course-progress__num"><b data-progress-num>0</b> из 62 дней</span>
+      </div>
+      <div class="course-progress__bar"><span></span></div>
+    </div>
+
+    <div class="note">
+      <div class="callout__title">🧭 Легенда</div>
+      <p><b>День</b> — обычная страница: теория, лаборатория, задача. <b>Сборка</b> — интеграция: новый слой проекта, рефакторинг и тесты, новой теории нет. <b>Петля</b> — возврат: объяснить вслух, карточки, ретро и правки.</p>
+    </div>
+
+    <div class="parts" id="roadmap"></div>
+
+    <section class="section" id="tempo">
+      <div class="kicker">Темп</div>
+      <h2 class="h2"><span class="badge">🕰️</span>Как не бросить на середине</h2>
+      <div class="principles principles--2x2">
+        <div class="principle">
+          <div class="principle__icon">📅</div>
+          <h3>День — это страница, не дата</h3>
+          <p>Прогресс считается по отмеченным дням, а не по календарю. Пропустил неделю — продолжил с того же места. Задача дня — отдельный заход: её можно оставить на следующий раз.</p>
+        </div>
+        <div class="principle">
+          <div class="principle__icon">🧱</div>
+          <h3>Сборку не пропускаем</h3>
+          <p>Сборка — где знания склеиваются с проектом: 45–60 минут, можно в два подхода. Если не влезла — перенеси следующий день, но сборку сделай.</p>
+        </div>
+        <div class="principle">
+          <div class="principle__icon">🔄</div>
+          <h3>Петля — не экзамен</h3>
+          <p>Это разговор с собой: «объясни, как работает gather». Не получилось — вернись к дню, а не начинай курс заново.</p>
+        </div>
+        <div class="principle">
+          <div class="principle__icon">✍️</div>
+          <h3>Непонятное — в журнал</h3>
+          <p>Место, где застрял, — это баг курса. Записывай: потом перепишем страницу, а не будем делать вид, что всё понятно.</p>
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span>Курс «Не жди» · карта</span>
+      <span><a href="index.html">На главную</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a> · <a href="day-01.html">День 1</a></span>
+    </footer>
+  </div>
+</main>
+
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  var C = window.COURSE;
+  var box = document.getElementById("roadmap");
+  if (!C || !box) return;
+  function pad(n) { return n < 10 ? "0" + n : String(n); }
+  box.innerHTML = C.parts.map(function (p) {
+    var chips = p.daysList.map(function (d) {
+      var cls = "daychip" + (d.ready ? "" : " is-soon") + (d.kind === "build" || d.kind === "loop" ? " daychip--build" : "");
+      var inner = "<b>" + pad(d.day) + "</b><span>" + d.short + "</span>";
+      return d.ready
+        ? '<a class="' + cls + '" data-day="' + d.id + '" href="' + d.file + '" title="' + d.title + '">' + inner + "</a>"
+        : '<span class="' + cls + '" title="скоро">' + inner + "</span>";
+    }).join("");
+    return '<section class="part" id="' + p.id + '" data-color="' + p.color + '">' +
+      '<div class="part__head"><span class="part__num">Часть ' + p.num + '</span><h3>' + p.title + '</h3>' +
+      '<span class="part__days">' + p.days + '</span></div>' +
+      "<p>" + p.lead + "</p>" +
+      '<div class="daychips">' + chips + "</div></section>";
+  }).join("");
+
+  // ссылки с главной ведут на #p1…#p8; части рисуются из course.js,
+  // поэтому прокручиваем к нужной после отрисовки.
+  function jumpToHash() {
+    var id = decodeURIComponent((location.hash || "").slice(1));
+    if (!id) return;
+    var el = document.getElementById(id);
+    if (el && el.scrollIntoView) el.scrollIntoView({ block: "start" });
+  }
+  jumpToHash();
+  window.addEventListener("hashchange", jumpToHash);
+});
+</script>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Диагностика — Не жди</title>
+<meta name="description" content="Двенадцать утверждений, по которым видно, какие дни курса по FastAPI можно пролистать, а какие проходить внимательно.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/diagnostic.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="Диагностика — Не жди">
+<meta property="og:description" content="Двенадцать утверждений, по которым видно, какие дни курса по FastAPI можно пролистать, а какие проходить внимательно.">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/diagnostic.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Диагностика — Не жди">
+<meta name="twitter:description" content="Двенадцать утверждений, по которым видно, какие дни курса по FastAPI можно пролистать, а какие проходить внимательно.">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="diagnostic" data-part="1" data-nopager="1">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>FastAPI от первого запроса до прода</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">Перед стартом</div>
+      <h1>Диагностика: что можно пропустить</h1>
+      <p class="dayhead__lead">Отметь утверждения, которые можешь выполнить <b>без подсказок и без гугла</b>. Это не экзамен и не оценка — просто способ не тратить сорок минут на то, что уже умеешь, и не пролистать то, что аукнется через неделю.</p>
+      <div class="meta">
+        <span class="chip">🩺 12 утверждений</span>
+        <span class="chip">⏱ 5 минут</span>
+        <span class="chip">🙈 без гугла</span>
+      </div>
+    </header>
+
+    <div class="diag" id="diag">
+      <label class="diag__item"><input type="checkbox" data-i="1"><span>Читаю чужую Python-функцию и понимаю, что она возвращает и какие у неё аргументы.</span></label>
+      <label class="diag__item"><input type="checkbox" data-i="2"><span>Объясню, чем список отличается от словаря, и выберу подходящий в задаче.</span></label>
+      <label class="diag__item"><input type="checkbox" data-i="3"><span>Писал(а) классы и понимаю, зачем нужен <code class="inl">self</code>.</span></label>
+      <label class="diag__item"><input type="checkbox" data-i="4"><span>Создавал(а) виртуальное окружение и ставил(а) библиотеки через <code class="inl">pip</code> или <code class="inl">uv</code>.</span></label>
+      <label class="diag__item"><input type="checkbox" data-i="5"><span>Объясню, что такое HTTP-запрос и HTTP-ответ, и что в них лежит.</span></label>
+      <label class="diag__item"><input type="checkbox" data-i="6"><span>Отличаю 404 от 500 и знаю, что означает 422.</span></label>
+      <label class="diag__item"><input type="checkbox" data-i="7"><span>Отправлял(а) HTTP-запрос из Python и разбирал(а) ответ-JSON.</span></label>
+      <label class="diag__item"><input type="checkbox" data-i="8"><span>Писал(а) SQL-запрос с <code class="inl">JOIN</code> и <code class="inl">GROUP BY</code>.</span></label>
+      <label class="diag__item"><input type="checkbox" data-i="9"><span>Видел(а) <code class="inl">async</code>/<code class="inl">await</code> в коде и объясню, чем такой вызов отличается от обычного.</span></label>
+      <label class="diag__item"><input type="checkbox" data-i="10"><span>Знаю, что такое event loop — хотя бы в общих словах.</span></label>
+      <label class="diag__item"><input type="checkbox" data-i="11"><span>Запускал(а) приложение на FastAPI или разбирал(а) чужой код на нём.</span></label>
+      <label class="diag__item"><input type="checkbox" data-i="12"><span>Писал(а) тесты на Python (<code class="inl">pytest</code> или <code class="inl">unittest</code>).</span></label>
+    </div>
+
+    <button class="done-btn" id="diagBtn" type="button">Показать результат</button>
+
+    <div class="diag__result" id="diagResult" hidden></div>
+
+    <section class="section" id="how">
+      <div class="kicker">Как пользоваться</div>
+      <h2 class="h2"><span class="badge">🩺</span>Что делать с результатом</h2>
+      <div class="principles">
+        <div class="principle">
+          <div class="principle__icon">🚶</div>
+          <h3>Не перепрыгивай лаборатории</h3>
+          <p>Даже знакомый день стоит пройти руками: код курса — про замеры и механики, а не про названия.</p>
+        </div>
+        <div class="principle">
+          <div class="principle__icon">🎯</div>
+          <h3>Отмечай дни</h3>
+          <p>Кнопка «День пройден» внизу страницы двигает прогресс. Она нужна для честной картины, а не для галочки.</p>
+        </div>
+        <div class="principle">
+          <div class="principle__icon">🧭</div>
+          <h3>Дальше — по карте</h3>
+          <p>Результат — только совет. Программа всё равно идёт по порядку: каждый день опирается на предыдущий.</p>
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span>Курс «Не жди» · диагностика</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="install.html">Установить</a> · <a href="day-01.html">День 1</a></span>
+    </footer>
+  </div>
+</main>
+
+<script>
+(function () {
+  var btn = document.getElementById("diagBtn");
+  var out = document.getElementById("diagResult");
+  var boxes = Array.prototype.slice.call(document.querySelectorAll("#diag input[data-i]"));
+  var key = "nz:diag";
+
+  try {
+    var saved = JSON.parse(localStorage.getItem(key) || "{}");
+    boxes.forEach(function (b) { if (saved[b.dataset.i]) b.checked = true; });
+  } catch (e) { /* приватный режим */ }
+
+  boxes.forEach(function (b) {
+    b.addEventListener("change", function () {
+      var state = {};
+      boxes.forEach(function (x) { state[x.dataset.i] = x.checked; });
+      try { localStorage.setItem(key, JSON.stringify(state)); } catch (e) {}
+    });
+  });
+
+  btn.addEventListener("click", function () {
+    var n = boxes.filter(function (b) { return b.checked; }).length;
+    var text;
+    if (n <= 3) {
+      text = "<b>Старт с нуля — это нормально.</b> Иди по порядку с дня 1, ничего не пропускай. Первые пять дней про веб и инструменты — не «разминка», а фундамент: без них FastAPI будет магией. Python подтягивай по ходу: если какой-то день про синтаксис идёт тяжело, потрать на него два дня.";
+    } else if (n <= 6) {
+      text = "<b>Есть база — но дыры важные.</b> Дни 1–5 пройди, но быстрее: читай теорию, обязательно выполни лабораторию и задачу. Часть II (асинхронность) — самая важная: там не спеши, особенно дни 7 и 10 (event loop и блокирующий код).";
+    } else if (n <= 9) {
+      text = "<b>Хорошая база.</b> Часть I можно пролистать за один вечер, но задания выполни. Начни внимательно с дня 6: даже если async знаешь, механика event loop и замеры, скорее всего, дадут новое. Часть III (FastAPI) не пропускай — там аккуратная современная версия (Pydantic v2, Depends, lifespan).";
+    } else {
+      text = "<b>Ты близко к старту с середины.</b> Части I–II можно читать бегло, но дни 7, 10 и 13 (event loop, блокирующий код, сборка со сканером) пройди честно: именно там чаще всего вскрываются пробелы. Дальше иди по программе с дня 15, не пропуская сборки.";
+    }
+    out.innerHTML = "<p>" + text + "</p><p class=\"small\">Отмечено " + n + " из 12. Результат сохраняется в браузере.</p>";
+    out.hidden = false;
+    out.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+})();
+</script>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 25. Петля №2: ревью кода — Не жди</title>
+<meta name="description" content="Ревью «Полки v1» по чек-листу: слои и импорты, имена, коды, response_model, валидация, async/def. Реальные замечания ruff, план рефакторинга, карточки по FastAPI и ретро части III.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-25.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="День 25. Петля №2: ревью кода — Не жди">
+<meta property="og:description" content="Ревью «Полки v1» по чек-листу: слои и импорты, имена, коды, response_model, валидация, async/def. Реальные замечания ruff, план рефакторинга, карточки по FastAPI и ретро части III.">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-25.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="День 25. Петля №2: ревью кода — Не жди">
+<meta name="twitter:description" content="Ревью «Полки v1» по чек-листу: слои и импорты, имена, коды, response_model, валидация, async/def. Реальные замечания ruff, план рефакторинга, карточки по FastAPI и ретро части III.">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="day-25" data-part="3">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 25 · петля №2</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>25</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 25 · Часть III. FastAPI с нуля</div>
+      <h1>Петля №2: ревью кода</h1>
+      <p class="dayhead__lead">Нового кода сегодня нет. «Полка v1» собрана и работает — но работающий код и хороший код не одно и то же. Прочитаем проект чужими глазами по чек-листу, посмотрим, что говорит линтер, и составим план правок перед частью IV. Плюс карточки на повторение и честное ретро части III.</p>
+      <div class="meta">
+        <span class="chip">⏱ 30–35 минут · урок</span>
+        <span class="chip">🔄 петля №2</span>
+        <span class="chip">🔍 ревью по чек-листу</span>
+        <span class="chip">📝 ретро части III</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>В конце смены я не готовлю новые блюда — я проверяю, что на кухне всё на местах. Что повара знают, где лежит нож, что заказы не теряются, что грязная посуда не попадает на выдачу.</p>
+        <p>Сегодня смена у тебя в роли проверяющего. Я даю чек-лист, ты смотришь в код и говоришь вслух: что в порядке, что переделать и в каком порядке. Править будем не сегодня — сегодня только план.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 4 минуты</div>
+      <p class="small">Три вопроса о работе, которую ты сдал вчера. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Зачем в роутере стоит <code class="inl">response_model</code>, если можно вернуть объект напрямую? <details><summary>Показать ответ</summary><p>Чтобы наружу уходило только объявленное. FastAPI отфильтрует лишние поля и приведёт типы, а OpenAPI получит схему ответа.</p></details></li>
+        <li>Почему обработчики в «Полке» объявлены как <code class="inl">def</code>, а не <code class="inl">async def</code>? <details><summary>Показать ответ</summary><p>Внутри нет <code class="inl">await</code>: репозиторий в памяти отвечает мгновенно. Синхронный обработчик FastAPI выполнит в threadpool и не заблокирует event loop. <code class="inl">async def</code> с синхронным кодом внутри — худший вариант.</p></details></li>
+        <li>Что должно быть в коммите сборки, кроме кода? <details><summary>Показать ответ</summary><p>Проверки (TestClient), отчёт «что собрано» в <code class="inl">notes/</code> и чистый <code class="inl">git status</code>: без <code class="inl">.env</code>, <code class="inl">__pycache__</code> и случайных файлов.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="rules">
+      <div class="kicker">Правила</div>
+      <h2 class="h2"><span class="badge">🔍</span>Как читать свой код</h2>
+      <p>Ревью — чтение кода так, будто его писал кто-то другой. Ты не помнишь, почему здесь так, и не должен: хороший код объясняет себя сам. Сегодня две роли — сначала читатель, потом планировщик правок.</p>
+
+      <div class="term">
+        <div class="term__word">Ревью кода</div>
+        <p>Проверка чужого или своего кода по критериям: структура, имена, обработка ошибок, контракты. Цель — найти места, где код будет дорого менять или легко сломать, а не переписать всё «как нравится».</p>
+        <p class="term__example">Техосмотр перед дальней дорогой: не покраска, а проверка тормозов и шин.</p>
+      </div>
+
+      <p>Порядок такой: берёшь файл, читаешь сверху вниз и задаёшь четыре вопроса — <b>что</b> этот файл делает, <b>от кого</b> зависит, <b>кого</b> пускает к себе и <b>что</b> обещает наружу. Если ответ сформулировать не получается, это первое замечание. Оценки записывай в <code class="inl">notes/retro-02.md</code>: 2 — в порядке, 1 — подтянуть, 0 — переделать.</p>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Оценка</th><th>Что значит</th><th>Что попадает в план</th></tr></thead>
+          <tbody>
+            <tr><td><b>2</b></td><td>работает и понятно без объяснений</td><td>ничего, идём дальше</td></tr>
+            <tr><td><b>1</b></td><td>работает, но переделать будет дорого</td><td>задача на рефакторинг с низким приоритетом</td></tr>
+            <tr><td><b>0</b></td><td>мешает читать или менять прямо сейчас</td><td>правится до части IV, а не «потом»</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="note">
+        <div class="callout__title">💡 Сегодня не правим</div>
+        <p>Соблазн сразу переписать мешает увидеть картину. Прочитай весь проект, выпиши всё, и только потом реши, что действительно стоит менять. Часть замечаний окажется вкусовщиной — это нормально.</p>
+      </div>
+    </section>
+
+    <section class="section" id="checklist">
+      <div class="kicker">Чек-лист</div>
+      <h2 class="h2"><span class="badge">✅</span>Что проверяем в «Полке»</h2>
+      <p>Девять пунктов — ровно те, что чаще всего ломаются в FastAPI-проектах. Отмечай только то, что можешь подтвердить строкой кода или командой, а не «кажется, норм».</p>
+
+      <div class="checklist">
+        <label class="check"><input type="checkbox" data-check="r1"><span><b>Слои.</b> Импорты идут сверху вниз: <code class="inl">main</code> → <code class="inl">routers</code> → <code class="inl">deps</code> → <code class="inl">repo</code> → <code class="inl">models</code>. Обратных стрелок нет.</span></label>
+        <label class="check"><input type="checkbox" data-check="r2"><span><b>Имена.</b> Файлы, классы и методы совпадают с каноном; эндпоинты называются так, как в таблице, а не «как удобно».</span></label>
+        <label class="check"><input type="checkbox" data-check="r3"><span><b>Коды.</b> <code class="inl">201</code> у создания, <code class="inl">204</code> без тела у удаления, <code class="inl">404</code> на отсутствующий id, <code class="inl">422</code> на неверные данные.</span></label>
+        <label class="check"><input type="checkbox" data-check="r4"><span><b>response_model.</b> Стоит у каждого маршрута, читающего данные; наружу не утекают внутренние поля.</span></label>
+        <label class="check"><input type="checkbox" data-check="r5"><span><b>Валидация.</b> Ограничения в схемах, а не в обработчике; лишние поля запрещены; <code class="inl">PATCH</code> меняет только присланное.</span></label>
+        <label class="check"><input type="checkbox" data-check="r6"><span><b>async/def.</b> <code class="inl">async def</code> только там, где есть <code class="inl">await</code>; блокирующего кода в <code class="inl">async def</code> нет.</span></label>
+        <label class="check"><input type="checkbox" data-check="r7"><span><b>Зависимости.</b> Репозиторий один на приложение, создаётся в <code class="inl">lifespan</code>; в тестах подменяется, а не пересоздаётся на запрос.</span></label>
+        <label class="check"><input type="checkbox" data-check="r8"><span><b>Ошибки.</b> Один формат на все коды; <code class="inl">request_id</code> есть в теле; <code class="inl">500</code> не отдаёт внутренности.</span></label>
+        <label class="check"><input type="checkbox" data-check="r9"><span><b>История.</b> Коммит на месте, <code class="inl">git status</code> чистый, отчёт в <code class="inl">notes/</code>, проверки запускаются одной командой.</span></label>
+      </div>
+
+      <p>Слойность проверяется командой, а не на глаз. Реальный вывод по проекту:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">grep -Rn 'from \.' app --include='*.py' | sort -t: -k1,1 -k2,2n</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">app/deps.py:5:from .repo import LinkRepo
+app/deps.py:6:from .settings import Settings
+app/main.py:9:from .deps import get_settings
+app/main.py:10:from .middleware import RequestContextMiddleware
+app/main.py:11:from .repo import LinkRepo
+app/main.py:12:from .routers import health, links
+app/repo.py:4:from .models import LinkCreate, LinkUpdate
+app/routers/links.py:3:from ..deps import get_repo
+app/routers/links.py:4:from ..models import LinkCreate, LinkRead, LinkUpdate
+app/routers/links.py:5:from ..repo import LinkRepo</code></pre>
+      </div>
+
+      <p>Все импорты внутри пакета относительные, и идут они только вниз: <code class="inl">repo</code> не знает о роутерах, <code class="inl">models</code> — ни о чём. Абсолютных <code class="inl">from app…</code> в проекте не осталось — поэтому и команда ищет <code class="inl">from .</code>. Один вопрос: <code class="inl">main.py</code> импортирует <code class="inl">LinkRepo</code> напрямую ради <code class="inl">lifespan</code>. Допустимо, но связывает сборку с реализацией хранилища — вернёмся к этому в плане.</p>
+    </section>
+
+    <section class="section" id="lint">
+      <div class="kicker">Линтер</div>
+      <h2 class="h2"><span class="badge">🧹</span>Что говорит ruff</h2>
+      <p>Первое ревью делает машина. Запусти <code class="inl">ruff check .</code> из <code class="inl">polka/</code> и прочитай каждое замечание: не всё из них — ошибка, но всё требует решения.</p>
+
+      <p>Сначала приведём конфиг к правилам проекта: в дне 2 ruff смотрел только <code class="inl">E</code> и <code class="inl">F</code> со строкой 79 символов. Для сборки включаем <code class="inl">B</code> (ошибки) и <code class="inl">UP</code> (модернизация) и удлиняем строку до 100 — так требует <code class="inl">pyproject.toml</code>:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">pyproject.toml · правка</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "B", "UP"]</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод ruff (сокращённо)</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">app/repo.py:49:37  UP017 [*] Use `datetime.UTC` alias
+app/routers/links.py:27:22  B008 Do not perform function call `Depends` in argument defaults
+app/routers/links.py:40:45  B008 ...
+app/routers/links.py:55:55  B008 ...
+app/routers/links.py:68:57  B008 ...
+app/routers/links.py:77:48  B008 ...
+tests/test_links.py:56:101  E501 Line too long (101 &gt; 100)
+tests/test_links.py:57:101  E501 Line too long (101 &gt; 100)
+
+Found 8 errors.
+[*] 1 fixable with `--fix`.</code></pre>
+      </div>
+
+      <p>Разберём по одному. <code class="inl">UP017</code> — безобидное: современный Python умеет <code class="inl">datetime.UTC</code>, и линтер предлагает короткий алиас. <code class="inl">E501</code> — длинная строка в тесте, лечится переносом. А вот <code class="inl">B008</code> — известное разногласие между ruff и FastAPI.</p>
+
+      <p>Правило <code class="inl">B008</code> говорит: не вызывай функции в значениях по умолчанию, иначе вызов происходит один раз при импорте. Для обычного Python это верно. Но FastAPI использует значения по умолчанию как <b>декларацию</b>: <code class="inl">Depends(get_repo)</code> не вызывается при импорте — фреймворк читает сигнатуру и подставляет зависимость на каждый запрос. Поэтому в FastAPI-проектах <code class="inl">B008</code> обычно отключают точечно.</p>
+
+      <p>Есть и второй путь, который нравится и ruff, и FastAPI: <code class="inl">Annotated[LinkRepo, Depends(get_repo)]</code>. Тогда вызова в значении по умолчанию нет, и замечание исчезает само. Это уже вопрос стиля, но для нового кода второй путь чище.</p>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Не глуши линтер целиком</div>
+        <p>Соблазн дописать <code class="inl"># noqa</code> к каждой строке или отключить <code class="inl">B008</code> глобально прячет и те случаи, где правило действительно работает. Правильное место — <code class="inl">per-file-ignores</code> для файлов с роутерами, с комментарием почему.</p>
+      </div>
+    </section>
+
+    <section class="section" id="findings">
+      <div class="kicker">Находки</div>
+      <h2 class="h2"><span class="badge">🧐</span>Что нашёл человек</h2>
+      <p>Линтер видит строки, но не видит решений. Ниже — замечания при чтении в форме «где — что не так — почему дорого». В таком виде они попадают в план.</p>
+
+      <div class="table-wrap">
+        <table class="cases">
+          <thead><tr><th>Где</th><th>Что не так</th><th>Почему важно</th><th>Приоритет</th></tr></thead>
+          <tbody>
+            <tr><td><code>repo.py</code></td><td><code>Link</code> и <code>LinkRead</code> дублируют поля</td><td>Добавишь поле в одно место — забудешь в другом; для БД это станет реальной ошибкой</td><td>1</td></tr>
+            <tr><td><code>repo.py</code></td><td>Порядок списка — порядок вставки</td><td>Пагинация без стабильной сортировки: элементы «прыгают» между страницами</td><td>1</td></tr>
+            <tr><td><code>routers/links.py</code></td><td>Нет общего количества в ответе списка</td><td>Клиент не может показать «страница 2 из 7»; в части IV это придётся добавлять</td><td>2</td></tr>
+            <tr><td><code>main.py</code></td><td>Формат ошибок не описан в OpenAPI</td><td><code>404</code> описан без модели, у <code>422</code> пропала схема; <code>405</code> и <code>500</code> в схеме отсутствуют</td><td>1</td></tr>
+            <tr><td><code>main.py</code></td><td>Обработчики ошибок живут в сборке</td><td>Файл скоро станет свалкой: роутеры, ошибки, CORS, lifespan</td><td>2</td></tr>
+            <tr><td><code>tests/test_links.py</code></td><td>Тесты не проверяют <code>lifespan</code></td><td>Забытый <code>app.state.repo</code> при старте не поймается</td><td>2</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Проверим главную находку. Схема — тоже контракт: если она врёт, фронтенд пишет код под несуществующий формат. Смотрим, что лежит в <code class="inl">/openapi.json</code>:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод (сокращённо)</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">GET    /api/v1/health             ответы: 200
+GET    /api/v1/links              ответы: 200,422
+POST   /api/v1/links              ответы: 201,422
+GET    /api/v1/links/{link_id}    ответы: 200,404,422
+PATCH  /api/v1/links/{link_id}    ответы: 200,404,422
+DELETE /api/v1/links/{link_id}    ответы: 204,422
+
+components: ['HTTPValidationError', 'LinkCreate', 'LinkRead', 'LinkUpdate',
+'ValidationError']</code></pre>
+      </div>
+
+      <p>Видно две вещи. Первая: <code class="inl">404</code> теперь описан у трёх маршрутов — но только текстом и примером, без модели <code class="inl">ErrorRead</code>: генератор клиента не узнает форму <code class="inl">{"error": {...}}</code>. Вторая: у переопределённых <code class="inl">422</code> осталась только строка описания, а ссылка на схему ошибки пропала; <code class="inl">HTTPValidationError</code> в <code class="inl">components</code> держится лишь потому, что у <code class="inl">DELETE</code> ответ 422 не переопределён и остался стандартным. Документация формально есть, а контракту не соответствует: клиенту обещают один формат ошибки, а схема описывает другой. Лечится моделью <code class="inl">ErrorRead</code> в <code class="inl">responses</code> у всех кодов — это шаг 7 плана.</p>
+
+    </section>
+
+    <section class="section" id="plan">
+      <div class="kicker">План</div>
+      <h2 class="h2"><span class="badge">🧭</span>План рефакторинга</h2>
+      <p>Замечания без приоритета превращаются в вечный список. Правило: сначала то, что подорожает после появления базы, потом стиль. Часть IV начнётся с Postgres — всё про хранилище приводим в порядок до неё.</p>
+
+      <div class="table-wrap">
+        <table class="cases">
+          <thead><tr><th>Шаг</th><th>Что сделать</th><th>Когда</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><td>Свести <code>Link</code> и <code>LinkRead</code>: оставить одну модель или явную функцию преобразования</td><td>до дня 26</td></tr>
+            <tr><td>2</td><td>Стабильная сортировка в <code>repo.all()</code> и <code>total</code> в ответе списка</td><td>до дня 26</td></tr>
+            <tr><td>3</td><td>Вынести обработчики ошибок в <code>app/errors.py</code> (рефакторинг), схемы ошибок — в <code>models.py</code></td><td>в части VII</td></tr>
+            <tr><td>4</td><td><code>Depends</code> через <code>Annotated</code>; <code>per-file-ignores</code> для <code>B008</code>, если останется старый стиль</td><td>на этой неделе</td></tr>
+            <tr><td>5</td><td><code>datetime.UTC</code>, перенос длинных строк, <code>ruff format</code></td><td>на этой неделе</td></tr>
+            <tr><td>6</td><td>Один тест с <code>with TestClient(app)</code> — проверка <code>lifespan</code> без override</td><td>на этой неделе</td></tr>
+            <tr><td>7</td><td><code>responses</code> с моделью ошибки для <code>404</code>/<code>405</code>/<code>500</code></td><td>в части про документацию/прод</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Первые два шага — не косметика: когда <code>LinkRepo</code> станет SQLAlchemy-репозиторием, дублирование полей и нестабильная сортировка превратятся в баги. Третий шаг — не про сроки: единый формат ошибок <code class="inl">{"error": {"code", "message", "request_id"}}</code> уже задан обработчиками дня 23 и живёт в <code class="inl">app/main.py</code>; отдельный модуль <code class="inl">app/errors.py</code> — это рефакторинг, который сделаем в части VII вместе с качеством и продом. Стиль можно двигать по одному коммиту в день.</p>
+
+    </section>
+
+    <section class="section" id="cards">
+      <div class="kicker">Повторение</div>
+      <h2 class="h2"><span class="badge">🃏</span>Карточки по FastAPI</h2>
+      <p>Шесть карточек на то, что забывается первым. Отвечай вслух, потом открывай.</p>
+
+      <div class="try">
+        <div class="try__label">Карточка 1</div>
+        <h3>Что делает <code class="inl">response_model</code> и что будет, если его убрать?</h3>
+        <details class="answer"><summary>Ответ</summary><p>Он описывает и фильтрует ответ: из возвращённого объекта уходят поля, которых нет в модели, типы приводятся к объявленным. Без него FastAPI сериализует то, что вернул обработчик, и в OpenAPI не будет схемы ответа. В «Полке» он стоит у каждого маршрута чтения.</p></details>
+      </div>
+
+      <div class="try">
+        <div class="try__label">Карточка 2</div>
+        <h3>Почему создание — <code class="inl">201</code>, а удаление — <code class="inl">204</code>?</h3>
+        <details class="answer"><summary>Ответ</summary><p><code>201 Created</code> говорит «объект создан» и обычно сопровождается телом с <code>id</code>. <code>204 No Content</code> говорит «успех, тела нет» — идеально для удаления. Вернуть при <code>204</code> словарь нельзя: тела у этого кода быть не может.</p></details>
+      </div>
+
+      <div class="try">
+        <div class="try__label">Карточка 3</div>
+        <h3>Как FastAPI кэширует зависимости и зачем <code class="inl">use_cache</code>?</h3>
+        <details class="answer"><summary>Ответ</summary><p>В пределах одного запроса результат зависимости вычисляется один раз и переиспользуется: <code class="inl">get_repo</code> вызывается однажды, даже если нужен трём параметрам. <code class="inl">use_cache=False</code> отключает это, когда нужен каждый раз новый объект.</p></details>
+      </div>
+
+      <div class="try">
+        <div class="try__label">Карточка 4</div>
+        <h3>Зачем <code class="inl">extra="forbid"</code> в схемах «Полки»?</h3>
+        <details class="answer"><summary>Ответ</summary><p>Он превращает лишнее поле в <code>422</code> вместо тихого игнорирования. Клиент сразу узнаёт об опечатке, а сервер не принимает данных, которых не понимает. Цепочка <code>loc</code> в ошибке покажет точное место.</p></details>
+      </div>
+
+      <div class="try">
+        <div class="try__label">Карточка 5</div>
+        <h3>Что произойдёт, если объявить все обработчики <code class="inl">async def</code> без <code class="inl">await</code>?</h3>
+        <details class="answer"><summary>Ответ</summary><p>Код будет выполняться в event loop, а не в threadpool. Быстрый репозиторий это переживёт, но любой блокирующий вызов внутри остановит весь сервер. Поэтому <code class="inl">async def</code> — только при наличии <code class="inl">await</code>.</p></details>
+      </div>
+
+      <div class="try">
+        <div class="try__label">Карточка 6</div>
+        <h3>Как в тесте подменить репозиторий и почему это важно?</h3>
+        <details class="answer"><summary>Ответ</summary><p><code class="inl">app.dependency_overrides[get_repo] = lambda: repo</code> — FastAPI возьмёт подмену вместо настоящей зависимости. Каждый тест получает чистый репозиторий, тесты не влияют друг на друга. Подмену нужно снимать или перезаписывать перед следующим тестом.</p></details>
+      </div>
+    </section>
+
+    <section class="section" id="retro">
+      <div class="kicker">Ретро</div>
+      <h2 class="h2"><span class="badge">🪞</span>Ретро части III</h2>
+      <p>Часть III заканчивается: от «что такое ASGI» до работающего CRUD. Отметь то, что можешь объяснить и показать в коде: не «читал и помню», а «сделаю без подсказки».</p>
+
+      <div class="checklist">
+        <label class="check"><input type="checkbox" data-check="c1"><span>Объясню, что происходит при импорте <code class="inl">app.main</code> и зачем <code class="inl">uvicorn</code>.</span></label>
+        <label class="check"><input type="checkbox" data-check="c2"><span>Различаю path-, query- и body-параметры и знаю, где какой искать.</span></label>
+        <label class="check"><input type="checkbox" data-check="c3"><span>Пишу Pydantic-схемы с ограничениями и читаю <code class="inl">422</code> по <code class="inl">loc</code>.</span></label>
+        <label class="check"><input type="checkbox" data-check="c4"><span>Понимаю <code class="inl">response_model</code>, <code class="inl">status_code</code> и <code class="inl">HTTPException</code>.</span></label>
+        <label class="check"><input type="checkbox" data-check="c5"><span>Выбираю <code class="inl">async def</code> или <code class="inl">def</code> осознанно и могу объяснить разницу.</span></label>
+        <label class="check"><input type="checkbox" data-check="c6"><span>Пишу зависимости, включая <code class="inl">yield</code>-зависимости, и понимаю их порядок.</span></label>
+        <label class="check"><input type="checkbox" data-check="c7"><span>Разделяю проект на <code class="inl">main</code>, <code class="inl">routers</code>, <code class="inl">deps</code>, <code class="inl">repo</code>, <code class="inl">models</code>.</span></label>
+        <label class="check"><input type="checkbox" data-check="c8"><span>Настраиваю middleware: request-id, время, CORS с явным списком origin.</span></label>
+        <label class="check"><input type="checkbox" data-check="c9"><span>Знаю, зачем единый формат ошибок и как его описать в OpenAPI.</span></label>
+        <label class="check"><input type="checkbox" data-check="c10"><span>«Полка» работает, проверки проходят, коммит сборки №3 на месте.</span></label>
+      </div>
+
+      <div class="quiz" data-answer="b">
+        <p class="quiz__q">Ревью показало несколько замечаний приоритета «1», а до части IV два дня. Что делать?</p>
+        <div class="quiz__opts">
+          <button class="quiz__opt" type="button" data-opt="a" data-letter="A">Идти дальше: база важнее, код потом перепишем</button>
+          <button class="quiz__opt" type="button" data-opt="b" data-letter="B">Взять в план все три, но начать с той, что подорожает после перехода на БД</button>
+          <button class="quiz__opt" type="button" data-opt="c" data-letter="C">Переписать всё сразу, пока проект маленький</button>
+          <button class="quiz__opt" type="button" data-opt="d" data-letter="D">Отложить ревью до конца курса</button>
+        </div>
+        <p class="quiz__why" hidden>Приоритет «1» — это то, что подорожает, если не сделать сейчас. Но и порядок внутри плана важен: переезд на базу сделает часть замечаний дороже, их берут первыми.</p>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 30 минут · петля</span>
+      </div>
+      <div class="task__body">
+        <p><b>Проведи ревью «Полки» и оформи план.</b> Прочитай проект по чек-листу, запусти линтер и проверки, выпиши находки, расставь приоритеты. Результат — <code class="inl">notes/retro-02.md</code>.</p>
+        <ul class="criteria">
+          <li>Все девять пунктов чек-листа пройдены; для каждого — подтверждающая команда или строка кода.</li>
+          <li><code class="inl">ruff check .</code> запущен, каждое замечание разобрано: что исправить, что заглушить и почему.</li>
+          <li>Минимум пять находок при чтении, с приоритетом 0/1/2 и объяснением «почему дорого».</li>
+          <li>План рефакторинга — таблица «шаг / что / когда», первые два шага — до дня 26.</li>
+          <li>Ретро части III: что понял, что осталось мутным, какие дни перечитать.</li>
+          <li>Ровно ноль изменений в коде: сегодня петля, а не правки.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>Чек-лист пройден формально</td><td>В ретро нет подтверждающих команд — считается непройденным</td></tr>
+              <tr><td>Линтер чист</td><td>В ретро всё равно есть находки человека: линтер не видит архитектуру</td></tr>
+              <tr><td>Находок приоритета «1» не осталось</td><td>План всё равно заполнен: есть «1» и «2» на следующую неделю</td></tr>
+              <tr><td>Код изменён во время ревью</td><td>Правка откатывается: сегодня её место в плане, а не в коммите</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать шаблон ретро</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">notes/retro-02.md</span><span class="codecard__badge">markdown</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text"># Ретро части III. FastAPI
+
+## Чек-лист
+| Пункт | Оценка | Подтверждение |
+| --- | --- | --- |
+| Слои | 2 | grep -Rn 'from \.' app --include='*.py' |
+| ... | ... | ... |
+
+## Находки
+| Где | Что | Почему дорого | Приоритет |
+| --- | --- | --- | --- |
+| repo.py | Link и LinkRead дублируют поля | ... | 1 |
+
+## План рефакторинга
+- [ ] до дня 26: ...
+- [ ] на неделе: ...
+
+## Что понял
+- ...
+## Что осталось мутным
+- ...
+
+## Числа и факты
+- проверок: 8, все прошли
+- ruff: 8 замечаний (5 B008, 1 UP017, 2 E501)
+- коммит сборки: 37bc913</code></pre>
+          </div>
+          <p>Хеш и числа будут твои. Важно, что ретро отвечает на вопрос «что делать дальше», а не только «что было».</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 4 минуты · термины части III</div>
+      <p>Назови по памяти и по одному предложению на каждое: ASGI, dependency, lifespan, response_model, extra, dependency_overrides, middleware, preflight.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>Интерфейс между сервером и приложением; функция, готовящая данные для обработчика; старт и остановка приложения; схема ответа с фильтрацией полей; запрет лишних полей в схеме; подмена зависимости в тестах; слой вокруг запроса; предварительный <code class="inl">OPTIONS</code> для CORS.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>Работающий код и хороший код — разные вещи; ревью ищет места, которые дорого менять.</li>
+        <li>Слои и импорты проверяются командой, а не на глаз: обратные стрелки — первый сигнал.</li>
+        <li>Линтер — первое ревью, но <code class="inl">B008</code> в FastAPI требует решения, а не слепого <code class="inl">noqa</code>.</li>
+        <li>Главная находка: формат ошибок не совпадает с OpenAPI; документация врёт о контракте.</li>
+        <li>План рефакторинга — по приоритету «что подорожает после перехода на БД».</li>
+        <li>Петля не пишет код: сегодня только ретро, находки и план.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 26</div>
+        <p>Часть III закрыта: «Полка» работает, ревью проведено, план на столе. Всё, что можно было понять на памяти, — понято.</p>
+        <p>Завтра начинается хранение: SQL, сервер Postgres и первые таблицы. Репозиторий в памяти станет историей, а находки ревью — списком того, что нельзя тащить в базу.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 25 · «Петля №2: ревью кода»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

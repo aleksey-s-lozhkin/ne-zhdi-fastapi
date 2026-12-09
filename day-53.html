@@ -1,0 +1,659 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 53. Стратегия тестов — Не жди</title>
+<meta name="description" content="Пирамида тестов и что не надо тестировать, pytest --cov с реальным процентом и разбором непокрытых строк, фабрики данных, изоляция тестов, параметризация и зелёный, но бесполезный тест без assert.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-53.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="День 53. Стратегия тестов — Не жди">
+<meta property="og:description" content="Пирамида тестов и что не надо тестировать, pytest --cov с реальным процентом и разбором непокрытых строк, фабрики данных, изоляция тестов, параметризация и зелёный, но бесполезный тест без assert.">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-53.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="День 53. Стратегия тестов — Не жди">
+<meta name="twitter:description" content="Пирамида тестов и что не надо тестировать, pytest --cov с реальным процентом и разбором непокрытых строк, фабрики данных, изоляция тестов, параметризация и зелёный, но бесполезный тест без assert.">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="day-53" data-part="7">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🎯</span>
+      <span class="brand__title">Не жди<small>День 53 · стратегия тестов</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>53</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 53 · Часть VII. Качество и прод</div>
+      <h1>Стратегия тестов</h1>
+      <p class="dayhead__lead">Двадцать пять зелёных тестов — это не «всё проверено», а «проверено вот это». Сегодня разбираемся, что вообще стоит тестировать: пирамида уровней, что не надо проверять за фреймворк, покрытие с реальным процентом и разбором непокрытых строк, фабрики данных и параметризация. И главное — как отличить тест, который ловит баги, от теста, который просто зелёный.</p>
+      <div class="meta">
+        <span class="chip">⏱ 35–40 минут · урок</span>
+        <span class="chip">📊 покрытие 96%</span>
+        <span class="chip">🏭 фабрики</span>
+        <span class="chip">🎯 задача: стратегия «Полки»</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Представь охрану склада. Можно поставить одного охранника у главных ворот и надеяться, что он заметит всё. А можно — сотню камер по углам, и тогда каждая смотрит за своим участком, но ни одна не видит целиком.</p>
+        <p>Тесты устроены так же. Дешёвых и точных должно быть много, дорогих и общих — мало. Если всё проверять «через браузер», прогон станет медленным и хрупким, и его перестанут запускать.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 4 минуты</div>
+      <p class="small">Три вопроса из дня 52. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Чем <code class="inl">AsyncClient</code> с <code class="inl">ASGITransport</code> отличается от запроса через uvicorn? <details><summary>Показать ответ</summary><p>Он вызывает ASGI-приложение прямо в процессе: нет порта, сети и отдельного сервера. Проверяется логика приложения, а не работа uvicorn.</p></details></li>
+        <li>Что произойдёт, если забыть <code class="inl">dependency_overrides.clear()</code>? <details><summary>Показать ответ</summary><p>Подмена останется в приложении и повлияет на следующий тест: он получит сессию предыдущего, уже закрытую. Поэтому очистка стоит после <code class="inl">yield</code> в фикстуре.</p></details></li>
+        <li>Почему тестовая база называется <code class="inl">polka_test</code>, а не <code class="inl">polka</code>? <details><summary>Показать ответ</summary><p>Потому что тесты чистят таблицы <code class="inl">TRUNCATE</code>. Попади очистка в рабочую базу — закладки читателя исчезнут.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="pyramid">
+      <div class="kicker">Уровни</div>
+      <h2 class="h2"><span class="badge">🔺</span>Пирамида: что чем проверять</h2>
+      <p>Тесты делят на три уровня по «расстоянию» от кода. Юнит-тест вызывает одну функцию и проверяет её результат. Интеграционный проходит через несколько слоёв: маршрут, зависимость, база. Сквозной (end-to-end) поднимает всё приложение и ходит в него как настоящий клиент.</p>
+
+      <div class="term">
+        <div class="term__word">Пирамида тестов</div>
+        <p>Правило пропорций: много быстрых юнит-тестов внизу, меньше интеграционных в середине, совсем мало сквозных наверху. Чем выше уровень, тем дороже тест и тем больше причин у него упасть не по делу.</p>
+        <p class="term__example">Фундамент, стены и крыша: если начать дом с крыши, она будет держаться на честном слове.</p>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Уровень</th><th>Что проверяет</th><th>Пример в «Полке»</th><th>Скорость</th></tr></thead>
+          <tbody>
+            <tr><td>Юнит</td><td>одна функция, без базы и сети</td><td><code class="inl">hash_password</code> и <code class="inl">verify_password</code>; длина и формат токена</td><td>миллисекунды</td></tr>
+            <tr><td>Интеграция</td><td>маршрут + зависимости + тестовая база</td><td>25 тестов из дня 52: права, CRUD, ошибки</td><td>секунды на весь набор</td></tr>
+            <tr><td>Сквозной</td><td>реальный сервер, иногда браузер</td><td>сценарий «вошёл, создал, увидел в списке» через uvicorn</td><td>десятки секунд</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>У «Полки» сейчас перекос в середину: почти всё — интеграционные тесты через <code class="inl">ASGITransport</code>. Это честный и удобный уровень для API, но два вида проверок стоит спустить вниз, в юниты. Первый — безопасность: <code class="inl">hash_password</code> и <code class="inl">verify_password</code> можно проверить без базы, и это будет быстрее в сотни раз. Второй — вычисления: количество страниц в пагинации <code class="inl">(total + limit - 1) // limit</code> проверяется чистой функцией, без запросов.</p>
+
+      <p>А наверх подниматься почти незачем. Сквозной тест «через uvicorn» проверяет то же самое, что интеграционный, но добавляет порт, процесс и таймауты. Держим один-два таких для дымовой проверки — и хватит.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Правило трёх вопросов</div>
+        <p>Прежде чем писать тест, спроси: что сломается, если этот код испортить? Увидит ли тест поломку? Не проверяет ли он чужую библиотеку? Если на первый вопрос нет ответа — тест не нужен. Если на второй «нет» — тест бесполезен. Если на третий «да» — тест чужой.</p>
+      </div>
+    </section>
+
+    <section class="section" id="what-not">
+      <div class="kicker">Границы</div>
+      <h2 class="h2"><span class="badge">🚫</span>Что не надо тестировать</h2>
+      <p>Самая частая ошибка новичка — тестировать фреймворк. «Проверю, что FastAPI вернёт 422 на неверный JSON» — это проверит Pydantic, а не ваш код. Если завтра выйдет новая версия библиотеки, тест упадёт, хотя приложение работало правильно.</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Не тестируем</th><th>Почему</th><th>Тестируем вместо этого</th></tr></thead>
+          <tbody>
+            <tr><td>разбор JSON и валидацию полей</td><td>это Pydantic</td><td>что ваш обработчик получает провалидированные данные и правильно на них реагирует</td></tr>
+            <tr><td>маршрутизацию и коды 405</td><td>это FastAPI</td><td>что единый обработчик ошибок превращает 405 в <code class="inl">{"error": {...}}</code></td></tr>
+            <tr><td>SQL-запросы к Postgres</td><td>это SQLAlchemy и Postgres</td><td>что чужую ссылку нельзя прочитать и изменить</td></tr>
+            <tr><td>пароль целиком (что хеш не равен паролю)</td><td>это argon2</td><td>что <code class="inl">verify_password</code> возвращает <code class="inl">True</code> для верного пароля и <code class="inl">False</code> для неверного</td></tr>
+            <tr><td>что Redis получил задачу</td><td>это arq</td><td>что создание ссылки поставило задачу в очередь (подменённая функция вызвана с нужным id)</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Граница проходит по вашему коду и вашим правилам. Владение ссылкой, формат ошибки, ротация refresh-токена, лимиты пагинации — это ваша логика, её и проверяем. «FastAPI вызывает обработчик» — не ваша.</p>
+
+      <p>Отдельный случай — методы, которые просто перекладывают данные. Геттер, возвращающий поле, тестировать незачем: он либо работает, либо не компилируется. А вот метод, который меняет состояние и принимает решение, — тестировать нужно.</p>
+    </section>
+
+    <section class="section" id="coverage">
+      <div class="kicker">Покрытие</div>
+      <h2 class="h2"><span class="badge">📊</span>Сколько кода выполнилось</h2>
+      <p>Покрытие отвечает на вопрос «какие строки приложения выполнились хотя бы раз за прогон». Запускается одной добавкой к команде: <code class="inl">--cov=app</code> говорит, что считать, <code class="inl">--cov-report=term-missing</code> — печатать таблицу и номера непокрытых строк.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal: покрытие до доработки</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ pytest --cov=app --cov-report=term-missing
+..................................                                       [100%]
+
+================================ tests coverage ================================
+_______________ coverage: platform darwin, python 3.15.2-final-0 _______________
+
+Name                      Stmts   Miss  Cover   Missing
+-------------------------------------------------------
+app/config.py                 9      0   100%
+app/db.py                     8      2    75%   12-13
+app/errors.py                26      3    88%   54-56
+app/main.py                  22      1    95%   13
+app/orm.py                   33      0   100%
+app/routers/__init__.py       0      0   100%
+app/routers/auth.py          79      4    95%   88, 130-131, 134
+app/routers/links.py         47      1    98%   87
+app/schemas.py               22      0   100%
+app/security.py              23      0   100%
+app/tasks.py                 10      5    50%   9, 13-17
+-------------------------------------------------------
+TOTAL                       279     16    94%
+============================== 34 passed in 3.11s ==============================</code></pre>
+      </div>
+
+      <p>Читается так: <code class="inl">Stmts</code> — сколько инструкций в файле, <code class="inl">Miss</code> — сколько не выполнилось, <code class="inl">Cover</code> — доля выполненных, <code class="inl">Missing</code> — номера строк. Тридцать четыре теста: двадцать пять из дня 52 плюс девять параметризованных, о которых ниже.</p>
+
+      <p>94% звучит прилично, но процент сам по себе ничего не значит. Полезны именно <code class="inl">Missing</code>: это карта, куда ещё не заходили тесты. Разберём её по строкам.</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Строки</th><th>Что там</th><th>Что делать</th></tr></thead>
+          <tbody>
+            <tr><td><code class="inl">db.py 12–13</code></td><td>тело <code class="inl">get_session</code></td><td>ничего: в тестах зависимость подменена, боевой путь проверяется интеграционно</td></tr>
+            <tr><td><code class="inl">errors.py 54–56</code></td><td>обработчик <code class="inl">Exception</code> → 500</td><td>осознанно: нужен маршрут-провокатор, которого в приложении нет</td></tr>
+            <tr><td><code class="inl">main.py 13</code></td><td><code class="inl">yield</code> в <code class="inl">lifespan</code></td><td>ничего: <code class="inl">ASGITransport</code> не запускает lifespan — знаем и помним</td></tr>
+            <tr><td><code class="inl">auth.py 88, 130–131, 134</code></td><td>refresh без cookie; битый токен; удалённый пользователь</td><td>закрыть: это настоящие дыры, а не особенности</td></tr>
+            <tr><td><code class="inl">links.py 87</code></td><td>PATCH со сменой url</td><td>дёшево добавить, но не горит</td></tr>
+            <tr><td><code class="inl">tasks.py 9, 13–17</code></td><td>воркер arq и постановка задачи в Redis</td><td>50% — нормально: тесты подменяют эту функцию</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Вот что важно понять: <b>не все непокрытые строки одинаковы</b>. Одни — «здесь нет смысла», другие — «здесь мы забыли». Отличить их — и есть стратегия. Строки <code class="inl">db.py</code> и <code class="inl">main.py</code> не выполнятся в этих тестах никогда — и это не повод тащить сюда настоящий сервер. А в <code class="inl">auth.py</code> пропущены сценарии, которые клиент однажды пришлёт: браузер без cookie, испорченный токен, токен удалённого пользователя.</p>
+
+      <p>Закрываем дыры тремя тестами: битый токен (два варианта через параметризацию), токен удалённого пользователя и refresh без cookie. Это четыре новых случая. Прогон после доработки:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal: покрытие после доработки</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ pytest --cov=app --cov-report=term-missing
+......................................                                   [100%]
+
+Name                      Stmts   Miss  Cover   Missing
+-------------------------------------------------------
+app/config.py                 9      0   100%
+app/db.py                     8      2    75%   12-13
+app/errors.py                26      3    88%   54-56
+app/main.py                  22      1    95%   13
+app/orm.py                   33      0   100%
+app/routers/__init__.py       0      0   100%
+app/routers/auth.py          79      0   100%
+app/routers/links.py         47      1    98%   87
+app/schemas.py               22      0   100%
+app/security.py              23      0   100%
+app/tasks.py                 10      5    50%   9, 13-17
+-------------------------------------------------------
+TOTAL                       279     12    96%
+============================== 38 passed in 3.73s ==============================</code></pre>
+      </div>
+
+      <p>Плюс четыре случая, плюс два процента. Не гоняемся за сотней: оставшиеся строки — не забывчивость, а осознанный выбор. Хороший порог для «Полки» — <code class="inl">--cov-fail-under=90</code> и локально, и в CI: ниже девяноста — красный шаг, выше — идём дальше. Завтра закрепим этот порог в workflow.</p>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Покрытие легко подделать</div>
+        <p>Строка считается покрытой, если выполнилась, — неважно, что после неё не проверяли. Тест, который вызывает функцию и ничего не утверждает, поднимает процент и не ловит ни одного бага. Поэтому покрытие смотрят вместе с качеством тестов, а не вместо него.</p>
+      </div>
+    </section>
+
+    <section class="section" id="factories">
+      <div class="kicker">Данные</div>
+      <h2 class="h2"><span class="badge">🏭</span>Фабрики: тестовые данные в одну строку</h2>
+      <p>Половина теста — это подготовка данных. Если каждый тест будет сам собирать <code class="inl">UserRow</code> с хешем пароля и <code class="inl">LinkRow</code> с семью полями, тесты станут длиннее проверок. Фабрика — маленькая функция с разумными значениями по умолчанию и возможностью переопределить нужное.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">tests/factories.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from app.orm import LinkRow, UserRow
+from app.security import hash_password
+
+DEFAULT_PASSWORD = "correct-horse"
+
+
+async def make_user(
+    session,
+    email: str = "anna@example.com",
+    password: str = DEFAULT_PASSWORD,
+    is_active: bool = True,
+) -&gt; UserRow:
+    user = UserRow(
+        email=email,
+        password_hash=hash_password(password),
+        is_active=is_active,
+    )
+    session.add(user)
+    await session.commit()
+    await session.refresh(user)
+    return user
+
+
+async def make_link(
+    session,
+    owner_id: int,
+    url: str = "https://example.com/article",
+    title: str = "Статья",
+    description: str | None = None,
+    tags: list[str] | None = None,
+    is_public: bool = False,
+) -&gt; LinkRow:
+    link = LinkRow(
+        url=url,
+        title=title,
+        description=description,
+        tags=tags or [],
+        is_public=is_public,
+        owner_id=owner_id,
+    )
+    session.add(link)
+    await session.commit()
+    await session.refresh(link)
+    return link</code></pre>
+      </div>
+
+      <p>В тесте это выглядит так: обычный пользователь — <code class="inl">await make_user(session)</code>, второй — <code class="inl">await make_user(session, email="boris@example.com")</code>, публичная чужая ссылка — <code class="inl">await make_link(session, owner_id=other.id, is_public=True)</code>. Подготовка занимает строку, а тест читается как сценарий.</p>
+
+      <div class="term">
+        <div class="term__word">Фабрика данных</div>
+        <p>Функция, создающая объект в базе с типичными значениями и параметрами для исключений. Не путать с фикстурой: фикстура — «что нужно тесту», фабрика — «как это собрать»; фабрику можно вызвать дважды, фикстура чаще одна.</p>
+        <p class="term__example">Конструктор «собери сам»: детали уже в коробке, но цвет и размер выбираешь ты.</p>
+      </div>
+
+      <p>Почему не готовить пользователя через API? Потому что <code class="inl">/auth/register</code> считает argon2 — это сотни миллисекунд на каждого. Через фабрику хеш тоже считается, но без HTTP, и тест не зависит от того, работает ли регистрация. А вот токен в <code class="inl">auth_headers</code> добывается настоящим входом: там важно проверить именно путь логина.</p>
+    </section>
+
+    <section class="section" id="isolation">
+      <div class="kicker">Изоляция</div>
+      <h2 class="h2"><span class="badge">🧼</span>Каждый тест начинает с чистой базы</h2>
+      <p>Тест обязан проходить в одиночку и в любом порядке. Это не философия, а практика: упавший тест запускают отдельно, и если он зелёный только после соседа, отладка превращается в угадайку. В «Полке» изоляцию даёт очистка после каждого теста.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">tests/conftest.py · очистка</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@pytest_asyncio.fixture(autouse=True)
+async def clean_tables(engine):
+    yield
+    async with engine.begin() as conn:
+        await conn.execute(
+            text("TRUNCATE links, refresh_tokens, users RESTART IDENTITY CASCADE")
+        )</code></pre>
+      </div>
+
+      <p>Проверка простая: сначала один тест, потом весь файл, потом весь набор — результат одинаковый. Вот реальный прогон одиночного теста из середины набора и параметризованной группы:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ pytest -q tests/test_links.py::test_get_own_link
+.                                                                        [100%]
+1 passed in 0.11s
+
+$ pytest -q -k "pagination"
+.....                                                                    [100%]
+5 passed, 33 deselected in 0.64s</code></pre>
+      </div>
+
+      <p>Есть второй способ — откатывать транзакцию после каждого теста, а не чистить таблицы. Он быстрее, но требует аккуратности с коммитами внутри приложения:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вариант: транзакция на тест</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@pytest_asyncio.fixture
+async def session(engine):
+    async with engine.connect() as conn:
+        trans = await conn.begin()
+        session = AsyncSession(bind=conn, expire_on_commit=False)
+        yield session
+        await session.close()
+        await trans.rollback()</code></pre>
+      </div>
+
+      <p>Для «Полки» оставили <code class="inl">TRUNCATE</code>: на десятках тестов разница не видна, зато нет сюрпризов с <code class="inl">commit()</code> внутри обработчиков. Правило простое: выбери один способ и не смешивай. Смешение — верный путь к тестам, которые «иногда падают».</p>
+    </section>
+
+    <section class="section" id="parametrize">
+      <div class="kicker">Параметризация</div>
+      <h2 class="h2"><span class="badge">🔁</span>Один тест — девять случаев</h2>
+      <p>Проверять пять вариантов плохого url копипастой — это пять почти одинаковых функций. <code class="inl">@pytest.mark.parametrize</code> позволяет написать тело один раз, а варианты передать списком. Каждый вариант запускается как отдельный тест, со своим именем и своим результатом.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">tests/test_links.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@pytest.mark.parametrize(
+    "url",
+    [
+        "not-a-url",
+        "example.com",
+        "ftp://example.com/file",
+        "http://",
+        "https://exa mple.com",
+    ],
+)
+async def test_create_link_rejects_bad_url(client, auth_headers, url):
+    response = await client.post(
+        "/links", headers=auth_headers, json={"url": url, "title": "x"}
+    )
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "validation_error"</code></pre>
+      </div>
+
+      <p>Внутри тела параметризованного теста нельзя ставить <code class="inl">if</code> «для этого случая другое ожидание» — это значит, что случаи разные и тестов должно быть два. Параметризация хороша для одинаковой проверки с разными входными данными. Вот реальный вывод: пять случаев, пять строк отчёта.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ pytest -vv tests/test_links.py::test_create_link_rejects_bad_url
+collecting ... collected 5 items
+
+tests/test_links.py::test_create_link_rejects_bad_url[not-a-url] PASSED  [ 20%]
+tests/test_links.py::test_create_link_rejects_bad_url[example.com] PASSED [ 40%]
+tests/test_links.py::test_create_link_rejects_bad_url[ftp://example.com/file] PASSED [ 60%]
+tests/test_links.py::test_create_link_rejects_bad_url[http://] PASSED    [ 80%]
+tests/test_links.py::test_create_link_rejects_bad_url[https://exa mple.com] PASSED [100%]
+
+============================== 5 passed in 0.39s ===============================</code></pre>
+      </div>
+
+      <p>Имена в квадратных скобках — это id параметра. По ним видно, какой именно случай упал, и можно запустить один: <code class="inl">-k "ftp"</code>. Вторая параметризация в наборе проверяет пагинацию: четыре комбинации <code class="inl">limit</code> и <code class="inl">offset</code> с разным числом элементов в ответе. Вместе они дали девять тестов из одного дня 52.</p>
+    </section>
+
+    <section class="section" id="green-useless">
+      <div class="kicker">Ловушка</div>
+      <h2 class="h2"><span class="badge">🟢</span>Зелёный, но бесполезный</h2>
+      <p>Самый опасный тест — тот, что всегда зелёный. Он выглядит как работа, занимает место в отчёте и не ловит ничего. Вот настоящий пример из эксперимента: тест на удаление ссылки, в котором забыли <code class="inl">assert</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Бесполезный тест</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">async def test_delete_link(client, session, user, auth_headers):
+    link = await make_link(session, owner_id=user.id)
+    await client.delete(f"/links/{link.id}", headers=auth_headers)</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ pytest tests/test_useless.py
+.                                                                        [100%]
+1 passed in 0.14s</code></pre>
+      </div>
+
+      <p>Зелёный. А теперь проверим, что он действительно ничего не проверяет: убираем из обработчика само удаление — <code class="inl">DELETE</code> отвечает <code class="inl">204</code>, но строка остаётся в базе. Настоящий тест это поймает, бесполезный — нет.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal: код сломан, а «тест» зелёный</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ pytest tests/test_useless.py
+.                                                                        [100%]
+1 passed in 0.16s
+
+$ pytest -q --tb=short tests/test_links.py -k delete_own
+F                                                                        [100%]
+=================================== FAILURES ===================================
+_____________________________ test_delete_own_link _____________________________
+
+tests/test_links.py:77: in test_delete_own_link
+    assert again.status_code == 404
+E   assert 200 == 404
+E    +  where 200 = &lt;Response [200 OK]&gt;.status_code
+=========================== short test summary info ============================
+FAILED tests/test_links.py::test_delete_own_link - assert 200 == 404</code></pre>
+      </div>
+
+      <p>Настоящий тест упал, бесполезный — остался зелёным. Лечится добавлением проверки: код ответа <b>и</b> состояние после запроса. Тест должен проверять не «запрос не упал», а результат.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Починенный тест</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">async def test_delete_link(client, session, user, auth_headers):
+    link = await make_link(session, owner_id=user.id)
+    response = await client.delete(f"/links/{link.id}", headers=auth_headers)
+    assert response.status_code == 204
+    again = await client.get(f"/links/{link.id}", headers=auth_headers)
+    assert again.status_code == 404</code></pre>
+      </div>
+
+      <p>Починенный тест на сломанном коде падает ровно там, где должен: <code class="inl">tests/test_useless.py:9: assert 200 == 404</code>. После эксперимента файл убрали — в наборе остался настоящий <code class="inl">test_delete_own_link</code> с теми же двумя проверками.</p>
+
+      <div class="term">
+        <div class="term__word">assert</div>
+        <p>Утверждение, которое обязано быть истинным. Если выражение ложно, тест падает и печатает, что с чем сравнивали. Хороший тест — это несколько assert про код ответа и тело; тест без assert проверяет только отсутствие исключения.</p>
+        <p class="term__example">Не «дошёл до кассы», а «дошёл, чек на нужную сумму, сдача верная».</p>
+      </div>
+    </section>
+
+    <section class="section" id="priority">
+      <div class="kicker">Приоритеты</div>
+      <h2 class="h2"><span class="badge">🥇</span>Что тестировать в первую очередь</h2>
+      <p>Время на тесты всегда ограничено. Если завтра релиз, а тестов нет, не начинайте с геттеров. Порядок примерно такой: сначала то, где ошибка дороже всего, потом то, что ломается чаще.</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Приоритет</th><th>Что</th><th>Почему</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><td>аутентификация и права: 401, чужой id → 404, свои ссылки видны только себе</td><td>ошибка здесь — утечка данных</td></tr>
+            <tr><td>2</td><td>контракт ошибок и валидация: формат <code class="inl">{"error": ...}</code>, <code class="inl">fields</code></td><td>клиент разбирает ответ и не должен падать от нового кода ошибки</td></tr>
+            <tr><td>3</td><td>необратимое: удаление, ротация refresh, logout</td><td>ошибку не откатишь, данные уже ушли</td></tr>
+            <tr><td>4</td><td>баги, которые уже были</td><td>регрессия возвращается чаще, чем появляется новая</td></tr>
+            <tr><td>5</td><td>фон, кэш, очередь</td><td>сложнее всего тестировать, лучше после базы</td></tr>
+            <tr><td>6</td><td>сквозные сценарии, UI</td><td>дорого и хрупко; один дымовой тест</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Для «Полки» правило звучит так: <b>двадцать тестов на права важнее двухсот на геттеры</b>. Завтра закрепим этот порог в CI, но суть не в цифре: если тест не может упасть от реальной поломки, его не должно быть.</p>
+
+      <p>И ещё: тесты — документация. Новый человек в проекте читает <code class="inl">test_links.py</code> и понимает, что чужой <code class="inl">link_id</code> — это <code class="inl">404</code>, а не <code class="inl">403</code>. Если из теста это непонятно, тест написан плохо.</p>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Руками</div>
+      <h2 class="h2"><span class="badge">🧪</span>Лаборатория: от 94% к осознанным 96%</h2>
+      <p>Продолжаем проект с тестами дня 52. Все команды — из корня <code class="inl">polka</code>, тестовая база — <code class="inl">polka_test</code> на порту 5544, рядом с рабочей.</p>
+      <ol>
+        <li>Прогони <code class="inl">pytest --cov=app --cov-report=term-missing</code>. Запиши свой <code class="inl">TOTAL</code> — у тебя он почти наверняка отличается.</li>
+        <li>Выпиши все номера из <code class="inl">Missing</code> и напротив каждого решения: «закрыть», «неважно», «подменить в тесте».</li>
+        <li>Добавь параметризацию для плохих url — пять случаев из карточки. Убедись, что в <code class="inl">-vv</code> появились имена в квадратных скобках.</li>
+        <li>Закрой тесты на битый токен и удалённого пользователя. У тебя должны вырасти <code class="inl">app/routers/auth.py</code> и общий процент.</li>
+        <li>Напиши тест на удаление без <code class="inl">assert</code>, прогони, обрадуйся зелёному. Потом добавь в обработчик удаления «забытье» <code class="inl">await session.delete(row)</code> — и убедись, что настоящий тест краснеет, а бесполезный нет. Верни код обратно.</li>
+        <li>Добавь в команду <code class="inl">--cov-fail-under=90</code> и проверь: <code class="inl">pytest --cov=app --cov-fail-under=90</code> завершается с кодом 0.</li>
+        <li>Закомментируй очистку <code class="inl">clean_tables</code> и прогони весь набор дважды подряд. Если тесты остались зелёными — очистка пока не нужна только потому, что данные не мешают; добавь тест, который создаёт пользователя с тем же email, и увидишь, зачем она.</li>
+      </ol>
+      <p>Ориентир после лаборатории: <b>38 passed, TOTAL 96%</b>. Проценты у тебя будут свои — это нормально; важно, что каждое пропущенное место объяснено.</p>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что портит стратегию</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ Покрытие как цель</div>
+          <div class="error-card__row"><b>Причина:</b> гонятся за 100% и пишут тесты без assert — процент растёт, баги проходят мимо.</div>
+          <div class="error-card__row"><b>Лечение:</b> порог 90% и правило «каждый тест проверяет код ответа и тело». Непокрытые строки объясняют, а не прячут.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Моки вместо поведения</div>
+          <div class="error-card__row"><b>Причина:</b> тест проверяет, что мок вызван с нужными аргументами, но приложение при этом может отдавать клиенту неправильный ответ.</div>
+          <div class="error-card__row"><b>Лечение:</b> мок ставят на границу с внешним миром (Redis, чужой HTTP), а проверяют результат, который видит клиент.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Тесты зависят от порядка</div>
+          <div class="error-card__row"><b>Причина:</b> нет очистки, и тест «список пуст» проходит только первым по счёту.</div>
+          <div class="error-card__row"><b>Лечение:</b> очистка после каждого теста и проверка «одиночный запуск из середины набора».</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Всё через сквозные тесты</div>
+          <div class="error-card__row"><b>Причина:</b> прогон идёт минуты, падения нестабильны, разработчик перестаёт запускать тесты локально.</div>
+          <div class="error-card__row"><b>Лечение:</b> основа — интеграционные тесты через ASGITransport; сквозных один-два на дым.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Тест проверяет фреймворк</div>
+          <div class="error-card__row"><b>Причина:</b> «Pydantic вернёт 422» — это правда, но она не про ваш код и сломается при обновлении.</div>
+          <div class="error-card__row"><b>Лечение:</b> проверяйте свой контракт: что обработчик ошибок отдаёт <code class="inl">error.fields</code>, что чужой объект — <code class="inl">404</code>.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 35 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Составь стратегию тестов «Полки» и доведи набор до 38 зелёных.</b> Нужен не просто процент, а карта: что проверяем юнитами, что интеграцией, что осознанно не проверяем.</p>
+        <ul class="criteria">
+          <li>Параметризация для двух групп: плохие url (5 случаев) и пагинация (4 комбинации).</li>
+          <li>Закрыты дыры из отчёта покрытия: битый токен, пользователь удалён/заблокирован, refresh без cookie.</li>
+          <li><code class="inl">tests/factories.py</code> с <code class="inl">make_user</code> и <code class="inl">make_link</code>; тесты используют фабрики, а не собирают ORM вручную.</li>
+          <li>Изоляция проверена: одиночный тест из середины набора проходит; повторный прогон даёт тот же результат.</li>
+          <li>В наборе нет тестов без assert и тестов на чужую библиотеку.</li>
+          <li>Итог: <code class="inl">pytest --cov=app --cov-report=term-missing --cov-fail-under=90</code> — зелёный, непокрытые строки объяснены в <code class="inl">notes/tests-strategy.md</code>.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>параметризация плохих url</td><td>5 отдельных тестов, у каждого своё имя в отчёте</td></tr>
+              <tr><td>пагинация: limit=1, limit=100, offset за краем</td><td>верное число элементов, <code>total</code> не меняется</td></tr>
+              <tr><td>битый Bearer-токен</td><td><code>401</code>, <code>error.code = unauthorized</code></td></tr>
+              <tr><td>refresh без cookie</td><td><code>401</code>, без запроса в базу</td></tr>
+              <tr><td>удаление ссылки</td><td><code>204</code>, затем <code>GET</code> → <code>404</code></td></tr>
+              <tr><td>повторный прогон набора</td><td>те же 38 passed, без сюрпризов</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">tests/test_links.py · параметризация пагинации</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">@pytest.mark.parametrize(
+    ("limit", "offset", "items"),
+    [(1, 0, 1), (10, 0, 3), (10, 3, 0), (100, 0, 3)],
+)
+async def test_pagination_pages(
+    client, session, user, auth_headers, limit, offset, items
+):
+    for i in range(3):
+        await make_link(session, owner_id=user.id, title=f"Ссылка {i}")
+    response = await client.get(
+        f"/links?limit={limit}&amp;offset={offset}", headers=auth_headers
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 3
+    assert len(body["items"]) == items</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">tests/test_auth.py · дыры из покрытия</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">from app.security import create_access_token
+
+
+@pytest.mark.parametrize("token", ["abc.def.ghi", "not-a-jwt-at-all"])
+async def test_broken_token_is_unauthorized(client, token):
+    response = await client.get(
+        "/auth/me", headers={"Authorization": f"Bearer {token}"}
+    )
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "unauthorized"
+
+
+async def test_token_of_deleted_user_is_unauthorized(client):
+    token = create_access_token(9999)
+    response = await client.get(
+        "/auth/me", headers={"Authorization": f"Bearer {token}"}
+    )
+    assert response.status_code == 401
+
+
+async def test_refresh_without_cookie_is_unauthorized(client):
+    response = await client.post("/auth/refresh")
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "unauthorized"</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Проверка</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-bash">$ pytest -q
+......................................                                   [100%]
+38 passed in 3.73s
+
+$ pytest --cov=app --cov-report=term-missing --cov-fail-under=90
+TOTAL                       279     12    96%
+============================== 38 passed in 3.73s ==============================</code></pre>
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 3 минуты · подбери уровень</div>
+      <p>Для каждого случая назови уровень (юнит / интеграция / не тестировать): (1) <code class="inl">verify_password</code> с верным паролем; (2) <code class="inl">GET /links</code> без токена; (3) FastAPI сам вернёт <code>405</code> на неверный метод; (4) чужой <code class="inl">link_id</code> → <code>404</code>; (5) Pydantic отклонит email без собаки; (6) количество страниц в пагинации.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>(1) юнит; (2) интеграция; (3) не тестировать — это фреймворк, а вот единый формат 405 в <code class="inl">errors.py</code> — интеграция; (4) интеграция; (5) не тестировать — это Pydantic, но что свой обработчик отдаёт <code class="inl">fields</code>, — интеграция; (6) юнит.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>Пирамида: много быстрых юнитов, меньше интеграционных, один-два сквозных.</li>
+        <li>Не тестируй фреймворк и чужие библиотеки — тестируй свои правила и контракты.</li>
+        <li><code class="inl">--cov-report=term-missing</code> показывает не процент, а карту непокрытых строк.</li>
+        <li>Непокрытая строка — не всегда ошибка: различай «осознанно» и «забыли».</li>
+        <li>Фабрики сокращают подготовку данных до одной строки; токен добывается настоящим входом.</li>
+        <li>Изоляция: одиночный тест из середины набора обязан проходить.</li>
+        <li>Параметризация заменяет копипасту; тест без assert — это не тест, даже если он зелёный.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 54</div>
+        <p>Тесты зелёные, покрытие осознанное. Но пока всё держится на том, что разработчик сам вспомнит запустить <code class="inl">pytest</code> перед коммитом. А если не вспомнит?</p>
+        <p>Завтра — линтеры и CI: <code class="inl">ruff</code> и <code class="inl">mypy</code> с реальным числом замечаний, <code class="inl">pre-commit</code> и GitHub Actions, который прогоняет те же команды на чистой машине. Красный шаг блокирует слияние — и «у меня работает» перестаёт быть аргументом.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 53 · «Стратегия тестов»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

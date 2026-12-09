@@ -1,0 +1,617 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 46. Пароли — Не жди</title>
+<meta name="description" content="Пароли в сервисе: зачем хеш и соль, почему sha256/md5 не годятся, argon2id и его параметры, pwdlib PasswordHash.recommended(), реальный замер verify, константное сравнение, POST /auth/register с EmailStr и min_length=8, что хранится в БД и что отдаём наружу.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-46.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="День 46. Пароли — Не жди">
+<meta property="og:description" content="Пароли в сервисе: зачем хеш и соль, почему sha256/md5 не годятся, argon2id и его параметры, pwdlib PasswordHash.recommended(), реальный замер verify, константное сравнение, POST /auth/register с EmailStr и min_length=8, что хранится в БД и что отдаём наружу.">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-46.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="День 46. Пароли — Не жди">
+<meta name="twitter:description" content="Пароли в сервисе: зачем хеш и соль, почему sha256/md5 не годятся, argon2id и его параметры, pwdlib PasswordHash.recommended(), реальный замер verify, константное сравнение, POST /auth/register с EmailStr и min_length=8, что хранится в БД и что отдаём наружу.">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="day-46" data-part="6">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 46 · пароли</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>46</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 46 · Часть VI. Аутентификация</div>
+      <h1>Пароли</h1>
+      <p class="dayhead__lead">В «Полке v3» не было пользователей: одна полка на всех. Часть VI начинается с людей, а у людей есть пароли. Первое правило сервиса — пароль не хранят, хранят только его отпечаток, по которому нельзя восстановить сам пароль. Сегодня сделаем это правильно и проверим живьём.</p>
+      <div class="meta">
+        <span class="chip">⏱ 35–40 минут · урок</span>
+        <span class="chip">🔑 argon2id</span>
+        <span class="chip">🧪 хеш и соль</span>
+        <span class="chip">🎯 задача: /auth/register</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>У меня в журнале записаны гости, но не их лица — только отпечатки ладоней. По отпечатку я могу сказать «свой», но не могу нарисовать ладонь заново.</p>
+        <p>Если журнал украдут, у вора останутся отпечатки, а не гости. Хранить сам пароль — как держать в журнале живого гостя.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Три вопроса из конца части V. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Почему фоновая задача теряется при рестарте? <details><summary>Показать ответ</summary><p><code class="inl">BackgroundTasks</code> живёт в памяти процесса. Процесс перезапустился — список задач исчез, а строка в БД осталась со статусом <code class="inl">pending</code>.</p></details></li>
+        <li>Что даёт очередь на Redis? <details><summary>Показать ответ</summary><p>Задача хранится отдельно от процесса, переживает рестарт приложения и повторяется по <code class="inl">max_tries</code>.</p></details></li>
+        <li>Что случится, если пароль хранить в открытом виде, а БД утечёт? <details><summary>Показать ответ</summary><p>Все пароли сразу станут известны, включая те, которые пользователи используют на других сайтах. Это и есть причина, по которой нужен хеш.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="why">
+      <div class="kicker">Основы</div>
+      <h2 class="h2"><span class="badge">🔐</span>Почему нельзя хранить пароль</h2>
+      <p>Пароль нужен только для проверки «это тот же человек?». Для проверки годится отпечаток: сохраняем хеш, при входе считаем хеш от введённого пароля и сравниваем. Сервер никогда не знает сам пароль — и не может его выдать, даже если очень попросят.</p>
+      <p>База с хешами всё равно опасна: утечка даёт атакующему список отпечатков. Поэтому важно, чтобы отпечаток было дорого превратить обратно в пароль. Обычные быстрые хеши для этого не годятся.</p>
+
+      <p>Не путай три вещи: кодирование (base64) обратимо и ничего не скрывает, шифрование обратимо с ключом, хеширование необратимо. Для пароля подходит только третье: серверу не нужен сам пароль, ему достаточно уметь сравнить отпечатки. Всё остальное рано или поздно означает, что пароль можно достать.</p>
+
+      <div class="term">
+        <div class="term__word">Хеш</div>
+        <p>Необратимое преобразование: из пароля получается строка фиксированного вида, а из строки пароль не восстанавливается.</p>
+        <p class="term__example">Отпечаток ладони: по нему узнают гостя, но ладонь по отпечатку не рисуют.</p>
+      </div>
+
+      <p>Возьмём <code class="inl">sha256</code>. На современной видеокарте таких хешей считают миллиарды в секунду, а значит, перебрать миллионы популярных паролей — дело минут. На этой машине 1000 хешей sha256 заняли <b>0.0003 с</b>, тогда как одна проверка argon2id — <b>0.023 с</b>. Разница примерно в 87 000 раз, и она не в пользу атакующего.</p>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Алгоритм</th><th>Скорость подбора</th><th>Годится для паролей</th></tr></thead>
+          <tbody>
+            <tr><td><code>md5</code></td><td>миллиарды в секунду</td><td>нет, сломан</td></tr>
+            <tr><td><code>sha256</code></td><td>миллионы–миллиарды в секунду</td><td>нет, слишком быстрый</td></tr>
+            <tr><td><code>bcrypt</code></td><td>десятки тысяч в секунду</td><td>да, но есть ограничение на длину</td></tr>
+            <tr><td><code>argon2id</code></td><td>десятки–сотни в секунду</td><td>да, рекомендуемый</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="term">
+        <div class="term__word">Соль</div>
+        <p>Случайная строка, которая добавляется к паролю перед хешированием и хранится рядом с хешем. Уникальна для каждой записи, поэтому одинаковые пароли дают разные хеши.</p>
+        <p class="term__example">Печать ресторана на визитке: даже одинаковые визитки разных гостей отличаются.</p>
+      </div>
+
+      <p>Соль убивает главное оружие атакующего — заранее посчитанные таблицы: один и тот же пароль с разными солями даёт разные хеши, и таблица становится бесполезной. Проверим: два хеша одного и того же пароля не совпадают.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">первый:  $argon2id$v=19$m=65536,t=3,p=4$neeApQT8t59xExlmVHySeA$54TYpYIawfxSySKGkHJVkpQ0yT95QmriPuTCeItN4DQ
+второй:  $argon2id$v=19$m=65536,t=3,p=4$KCfZ8qwH6CEu847+5pe9iA$Z8cPGHmH4gYdKYFDXK86KUCTxAlXjdZjQc7gpwmRXRs
+хеши равны: False
+соль #1: neeApQT8t59xExlmVHySeA
+соль #2: KCfZ8qwH6CEu847+5pe9iA</code></pre>
+      </div>
+
+      <p>В строке видно устройство формата: <code class="inl">$argon2id$v=19$m=65536,t=3,p=4$соль$хеш</code>. Все параметры записаны прямо в хеш, поэтому при проверке серверу не нужно брать их из конфига. Поменяем параметры — старые хеши продолжат проверяться.</p>
+    </section>
+
+    <section class="section" id="argon2">
+      <div class="kicker">Инструмент</div>
+      <h2 class="h2"><span class="badge">🧂</span>argon2id и pwdlib</h2>
+      <p><code class="inl">argon2id</code> — «памятный» алгоритм: чтобы посчитать хеш, нужно выделить мегабайты памяти и сделать несколько проходов. Память дорога для видеокарт и специализированных чипов, поэтому параллельный подбор становится невыгодным.</p>
+
+      <div class="term">
+        <div class="term__word">Argon2id</div>
+        <p>Гибрид argon2i и argon2d: устойчив и к атакам по времени, и к атакам с видеокартами. Параметры <code class="inl">m</code> — память в килобайтах, <code class="inl">t</code> — число проходов, <code class="inl">p</code> — параллелизм.</p>
+        <p class="term__example">Не «один раз провернуть» замок, а накачать его тяжёлым механизмом: быстро не выйдет у вора, но и у вас раз в день — терпимо.</p>
+      </div>
+
+      <p>Библиотека <code class="inl">pwdlib</code> — тонкая обёртка, которая умеет и хешировать, и проверять, и подбирать рекомендованные параметры. <code class="inl">PasswordHash.recommended()</code> включает argon2id с разумными значениями по умолчанию: <code>m=65536</code> (64 МиБ), <code>t=3</code>, <code>p=4</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/security.py · начало</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from datetime import UTC, datetime, timedelta
+
+import jwt
+from pwdlib import PasswordHash
+
+from app.settings import get_settings
+
+password_hash = PasswordHash.recommended()
+ALGORITHM = "HS256"
+
+
+def hash_password(password: str) -&gt; str:
+    return password_hash.hash(password)
+
+
+def verify_password(password: str, stored_hash: str) -&gt; bool:
+    return password_hash.verify(password, stored_hash)</code></pre>
+      </div>
+
+      <p>Две функции — весь интерфейс для регистрации и входа. Обрати внимание: наружу отдаём только <code class="inl">bool</code>, а не «правильный» хеш. Даже сравнивать строки вручную не нужно.</p>
+
+      <p>Есть и практическая причина держать хеширование за одной функцией: параметры со временем меняются. Когда рекомендации вырастут, вы захотите перехешировать пароли при следующем входе. Тогда <code class="inl">hash_password</code> и <code class="inl">verify_password</code> станут местом, где это делается централизованно, а не в десяти обработчиках.</p>
+
+      <h3 class="h3">Сколько это стоит</h3>
+      <p>Замер на этой машине: хеширование — <b>0.026 с</b>, проверка — <b>0.022–0.023 с</b>, проверка неверного пароля — <b>0.023 с</b>. Это и есть та цена, которую платит сервер на каждый вход. На слабом железе она будет выше — 0.1–0.3 с и больше, и это нормально: именно медленность и защищает.</p>
+
+      <p>Отсюда следует и правило для сервиса: вход — операция не бесплатная, и на один IP их нельзя пропускать сотнями. Хеширование защищает украденную базу, а ограничение частоты — сам сервис от перебора по сети.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">probe46.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import hashlib
+import time
+
+from app.security import hash_password, verify_password
+
+PASSWORD = "correct-horse-battery-staple"
+
+started = time.perf_counter()
+stored = hash_password(PASSWORD)
+print(f"hash: {stored}")
+print(f"  хеширование: {time.perf_counter() - started:.3f} s")
+
+for attempt in range(1, 4):
+    started = time.perf_counter()
+    ok = verify_password(PASSWORD, stored)
+    print(f"verify #{attempt}: {ok} за {time.perf_counter() - started:.3f} s")
+
+started = time.perf_counter()
+print(f"неверный пароль: {verify_password('wrong-password', stored)} "
+      f"за {time.perf_counter() - started:.3f} s")
+
+started = time.perf_counter()
+for _ in range(1000):
+    hashlib.sha256(PASSWORD.encode()).hexdigest()
+print(f"1000 × sha256: {time.perf_counter() - started:.4f} s")</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">hash: $argon2id$v=19$m=65536,t=3,p=4$aHoHha7mWX7OmyjGObyQaw$QjNRWgwcmJhgxV4WLa0JYWlHVyV6fVrDqpqcxhMLZvc
+  хеширование: 0.026 s
+verify #1: True за 0.023 s
+verify #2: True за 0.022 s
+verify #3: True за 0.022 s
+неверный пароль: False за 0.023 s
+1000 × sha256: 0.0003 s</code></pre>
+      </div>
+
+      <div class="term">
+        <div class="term__word">Константное сравнение</div>
+        <p>Сравнение за одинаковое время независимо от того, где нашлось различие. Обычная проверка «==» выходит из цикла на первом несовпадении, и по времени можно угадывать байты.</p>
+        <p class="term__example">Проверять билет целиком, а не до первой ошибки: иначе по вопросам можно выведать правильный номер.</p>
+      </div>
+
+      <p>Внутри <code class="inl">argon2</code> сравнение хешей идёт именно так — за постоянное время. Нам это не видно в коде: <code class="inl">verify_password</code> возвращает <code class="inl">True/False</code>. Важно не городить своё: <code class="inl">stored_hash == computed_hash</code> — это короткое замыкание, а не константное сравнение.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Сколько проверок разрешать</div>
+        <p>argon2id на входе — это ещё и естественный ограничитель: 0.023 с на попытку не позволяют перебрать тысячи паролей в секунду даже при утечке. Но от подбора «онлайн» всё равно нужен rate limit — он будет в части V (день 41) и в задаче части VI.</p>
+      </div>
+    </section>
+
+    <section class="section" id="register">
+      <div class="kicker">Регистрация</div>
+      <h2 class="h2"><span class="badge">📝</span>POST /auth/register</h2>
+      <p>Схемы регистрации задают два правила на входе. <code class="inl">EmailStr</code> проверяет, что строка похожа на email, а <code class="inl">Field(min_length=8)</code> — минимальную длину пароля. На выходе — <code class="inl">UserRead</code>, в котором нет и не может быть <code class="inl">password_hash</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/models.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
+
+class UserCreate(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=8)
+
+
+class UserRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    email: EmailStr
+    is_active: bool
+    created_at: datetime</code></pre>
+      </div>
+
+      <p>Таблица <code class="inl">users</code> повторяет схему: email уникален, вместо пароля — <code class="inl">password_hash</code>, рядом флаг активности и дата создания. Валидация схемы — не замена ограничениям БД: уникальность email обеспечивает индекс, а не проверка в коде.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/orm.py · UserRow</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">class UserRow(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(Text, unique=True)
+    password_hash: Mapped[str] = mapped_column(Text)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )</code></pre>
+      </div>
+
+      <p>Модель — это ещё не таблица. Ревизию генерируем из модели: <code class="inl">alembic revision --autogenerate -m "users"</code>. Alembic сравнивает модели с базой на ревизии <code>717e69f716ae</code> и видит новое: таблицу <code>users</code>, колонку <code>links.owner_id</code> и внешний ключ к ней. Ниже — значимые строки вывода; служебные «Detected sequence … omitting» и настройку плагинов опускаем.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal · autogenerate и upgrade</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ alembic revision --autogenerate -m "users"
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.autogenerate.compare.tables] Detected added table 'users'
+INFO  [alembic.autogenerate.compare.tables] Detected added column 'links.owner_id'
+INFO  [alembic.autogenerate.compare.constraints] Detected added foreign key (owner_id)(id) on table links
+Generating /…/alembic/versions/e93c24ac6b3a_users.py ...  done
+$ alembic upgrade head
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade 717e69f716ae -&gt; e93c24ac6b3a, users
+$ alembic current
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+e93c24ac6b3a (head)</code></pre>
+      </div>
+
+      <p>Файл переименовываем в <code class="inl">alembic/versions/0004_users.py</code>; <code class="inl">revision</code> внутри — <code class="inl">e93c24ac6b3a</code> (у тебя id будет свой: <code class="inl">autogenerate</code> генерирует его случайно). В нём — <code class="inl">op.create_table('users', ...)</code>, <code class="inl">op.add_column('links', ...)</code> и внешний ключ с именем <code class="inl">fk_links_owner_id_users</code>. <code class="inl">owner_id</code> nullable: старые ссылки из v3 остались без владельца и никуда не пропали.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Кто коммитит</div>
+        <p>С дня 34 зависимость <code class="inl">get_session</code> не открывает <code class="inl">session.begin()</code>: она только закрывает сессию и откатывает её при исключении. Граница транзакции — там, где <code class="inl">commit</code>, то есть в обработчике или репозитории. Поэтому цепочка «<code>add</code> → <code>commit</code> → <code>refresh</code>» ниже работает: <code>refresh</code> идёт уже в новой транзакции.</p>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/db.py · зависимость дня 34</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">async def get_session() -&gt; AsyncIterator[AsyncSession]:
+    async with SessionLocal() as session:
+        try:
+            yield session
+        except Exception:
+            await session.rollback()
+            raise</code></pre>
+      </div>
+
+      <p>Ошибки в части VI остаются в конверте дня 23. Добавляются два кода — <code class="inl">401</code> и <code class="inl">403</code>, — а обработчик сохраняет заголовки исключения: без этого пропал бы <code class="inl">WWW-Authenticate</code> у <code>401</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py · конверт ошибок части VI</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">HTTP_CODES = {
+    401: "unauthorized",
+    403: "forbidden",
+    404: "not_found",
+    405: "method_not_allowed",
+    409: "conflict",
+}
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_error(request: Request, exc: StarletteHTTPException):
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"error": {
+            "code": HTTP_CODES.get(exc.status_code, "http_error"),
+            "message": str(exc.detail),
+            "request_id": getattr(request.state, "request_id", None),
+        }},
+        headers=exc.headers,   # WWW-Authenticate у 401
+    )</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py · регистрация</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@app.post("/auth/register", status_code=201, response_model=UserRead)
+async def register(
+    payload: UserCreate, session: AsyncSession = Depends(get_session)
+) -&gt; UserRow:
+    row = UserRow(email=payload.email, password_hash=hash_password(payload.password))
+    session.add(row)
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail="Email уже занят") from exc
+    await session.refresh(row)
+    return row</code></pre>
+      </div>
+
+      <p>Проверим живьём. Сначала удачная регистрация — <code>201</code> и никакого хеша в ответе. Обрати внимание на время: весь запрос занял <b>0.049 с</b>, и почти всё это — одно хеширование argon2. Схема, сессия и вставка в базу на этом фоне стоят копейки.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -s -X POST http://127.0.0.1:8000/auth/register \
+  -H 'Content-Type: application/json' \
+  -d '{"email": "osya@example.com", "password": "correct-horse-battery-staple"}' \
+  | python -m json.tool --no-ensure-ascii</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">{
+    "id": 1,
+    "email": "osya@example.com",
+    "is_active": true,
+    "created_at": "2026-12-05T22:37:44.272102Z"
+}</code></pre>
+      </div>
+
+      <p>Ответ подтверждает главное правило: клиент получает только публичные поля. Пароль и хеш остаются на сервере. Теперь повторим ту же регистрацию — уникальный индекс не даст создать дубль, а обработчик переведёт ошибку БД в понятный <code>409</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">{
+    "error": {
+        "code": "conflict",
+        "message": "Email уже занят",
+        "request_id": "2245dc9e"
+    }
+}</code></pre>
+      </div>
+
+      <p>Проверим и валидацию: короткий пароль и кривой email отсекаются до базы. Обрати внимание на коды — это <code>422</code>, а не <code>400</code>: FastAPI сообщает, какое именно поле и какое правило нарушено.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · пароль «short»</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">{
+    "error": {
+        "code": "validation_error",
+        "message": "Проверь поля запроса",
+        "fields": [
+            {
+                "loc": "body.password",
+                "msg": "String should have at least 8 characters"
+            }
+        ],
+        "request_id": "e19cbf4e"
+    }
+}</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · email «not-an-email»</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">{
+    "error": {
+        "code": "validation_error",
+        "message": "Проверь поля запроса",
+        "fields": [
+            {
+                "loc": "body.email",
+                "msg": "value is not a valid email address: An email address must have an @-sign."
+            }
+        ],
+        "request_id": "eae084e5"
+    }
+}</code></pre>
+      </div>
+
+      <p>Теперь самое интересное — что реально лежит в базе. Запрос покажет один отпечаток и ноль совпадений с открытым паролем.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text"> id |      email       | is_active 
+----+------------------+-----------
+  1 | osya@example.com | t
+(1 row)
+
+                                           password_hash                                           
+---------------------------------------------------------------------------------------------------
+ $argon2id$v=19$m=65536,t=3,p=4$vxZnsDHyA8s4AGuZ7AnDaw$WhHv+xq6Hu6vXschtaE3M26mr4bz6fcJKCexMQV4BGg
+(1 row)
+
+ plain_hits 
+------------
+          0</code></pre>
+      </div>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Лаборатория</div>
+      <h2 class="h2"><span class="badge">🧪</span>Проверь сам</h2>
+      <p>Подними сервис и зарегистрируй пользователя. Затем проверь три вещи: в ответе нет хеша, в базе лежит строка <code class="inl">$argon2id$...$</code>, а открытый пароль в базе не находится.</p>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Что проверить</th><th>Ожидание</th></tr></thead>
+          <tbody>
+            <tr><td>Регистрация нового email</td><td><code>201</code>, в JSON только <code>id/email/is_active/created_at</code></td></tr>
+            <tr><td>Повтор того же email</td><td><code>409</code>, «Email уже занят»</td></tr>
+            <tr><td>Пароль короче 8 символов</td><td><code>422</code>, <code>string_too_short</code></td></tr>
+            <tr><td>Строка не похожа на email</td><td><code>422</code>, <code>value_error</code></td></tr>
+            <tr><td>Что в БД</td><td><code>password_hash</code> начинается с <code>$argon2id$</code></td></tr>
+            <tr><td>Поиск открытого пароля в БД</td><td><code>like '%пароль%'</code> → 0 строк</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что делают неправильно</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ sha256 с солью вместо argon2</div>
+          <div class="error-card__row"><b>Причина:</b> соль защищает от готовых таблиц, но не от перебора: миллиарды sha256 в секунду делают свой счёт.</div>
+          <div class="error-card__row"><b>Лечение:</b> памятный алгоритм: argon2id через <code class="inl">PasswordHash.recommended()</code> или bcrypt как минимум.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Пароль попал в лог</div>
+          <div class="error-card__row"><b>Причина:</b> логирование тела запроса на этапе отладки — и пароль навсегда в журналах и системах сбора логов.</div>
+          <div class="error-card__row"><b>Лечение:</b> не логировать тело запроса для <code class="inl">/auth/*</code>; хеш тоже не место в логах.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ password_hash в ответе</div>
+          <div class="error-card__row"><b>Причина:</b> отдали ORM-объект без <code class="inl">response_model</code>, и наружу уехали все поля, включая хеш.</div>
+          <div class="error-card__row"><b>Лечение:</b> отдельная схема <code class="inl">UserRead</code> без хеша; <code class="inl">response_model</code> в декораторе.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Своё сравнение хешей</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">==</code> выходит из сравнения на первом различии — по времени можно угадывать.</div>
+          <div class="error-card__row"><b>Лечение:</b> только <code class="inl">password_hash.verify</code>: внутри константное сравнение и разбор параметров из строки.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 25 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Добавь пользователей и регистрацию.</b> Таблица <code class="inl">users</code>, <code class="inl">app/security.py</code> с argon2id, схемы <code class="inl">UserCreate</code>/<code class="inl">UserRead</code> и <code class="inl">POST /auth/register</code>.</p>
+        <ul class="criteria">
+          <li>Таблица <code class="inl">users</code> создана миграцией <code class="inl">0004_users</code>: <code class="inl">email</code> уникален, <code class="inl">password_hash</code>, <code class="inl">is_active</code>, <code class="inl">created_at</code>.</li>
+          <li><code class="inl">hash_password</code>/<code class="inl">verify_password</code> на <code class="inl">PasswordHash.recommended()</code>.</li>
+          <li><code class="inl">UserCreate</code>: <code class="inl">EmailStr</code> и <code class="inl">min_length=8</code>; <code class="inl">UserRead</code> без хеша.</li>
+          <li>Дубль email → <code>409</code>, а не <code>500</code>.</li>
+          <li>Проверено: в БД <code>$argon2id$…</code>, открытого пароля в БД нет.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>Новый пользователь</td><td><code>201</code>, без <code>password_hash</code></td></tr>
+              <tr><td>Тот же email второй раз</td><td><code>409</code></td></tr>
+              <tr><td>Пароль из 7 символов</td><td><code>422</code>, <code>string_too_short</code></td></tr>
+              <tr><td>Кривой email</td><td><code>422</code>, <code>value_error</code></td></tr>
+              <tr><td><code>verify</code> верного пароля</td><td><code>True</code></td></tr>
+              <tr><td><code>verify</code> неверного пароля</td><td><code>False</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/security.py · пароли</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">from pwdlib import PasswordHash
+
+password_hash = PasswordHash.recommended()
+
+
+def hash_password(password: str) -&gt; str:
+    return password_hash.hash(password)
+
+
+def verify_password(password: str, stored_hash: str) -&gt; bool:
+    return password_hash.verify(password, stored_hash)</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/main.py · обработчик</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">@app.post("/auth/register", status_code=201, response_model=UserRead)
+async def register(
+    payload: UserCreate, session: AsyncSession = Depends(get_session)
+) -&gt; UserRow:
+    row = UserRow(email=payload.email, password_hash=hash_password(payload.password))
+    session.add(row)
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail="Email уже занят") from exc
+    await session.refresh(row)
+    return row</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text">HTTP/1.1 201 Created
+{"id":1,"email":"osya@example.com","is_active":true,"created_at":"2026-12-05T22:37:44.272102Z"}
+$argon2id$v=19$m=65536,t=3,p=4$vxZnsDHyA8s4AGuZ7AnDaw$WhHv+xq6Hu6vXschtaE3M26mr4bz6fcJKCexMQV4BGg</code></pre>
+          </div>
+          <p>Параметры <code>m=65536,t=3,p=4</code> взяты из <code>PasswordHash.recommended()</code>; их не нужно прописывать руками. Если сервер слабый, параметры можно снизить, но не ниже рекомендованных библиотекой без причины.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 4 минуты · хеши</div>
+      <p>По памяти: чем хеш отличается от шифрования; зачем соль; почему sha256/md5 не годятся для паролей; какие три параметра у argon2id; что возвращает <code class="inl">verify</code> и почему не «==».</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>Хеш необратим, шифрование обратимо; соль делает одинаковые пароли разными и ломает готовые таблицы; sha256 слишком быстрый — миллиарды попыток в секунду; память <code>m</code>, проходы <code>t</code>, параллелизм <code>p</code>; <code>verify</code> возвращает bool и сравнивает за константное время.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>Пароль не хранят: хранят только <code class="inl">password_hash</code>.</li>
+        <li>argon2id — памятный алгоритм; <code class="inl">PasswordHash.recommended()</code> уже настроен.</li>
+        <li>Соль уникальна: один пароль → разные хеши.</li>
+        <li>Проверка — только через <code class="inl">verify</code>, константное сравнение внутри.</li>
+        <li>Наружу отдаём <code class="inl">UserRead</code> без хеша; дубль email — <code>409</code> в конверте <code>{"error": …}</code>.</li>
+        <li>Один verify ≈ 0.03 с на этой машине — и это хорошо.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 47</div>
+        <p>Отпечаток готов: гость может завестись и войти. Но как сервису помнить, что гость уже вошёл, если HTTP забывает всё между запросами?</p>
+        <p>Завтра — пропуск: токен, который гость показывает на входе. Разберём его на три части и проверим, что подпись не подделать.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 46 · «Пароли»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

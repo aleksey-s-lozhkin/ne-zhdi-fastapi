@@ -1,0 +1,467 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 35. Слои и тесты с БД — Не жди</title>
+<meta name="description" content="Репозиторий поверх AsyncSession с тем же API: get_session и get_repo в зависимостях, selectinload вместо N+1, MissingGreenlet в async, тестовая база, dependency_overrides и изоляция тестов.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-35.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="День 35. Слои и тесты с БД — Не жди">
+<meta property="og:description" content="Репозиторий поверх AsyncSession с тем же API: get_session и get_repo в зависимостях, selectinload вместо N+1, MissingGreenlet в async, тестовая база, dependency_overrides и изоляция тестов.">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-35.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="День 35. Слои и тесты с БД — Не жди">
+<meta name="twitter:description" content="Репозиторий поверх AsyncSession с тем же API: get_session и get_repo в зависимостях, selectinload вместо N+1, MissingGreenlet в async, тестовая база, dependency_overrides и изоляция тестов.">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="day-35" data-part="4">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 35 · слои и тесты с БД</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>35</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 35 · Часть IV. Данные</div>
+      <h1>Слои и тесты с БД</h1>
+      <p class="dayhead__lead">В памяти репозиторий был простым: один экземпляр, никаких соединений. С базой появилась сессия, которую нужно открыть, передать по слоям и закрыть. Сегодня доводим слои до порядка: <code class="inl">get_session</code>, <code class="inl">get_repo</code>, тот же API репозитория — и тесты, которые работают с настоящей базой, не мешая друг другу.</p>
+      <div class="meta">
+        <span class="chip">⏱ 30–35 минут · урок</span>
+        <span class="chip">🏛️ слои</span>
+        <span class="chip">🧪 тестовая БД</span>
+        <span class="chip">🔍 selectinload</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>На складе теперь два кладовщика. Первый принимает гостя и говорит, что нужно. Второй знает, где лежит коробка, но не знает, что написано на входной двери. Гость с улицы общается только с первым.</p>
+        <p>Если второй полезет объяснять гостю, начнётся путаница. Поэтому у каждого своя дверь: через неё передают только записки, а не тащат через неё весь склад.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 4 минуты</div>
+      <p class="small">Три вопроса из дня 34. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Что откатывает транзакцию, если в обработчике случилось исключение? <details><summary>Показать ответ</summary><p><code class="inl">get_session</code>: исключение вылетает из <code class="inl">yield</code>, зависимость ловит его, делает <code class="inl">session.rollback()</code> и пробрасывает дальше.</p></details></li>
+        <li>Почему дубль url лучше ловить ограничением, а не проверкой? <details><summary>Показать ответ</summary><p>Между проверкой и вставкой помещается другой запрос. Уникальное ограничение в базе — единственная точка, где гонка невозможна.</p></details></li>
+        <li>Что делает <code class="inl">with_for_update=True</code>? <details><summary>Показать ответ</summary><p>Берёт строку под блокировку на время транзакции: вторая транзакция ждёт коммита первой, а не читает старое значение.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="layers">
+      <div class="kicker">Слои</div>
+      <h2 class="h2"><span class="badge">🏛️</span>Кто с кем разговаривает</h2>
+      <p>С базой слоёв стало больше, но правило прежнее: каждый слой знает только соседа ниже. Роутер не создаёт соединение с Postgres, репозиторий не знает про HTTP-коды, а engine не знает ни о чём, кроме строки подключения.</p>
+
+      <figure class="art">
+        <img src="assets/maps/db-layer.svg" alt="Схема слоёв «Полки» с базой данных: HTTP-запрос, обработчик, Depends(get_repo), LinkRepo, AsyncSession, engine и PostgreSQL" width="1000" height="720" loading="lazy">
+        <figcaption>Путь запроса до базы: зависимость даёт репозиторию сессию, репозиторий — единственный, кто разговаривает с SQLAlchemy.</figcaption>
+      </figure>
+
+      <p>Проверить направление импортов можно командой. Реальный вывод по проекту:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">grep -Rn '^from app' app --include='*.py' | sort</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">app/db.py:8:from app.settings import get_settings
+app/deps.py:8:from app.db import get_session
+app/deps.py:9:from app.repo import LinkRepo
+app/main.py:13:from app.db import engine
+app/models.py:7:from app.orm import LinkRow
+app/orm.py:8:from app.db import Base
+app/repo.py:7:from app.models import LinkCreate, LinkUpdate
+app/repo.py:8:from app.orm import LinkRow, TagRow
+app/routers/links.py:5:from app.deps import RepoDep
+app/routers/links.py:7:from app.orm import LinkRow
+app/routers/links.py:8:from app.repo import LinkRepo</code></pre>
+      </div>
+
+      <p>Циклов нет, но есть две стрелки, которые стоит обсудить. <code class="inl">models.py</code> импортирует <code class="inl">LinkRow</code>, чтобы сделать <code class="inl">LinkRead.from_row</code>, а роутер знает и про <code class="inl">RepoDep</code>, и про <code class="inl">LinkRow</code>. Второе уберём, если роутер будет получать готовые схемы; первое — цена удобного преобразования. Главное, что слой базы не тянет вверх HTTP.</p>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Слой</th><th>Знает про</th><th>Не знает про</th></tr></thead>
+          <tbody>
+            <tr><td><code class="inl">main.py</code></td><td>engine, роутеры, обработчики ошибок</td><td>SQL и сессии</td></tr>
+            <tr><td><code class="inl">routers</code></td><td>HTTP, схемы, <code class="inl">RepoDep</code></td><td>engine и <code class="inl">select</code></td></tr>
+            <tr><td><code class="inl">deps</code></td><td>как собрать репозиторий из сессии</td><td>HTTP-контракт</td></tr>
+            <tr><td><code class="inl">repo</code></td><td>SQLAlchemy-запросы, ORM-модели</td><td>HTTP-коды и JSON</td></tr>
+            <tr><td><code class="inl">orm</code></td><td>таблицы и связи</td><td>сессии и запросы</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="service">
+      <div class="kicker">Граница</div>
+      <h2 class="h2"><span class="badge">🧱</span>Нужен ли сервисный слой</h2>
+      <p>Между роутером и репозиторием иногда появляется ещё один слой — сервис. Он нужен, когда одна операция требует нескольких репозиториев или внешних вызовов: создать ссылку, сходить за заголовком, записать событие.</p>
+      <p>Пока в «Полке» одна сущность и один репозиторий, сервис был бы лишней прослойкой: роутер вызывает репозиторий напрямую, и это честно. Признак, что слой пора вводить, такой: в обработчике появляется бизнес-логика, которая не помещается в одну строку и не относится к HTTP.</p>
+      <div class="note">
+        <div class="callout__title">💡 Правило трёх</div>
+        <p>Один репозиторий в обработчике — нормально. Три репозитория, две проверки и вызов внешнего API — уже сервис. Не добавляйте слой «на будущее»: его место появится само, когда появится вторая причина.</p>
+      </div>
+    </section>
+
+    <section class="section" id="session">
+      <div class="kicker">Сессия</div>
+      <h2 class="h2"><span class="badge">🚰</span>Где живёт сессия</h2>
+      <p>Сессию открывает зависимость <code class="inl">get_session</code> и отдаёт её вниз по течению. Роутер просит <code class="inl">RepoDep</code>, репозиторий получает сессию в конструкторе. Ни роутер, ни репозиторий не решают, когда закрывать соединение — это забота зависимости.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/deps.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">SessionDep = Annotated[AsyncSession, Depends(get_session)]
+
+
+def get_repo(session: SessionDep) -> LinkRepo:
+    return LinkRepo(session)
+
+
+RepoDep = Annotated[LinkRepo, Depends(get_repo)]</code></pre>
+      </div>
+
+      <p>Обёртка <code class="inl">Annotated</code> — не украшение. Она убирает вызов <code class="inl">Depends</code> из значений по умолчанию, из-за которого ruff ругался <code class="inl">B008</code> в сборке №3. Сигнатуры обработчиков становятся короче, а зависимости видны в одном месте.</p>
+
+      <p>Сам <code class="inl">get_session</code> мы уже видели: он выдаёт сессию через <code class="inl">yield</code>, при исключении делает <code class="inl">rollback</code>, а при выходе из запроса закрывает сессию и возвращает соединение в пул. Коммит делает обработчик — граница транзакции там, где стоит <code class="inl">commit</code>.</p>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Одна сессия — один запрос</div>
+        <p>Нельзя сохранить сессию в глобальной переменной и переиспользовать между запросами: она не потокобезопасна и привязана к событийному циклу. Поэтому сессию создают на запрос, а движок и пул — один на приложение.</p>
+      </div>
+    </section>
+
+    <section class="section" id="repo">
+      <div class="kicker">Репозиторий</div>
+      <h2 class="h2"><span class="badge">📚</span>Тот же API, другая база</h2>
+      <p>Интерфейс не меняется: <code class="inl">all</code>, <code class="inl">get</code>, <code class="inl">add</code>, <code class="inl">update</code>, <code class="inl">delete</code>. Меняется только то, что внутри: вместо словаря — запросы к сессии. Методы стали асинхронными, а коммит остался снаружи.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/repo.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">class LinkRepo:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+
+    async def all(self, tag=None, limit=10, offset=0) -> list[LinkRow]:
+        stmt = (
+            select(LinkRow)
+            .options(selectinload(LinkRow.tags))
+            .order_by(LinkRow.id.asc())
+            .limit(limit)
+            .offset(offset)
+        )
+        if tag is not None:
+            stmt = stmt.join(LinkRow.tags).where(TagRow.name == tag)
+        rows = await self.session.execute(stmt)
+        return list(rows.scalars().unique().all())
+
+    async def add(self, payload: LinkCreate) -> LinkRow:
+        link = LinkRow(
+            url=str(payload.url),
+            title=payload.title,
+            description=payload.description,
+            is_public=payload.is_public,
+        )
+        link.tags = await self._tags(payload.tags)
+        self.session.add(link)
+        await self.session.flush()
+        return link</code></pre>
+      </div>
+
+      <p>Внутри <code class="inl">add</code> появился приватный <code class="inl">_tags</code>: он ищет существующие теги одним запросом и создаёт недостающие. Это тоже часть репозитория — роутеру не нужно знать, что теги живут в отдельной таблице.</p>
+
+      <p>Удаление и обновление работают через <code class="inl">flush</code>, а не <code class="inl">commit</code>: транзакцию закроет обработчик после всех изменений. Так репозиторий остаётся переиспользуемым — его можно вызвать из фоновой задачи или из теста и не получить неожиданный коммит посередине.</p>
+    </section>
+
+    <section class="section" id="nplusone">
+      <div class="kicker">Запросы</div>
+      <h2 class="h2"><span class="badge">🔍</span>N+1 и асинхронные связи</h2>
+      <p>У ссылки есть теги — отдельная таблица. Если для каждой строки списка делать отдельный запрос за тегами, получится N+1: один запрос на список и по одному на каждую ссылку. <code class="inl">selectinload</code> заменяет их одним дополнительным запросом на всю страницу.</p>
+
+      <p>Измерим это на реальных данных: три ссылки по два тега. Считаем SQL через событие <code class="inl">before_cursor_execute</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод эксперимента</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">=== репозиторий с selectinload ===
+selectinload: строк 3 теги первой: ['docs', 'api']
+SQL-запросов: 2
+
+=== select без options ===
+без options: строк 3
+SQL-запросов на голый select: 1
+
+=== ленивая загрузка тегов в async ===
+строки получили, читаем row.tags у первой…
+ошибка: MissingGreenlet
+сообщение: greenlet_spawn has not been called; can't call await_() here...</code></pre>
+      </div>
+
+      <p>Два запроса вместо четырёх — уже выигрыш. Но важнее третья строка: в асинхронном SQLAlchemy ленивая загрузка не работает молча. Обращение к <code class="inl">row.tags</code> без предварительной загрузки пытается сходить в базу из синхронного места и падает с <code class="inl">MissingGreenlet</code>.</p>
+
+      <div class="error-card">
+        <div class="error-card__title">❌ MissingGreenlet при сериализации</div>
+        <div class="error-card__row"><b>Причина:</b> обработчик вернул ORM-объект, а <code class="inl">LinkRead</code> при преобразовании читает <code class="inl">row.tags</code>, которые не были загружены. В синхронном коде это был бы лишний запрос, в async — ошибка.</div>
+        <div class="error-card__row"><b>Лечение:</b> грузить связи явно: <code class="inl">selectinload(LinkRow.tags)</code> в запросе репозитория. Тогда к моменту сериализации всё уже в памяти.</div>
+      </div>
+
+      <p>Если загружать теги по одной через <code class="inl">await session.refresh(row, ["tags"])</code>, получится ровно тот самый N+1. Реальный счёт на тех же трёх строках — семь запросов: один на список и по два на каждую ссылку (теги плюс связи).</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод эксперимента</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">=== ленивые подгрузки по одной: 1 + N ===
+строк: 3 после refresh теги первой: [TagRow, TagRow]
+SQL-запросов: 7</code></pre>
+      </div>
+    </section>
+
+    <section class="section" id="tests">
+      <div class="kicker">Тесты</div>
+      <h2 class="h2"><span class="badge">🧪</span>Тестовая база и подмена зависимости</h2>
+      <p>Тесты не должны трогать рабочую базу и не должны зависеть друг от друга. Поэтому у тестов своя база <code class="inl">polka_test</code>, своя сессия и своя очистка перед каждым тестом. Приложение при этом остаётся тем же: подменяем только зависимость.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">tests/test_links.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">TEST_ASYNC_URL = "postgresql+asyncpg://postgres@127.0.0.1:5544/polka_test"
+TEST_SYNC_URL = "postgresql+psycopg://postgres@127.0.0.1:5544/polka_test"
+
+sync_engine = create_engine(TEST_SYNC_URL)
+Base.metadata.create_all(sync_engine)
+
+db_async_engine = create_async_engine(TEST_ASYNC_URL, poolclass=NullPool)
+TestSession = async_sessionmaker(db_async_engine, expire_on_commit=False)
+
+
+async def override_session():
+    async with TestSession() as session:
+        try:
+            yield session
+        except Exception:
+            await session.rollback()
+            raise
+
+
+app.dependency_overrides[get_session] = override_session
+
+
+def make_client() -> TestClient:
+    with sync_engine.begin() as conn:
+        conn.execute(text("truncate link_tags, tags, links restart identity cascade"))
+    return TestClient(app)</code></pre>
+      </div>
+
+      <p>Здесь важна каждая строка. <code class="inl">create_all</code> для тестовой базы допустим: схема поднимается с нуля на каждом запуске. <code class="inl">truncate ... restart identity cascade</code> очищает таблицы и сбрасывает счётчики, чтобы первый тест видел <code class="inl">id = 1</code>, как и раньше. Подменяем именно <code class="inl">get_session</code>: тогда настоящий <code class="inl">get_repo</code> и настоящий роутер работают без изменений.</p>
+
+      <div class="error-card">
+        <div class="error-card__title">❌ Разные циклы событий в TestClient</div>
+        <div class="error-card__row"><b>Причина:</b> <code class="inl">TestClient</code> без контекстного менеджера открывает новый цикл на каждый запрос, а соединение asyncpg привязано к циклу. Пул отдаёт соединение из другого цикла — и получается «attached to a different loop».</div>
+        <div class="error-card__row"><b>Лечение:</b> в тестах <code class="inl">poolclass=NullPool</code>: каждое соединение живёт один запрос и закрывается в том же цикле. В рабочем приложении пул, наоборот, нужен.</div>
+      </div>
+
+      <p>Прогоняем те же восемь сценариев, что и в сборке №3. Реальный вывод:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Терминал</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">PYTHONPATH=. python tests/test_links.py</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">ok   test_create_link
+ok   test_delete
+ok   test_get_and_404
+ok   test_health
+ok   test_list_filter_and_pagination
+ok   test_method_not_allowed
+ok   test_patch_changes_only_sent_fields
+ok   test_validation_errors
+
+всего проверок: 8, все прошли</code></pre>
+      </div>
+
+      <p>Ни одна проверка не изменилась: тот же код, те же ожидания, та же команда запуска. Поменялась только подготовка — раньше <code class="inl">make_client</code> создавал репозиторий в памяти, теперь очищает тестовую базу и подменяет сессию.</p>
+    </section>
+
+    <section class="section" id="rollback-test">
+      <div class="kicker">Изоляция</div>
+      <h2 class="h2"><span class="badge">↩️</span>Транзакционный откат в тестах</h2>
+      <p>Очистка <code class="inl">truncate</code> перед каждым тестом — быстрый путь, но у него есть цена: таблицы действительно очищаются, а тест не может «отменить» свои изменения. В pytest (часть VII) удобнее другой приём: каждый тест выполняется внутри транзакции, которая в конце откатывается.</p>
+
+      <p>Схема такая: тест открывает соединение, начинает транзакцию, привязывает к ней сессию и подменяет <code class="inl">get_session</code>. Всё, что тест записал, живёт только в этой транзакции. После теста — <code class="inl">rollback</code>, и база снова чистая, без <code class="inl">truncate</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Идея фикстуры (pytest)</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@pytest.fixture
+def client():
+    connection = engine.connect()
+    transaction = connection.begin()
+    session = Session(bind=connection, join_transaction_mode="create_savepoint")
+    app.dependency_overrides[get_session] = lambda: session
+    with TestClient(app) as test_client:
+        yield test_client
+    session.close()
+    transaction.rollback()
+    connection.close()</code></pre>
+      </div>
+
+      <p>У приёма два условия. Первое: <code class="inl">TestClient</code> должен быть один на тест, чтобы все запросы шли в том же цикле и в той же транзакции. Второе: <code class="inl">join_transaction_mode="create_savepoint"</code> — иначе <code class="inl">commit</code> в обработчике завершит внешнюю транзакцию теста, и откат в конце потеряет смысл.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Что выбрать сейчас</div>
+        <p>Для assert-скрипта с одним <code class="inl">TestClient</code> на тест проще <code class="inl">truncate</code>. Для pytest и сотни тестов — транзакционный откат: быстрее и не требует прав «truncate» на каждую таблицу.</p>
+      </div>
+    </section>
+
+    <div class="quiz" data-answer="b">
+      <p class="quiz__q">Список ссылок отдаёт 500 с <code class="inl">MissingGreenlet</code>. Что смотреть в первую очередь?</p>
+      <div class="quiz__opts">
+        <button class="quiz__opt" type="button" data-opt="a" data-letter="A">Пул соединений: мало <code>pool_size</code></button>
+        <button class="quiz__opt" type="button" data-opt="b" data-letter="B">Запрос репозитория: загружены ли теги через <code>selectinload</code></button>
+        <button class="quiz__opt" type="button" data-opt="c" data-letter="C">Код обработчика ошибок: он не ловит <code>MissingGreenlet</code></button>
+        <button class="quiz__opt" type="button" data-opt="d" data-letter="D">Настройки CORS</button>
+      </div>
+      <p class="quiz__why" hidden><code>MissingGreenlet</code> означает попытку ленивой загрузки в асинхронном коде. Лечится явной загрузкой связи в запросе, а не размером пула.</p>
+    </div>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 35 минут · слои и тесты</span>
+      </div>
+      <div class="task__body">
+        <p><b>Перенеси «Полку» на сессию и покрой тестами с настоящей базой.</b> Интерфейс репозитория не меняется; меняется только то, откуда берётся сессия.</p>
+        <ul class="criteria">
+          <li><code class="inl">app/db.py</code> с engine, <code class="inl">async_sessionmaker</code>, <code class="inl">Base</code> и <code class="inl">get_session</code>; engine закрывается в <code class="inl">lifespan</code>.</li>
+          <li><code class="inl">get_repo(session)</code> в зависимостях, <code class="inl">Annotated</code>-алиасы, никаких <code class="inl">Depends</code> в значениях по умолчанию.</li>
+          <li>Все методы репозитория асинхронные и делают <code class="inl">flush</code>, не <code class="inl">commit</code>.</li>
+          <li>Список и одна ссылка грузят теги через <code class="inl">selectinload</code>; в логе два запроса на список.</li>
+          <li>Тестовая база отдельная; перед тестом очистка, подмена <code class="inl">get_session</code>, все восемь сценариев зелёные.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>Список из трёх ссылок с тегами</td><td>два SQL-запроса; теги в ответе на месте</td></tr>
+              <tr><td>Список без <code>selectinload</code></td><td>MissingGreenlet при сериализации</td></tr>
+              <tr><td>Два теста подряд</td><td>второй не видит данных первого</td></tr>
+              <tr><td>Подмена <code>get_repo</code> вместо <code>get_session</code></td><td>старый репозиторий в памяти не соберётся: нужен аргумент session</td></tr>
+              <tr><td>Рабочее приложение</td><td>использует пул, а не <code>NullPool</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать проверку запросов</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Счёт SQL без правок приложения</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">from sqlalchemy import event
+
+counter = 0
+
+def before(conn, cursor, statement, parameters, context, executemany):
+    global counter
+    counter += 1
+
+event.listen(engine.sync_engine, "before_cursor_execute", before)
+client.get("/links")
+event.remove(engine.sync_engine, "before_cursor_execute", before)
+print(counter)</code></pre>
+          </div>
+          <p>Для трёх ссылок с тегами ожидание: <code class="inl">2</code>. Если больше — где-то осталась ленивая загрузка.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 4 минуты · термины</div>
+      <p>Назови по одному предложению: <code class="inl">AsyncSession</code>, <code class="inl">async_sessionmaker</code>, <code class="inl">selectinload</code>, <code class="inl">MissingGreenlet</code>, <code class="inl">NullPool</code>, <code class="inl">dependency_overrides</code>, тестовая база, <code class="inl">expire_on_commit</code>.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>Асинхронная сессия-единица работы; фабрика сессий с настройками; загрузка связи отдельным запросом на всю страницу; ошибка ленивой загрузки в async; пул без переиспользования соединений; подмена зависимости в тестах; отдельная база для прогонов; сброс состояния объектов после коммита.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>Слои идут вниз: роутер → deps → repo → orm → engine; обратных стрелок нет.</li>
+        <li>Сессию открывает и закрывает зависимость; репозиторий получает её готовой.</li>
+        <li>API репозитория не меняется, методы становятся асинхронными и делают только <code class="inl">flush</code>.</li>
+        <li><code class="inl">selectinload</code> убирает N+1: два запроса вместо 1+N.</li>
+        <li>В async ленивая загрузка не молчит, а падает с <code class="inl">MissingGreenlet</code> — грузите явно.</li>
+        <li>Тесты — отдельная база, очистка, подмена <code class="inl">get_session</code>; пул в тестах отключают.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 36</div>
+        <p>Слои разложены, сессия на месте, тесты смотрят в тестовую базу. Всё готово к тому, чтобы собрать «Полку v2» одним движением — без новых идей.</p>
+        <p>Завтра сборка №4: миграция, переключение приложения, старые проверки и отчёт «что изменилось». Всё уже знакомо, только по порядку.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 35 · «Слои и тесты с БД»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

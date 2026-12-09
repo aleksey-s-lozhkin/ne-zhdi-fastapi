@@ -1,0 +1,586 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 39. Очереди задач — Не жди</title>
+<meta name="description" content="Зачем очередь задач при BackgroundTasks: Redis и arq, отдельный процесс воркера, enqueue_job, max_tries, повторы после падения воркера, дедупликация и реальные команды redis-cli.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-39.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="День 39. Очереди задач — Не жди">
+<meta property="og:description" content="Зачем очередь задач при BackgroundTasks: Redis и arq, отдельный процесс воркера, enqueue_job, max_tries, повторы после падения воркера, дедупликация и реальные команды redis-cli.">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-39.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="День 39. Очереди задач — Не жди">
+<meta name="twitter:description" content="Зачем очередь задач при BackgroundTasks: Redis и arq, отдельный процесс воркера, enqueue_job, max_tries, повторы после падения воркера, дедупликация и реальные команды redis-cli.">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="day-39" data-part="5">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">📦</span>
+      <span class="brand__title">Не жди<small>День 39 · очереди задач</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>39</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 39 · Часть V. Настоящая асинхронность</div>
+      <h1>Очереди задач</h1>
+      <p class="dayhead__lead">BackgroundTasks удобно запускает работу «после ответа», пока задача короткая и её не страшно потерять. Но сервер перезапустили — и задача исчезла вместе с ним. Сегодня уносим работу в отдельный процесс: Redis как хранилище очереди, <code class="inl">arq</code> как воркер, который умеет повторять упавшие задачи.</p>
+      <div class="meta">
+        <span class="chip">⏱ 35–40 минут · урок</span>
+        <span class="chip">📦 Redis + arq</span>
+        <span class="chip">🔁 повторы</span>
+        <span class="chip">🎯 задача: refresh через очередь</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>BackgroundTasks — официант, который принял заказ и после ответа сам побежал на кухню. Быстро, но если официант упал по дороге, заказ пропал целиком: никто не помнит, что его надо было приготовить.</p>
+        <p>Очередь — журнал заказов на кухне. Официант положил бумажку в лоток и свободен. Повара берут заказы по одному; упал повар — заказ остался в журнале, его возьмёт следующий.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 4 минуты</div>
+      <p class="small">Три вопроса из дня 38. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Когда выполняется задача из <code class="inl">BackgroundTasks</code>? <details><summary>Показать ответ</summary><p>После того как ответ ушёл клиенту: FastAPI дожидается ответа, а затем запускает задачу в том же процессе.</p></details></li>
+        <li>Почему в BackgroundTasks не стоит запускать долгую работу? <details><summary>Показать ответ</summary><p>Она живёт в процессе приложения: занимает его время, не переживает рестарт и не имеет статуса, по которому видно «выполнено или упало».</p></details></li>
+        <li>Что случится с фоновой задачей при рестарте сервера? <details><summary>Показать ответ</summary><p>Она исчезнет. Процесс умер вместе с задачей — ни результата, ни ошибки, ни повтора.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="limits">
+      <div class="kicker">Граница</div>
+      <h2 class="h2"><span class="badge">🛑</span>Чего не хватает BackgroundTasks</h2>
+      <p>Вчерашний сценарий: <code class="inl">POST /links</code> вернул <code class="inl">201</code> с <code class="inl">meta_status: pending</code>, а фоновая задача догрузила заголовок и картинку. Пока всё хорошо — ровно до перезапуска. Воспроизведём:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ time curl -s -X POST http://127.0.0.1:8000/links \
+    -H 'Content-Type: application/json' \
+    -d '{"url": "http://127.0.0.1:8099/slow"}'
+{"id":4,"url":"http://127.0.0.1:8099/slow","title":"","description":null,
+ "is_public":false,"created_at":"2026-12-05T22:38:53.465007Z",
+ "meta_status":"pending","favicon_url":null,"og_image_url":null}
+real 0m0.014s
+
+# через секунду: kill -9 сервера, пока фоновая задача ещё спит
+$ psql -h 127.0.0.1 -p 5544 -U postgres -d polka \
+    -c "select id, title, meta_status from links where id=4;"
+ id | title | meta_status
+----+-------+-------------
+  4 |       | pending</code></pre>
+      </div>
+
+      <p>Ответ пришёл за 0.014 с — фон не тормозит клиента. Но после падения процесса ссылка осталась в <code class="inl">pending</code> навсегда: задачи, которая должна была её догрузить, больше нет. Никто не знает, что она была.</p>
+
+      <p>Отсюда три требования, которые BackgroundTasks не закрывает:</p>
+      <ul>
+        <li><b>Надёжность.</b> Задача должна пережить падение и перезапуск процесса.</li>
+        <li><b>Повторы.</b> Если источник не ответил, попытку можно повторить — по расписанию и с ограничением.</li>
+        <li><b>Масштаб.</b> Воркеров может быть несколько, API-процессов тоже; работа не привязана к тому, кто принял запрос.</li>
+      </ul>
+    </section>
+
+    <section class="section" id="queue">
+      <div class="kicker">Очередь</div>
+      <h2 class="h2"><span class="badge">📦</span>Redis и arq: задача живёт отдельно</h2>
+      <p>Очередь задач — это хранилище, где лежат «заявки на работу». Приложение кладёт заявку и сразу отвечает клиенту. Отдельный процесс — <b>воркер</b> — читает заявки и выполняет. В роли хранилища — Redis: быстрый и умеет очереди. Важная деталь: <code class="inl">arq</code> хранит задания в памяти, пока живёт процесс Redis; если включить AOF (<code class="inl">appendonly yes</code>), задания переживут и рестарт самого Redis. А рестарт приложения на них не влияет вообще: они лежат в другом процессе.</p>
+
+      <div class="term">
+        <div class="term__word">Очередь задач</div>
+        <p>Список заданий, которые нужно выполнить вне HTTP-запроса: приложение только ставит задание, а воркер забирает и выполняет. Задание хранится в Redis, поэтому не исчезает при рестарте приложения.</p>
+        <p class="term__example">Лоток с заказами на кухне: официант положил бумажку и пошёл к гостям, повар взял следующую.</p>
+      </div>
+
+      <p>Библиотека <code class="inl">arq</code> — небольшой воркер на asyncio, который работает с Redis. В «Полке» появляется файл <code class="inl">app/worker.py</code>: функции-задачи и настройки воркера.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/worker.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+
+from arq import Retry
+from arq.connections import RedisSettings
+
+from app.db import SessionLocal
+from app.repo import LinkRepo
+from app.settings import get_settings
+
+
+async def process_link(ctx: dict, link_id: int) -&gt; str:
+    async with SessionLocal() as session:
+        repo = LinkRepo(session)
+        link = await repo.get(link_id)
+        if link is None:
+            return f"link {link_id} not found"
+        await asyncio.sleep(5)          # вместо запроса к чужому сайту
+        await repo.update(link_id, {"meta_status": "ready"})
+        await session.commit()
+    return f"link {link_id} ready"
+
+
+class WorkerSettings:
+    functions = [process_link]
+    redis_settings = RedisSettings.from_dsn(get_settings().redis_url)
+    max_tries = 3
+    job_timeout = 60</code></pre>
+      </div>
+
+      <p>Здесь важно всё: <code class="inl">functions</code> — что воркер умеет выполнять, <code class="inl">redis_settings</code> — куда подключаться, <code class="inl">max_tries</code> — сколько попыток даётся задаче, <code class="inl">job_timeout</code> — сколько секунд задаче отведено до принудительного прерывания.</p>
+
+            <p>Поле <code class="inl">redis_url</code> — новое в <code class="inl">Settings</code>. Переменная окружения называется <code class="inl">REDIS_URL</code>:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/settings.py · + поле</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        extra="ignore",
+    )
+
+    app_name: str = "polka"
+    version: str = "1.0.0"
+    debug: bool = False
+    # ... поля дней 21–23: links_seed, cors_origins, database_url ...
+    redis_url: str = "redis://127.0.0.1:6390/0"</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">.env</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">REDIS_URL=redis://127.0.0.1:6390/0</code></pre>
+      </div>
+
+      <p>Порт <code class="inl">6390</code> — не стандартный <code class="inl">6379</code>: так локальный Redis «Полки» не конфликтует с чужим сервером на машине. Один и тот же URL читают и uvicorn, и воркер — поэтому очередь у них общая.</p>
+
+<p>Запускается воркер отдельным процессом — не внутри uvicorn:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">redis-server --port 6390 --save '' --appendonly no --daemonize yes
+redis-cli -p 6390 ping        # PONG
+
+arq app.worker.WorkerSettings</code></pre>
+      </div>
+
+      <p>Воркер — второй процесс рядом с приложением. У него своё подключение к Redis и своя сессия базы; он не видит память uvicorn и не зависит от того, ответил ли сервер клиенту.</p>
+    </section>
+
+    <section class="section" id="enqueue">
+      <div class="kicker">Постановка</div>
+      <h2 class="h2"><span class="badge">📮</span>enqueue_job: положить заявку</h2>
+      <p>Обработчик <code class="inl">POST /links/{link_id}/refresh</code> больше не запускает работу сам — он кладёт задачу в очередь и отвечает <code class="inl">202 Accepted</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py · фрагмент</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@app.post("/links/{link_id}/refresh", status_code=202)
+async def refresh(link_id: int, session: AsyncSession = Depends(get_session)) -&gt; dict:
+    repo = LinkRepo(session)
+    row = await repo.get(link_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"Ссылка {link_id} не найдена")
+    job = await app.state.redis.enqueue_job(
+        "process_link", link_id, _job_id=f"refresh:{link_id}"
+    )
+    return {"enqueued": job is not None, "job_id": f"refresh:{link_id}"}</code></pre>
+      </div>
+
+      <p>Реальный прогон: воркер запущен отдельно, приложение — в uvicorn. Ставим задачу и смотрим в базу и в лог воркера.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ time curl -s -X POST http://127.0.0.1:8000/links/4/refresh
+{"enqueued":true,"job_id":"refresh:4"}
+real 0m0.030s
+
+$ psql -h 127.0.0.1 -p 5544 -U postgres -d polka \
+    -c "select id, meta_status from links where id=4;"
+ id | meta_status
+----+-------------
+  4 | pending
+
+# лог воркера
+21:53:18:   0.26s → refresh:4:process_link(4)
+21:53:23:   5.01s ← refresh:4:process_link ● 'link 4 ready'</code></pre>
+      </div>
+
+      <p>Ответ за 0.030 с: клиент не ждёт пять секунд. Задачу выполнил другой процесс, и в базе появилось <code class="inl">ready</code> — за 5.01 с, ровно столько, сколько спала «загрузка метаданных».</p>
+
+      <div class="term">
+        <div class="term__word">Воркер</div>
+        <p>Отдельный процесс, который забирает задания из очереди и выполняет их. Его можно перезапускать, держать несколько штук и обновлять независимо от API.</p>
+        <p class="term__example">Повара на кухне: их может быть двое, они не общаются с гостями, но именно они делают заказ.</p>
+      </div>
+    </section>
+
+    <section class="section" id="redis">
+      <div class="kicker">Внутри</div>
+      <h2 class="h2"><span class="badge">🔍</span>Что видно в redis-cli</h2>
+      <p>Задание в Redis — это не магия, а несколько ключей. Поставим задачу в очередь без запущенного воркера и заглянем внутрь.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ redis-cli -p 6390 keys 'arq:*'
+arq:queue
+arq:job:refresh:2
+
+$ redis-cli -p 6390 zrange arq:queue 0 -1 withscores
+refresh:2
+1796151487895
+
+$ redis-cli -p 6390 type arq:job:refresh:2
+string
+$ redis-cli -p 6390 strlen arq:job:refresh:2
+67
+$ redis-cli -p 6390 ttl arq:job:refresh:2
+86400</code></pre>
+      </div>
+
+      <p><code class="inl">arq:queue</code> — сортированное множество (ZSET) с идентификаторами заданий; score — время постановки. Тело задания лежит отдельным ключом <code class="inl">arq:job:&lt;id&gt;</code> строкой: сериализованные имя функции и аргументы. TTL сутки — «задание не может висеть вечно». Когда воркер выполнит работу, появится ещё <code class="inl">arq:result:&lt;id&gt;</code>.</p>
+
+      <figure class="art">
+        <img src="assets/maps/background-vs-queue.svg" alt="Схема: BackgroundTasks выполняет задачу в том же процессе и теряет её при рестарте, очередь хранит задание в Redis, а отдельный процесс arq worker выполняет его и повторяет при падении" width="1000" height="720" loading="lazy">
+        <figcaption>Одна задача — два уровня надёжности: слева фон в процессе приложения, справа задание в Redis и отдельный воркер с повторами.</figcaption>
+      </figure>
+    </section>
+
+    <section class="section" id="retries">
+      <div class="kicker">Повторы</div>
+      <h2 class="h2"><span class="badge">🔁</span>max_tries и Retry</h2>
+      <p>Повтор — не автоматическое свойство: <code class="inl">arq</code> повторяет задачу, когда она явно попросила об этом (исключение <code class="inl">Retry</code>), когда её прервали по таймауту или когда воркер умер, не закончив работу. Обычное исключение валит задачу окончательно, без повторов.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Лог воркера: задача просит повтор</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">21:57:13:   0.19s → a5b89c:flaky()
+21:57:13:   0.00s ↻ a5b89c:flaky retrying job in 1.00s
+21:57:14:   1.19s → a5b89c:flaky() try=2
+21:57:14:   0.00s ↻ a5b89c:flaky retrying job in 1.00s
+21:57:15:   2.69s → a5b89c:flaky() try=3
+21:57:15:   0.00s ← a5b89c:flaky ● 'получилось с попытки 3'</code></pre>
+      </div>
+
+            <div class="term">
+        <div class="term__word">Retry</div>
+        <p>Исключение, которым задача просит «повтори меня позже»: <code class="inl">raise Retry(defer=1)</code> — через секунду. Воркер увеличит <code class="inl">job_try</code> и поставит задачу обратно, пока не исчерпает <code class="inl">max_tries</code>.</p>
+        <p class="term__example">Повар вернул заказ: «ингредиента нет, попробую через минуту» — заказ не пропал, а ждёт своей очереди.</p>
+      </div>
+
+<p><code class="inl">job_try</code> приходит задаче в контексте: на нём строится политика «в первый раз подождать секунду, во второй — две». Когда попытки кончаются, воркер фиксирует окончательный провал:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Лог воркера: попытки кончились</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">21:57:15:   0.00s ↻ 2ccdae:always_retry retrying job in 1.00s
+21:57:16:   3.19s ! 2ccdae:always_retry max retries 3 exceeded</code></pre>
+      </div>
+
+      <p>А вот что происходит с кодом, который падает без <code class="inl">Retry</code>: задача завершается с ошибкой, повтор не ставится:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Лог воркера: обычное исключение</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">21:56:37:   0.08s → fail-demo:fail_always()
+21:56:38:   1.00s ! fail-demo:fail_always failed, RuntimeError: источник метаданных недоступен</code></pre>
+      </div>
+
+      <p>Поэтому в задачах с внешними источниками ошибку «временная, повторим» отличают от «сломалось навсегда»: первое — <code class="inl">Retry(defer=...)</code>, второе — падение без повторов.</p>
+    </section>
+
+    <section class="section" id="crash">
+      <div class="kicker">Авария</div>
+      <h2 class="h2"><span class="badge">💥</span>Если воркер упал посреди задачи</h2>
+      <p>Главный сценарий, ради которого всё это: воркер убит <code class="inl">kill -9</code> на середине работы. Задача не потерялась — она осталась в Redis, и её сможет взять другой воркер.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal: состояние Redis после падения воркера</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ redis-cli -p 6390 keys 'arq:*'
+arq:queue
+arq:in-progress:f724d2a8
+arq:retry:f724d2a8
+arq:job:f724d2a8
+arq:queue:health-check
+
+$ redis-cli -p 6390 ttl arq:in-progress:f724d2a8
+66</code></pre>
+      </div>
+
+      <p>Пока задание выполняется, воркер держит ключ <code class="inl">arq:in-progress:&lt;id&gt;</code> с TTL <code class="inl">job_timeout + 10</code> — здесь 66 секунд при таймауте 60. Это отметка «задание занято». Новый воркер увидит её и не возьмётся за задачу, пока ключ не истечёт: иначе два воркера делали бы одну работу.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Лог нового воркера после падения</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">21:56:19: Starting worker for 1 functions: slow_process
+21:57:25:  70.52s → f724d2a8:slow_process(6) try=2 delayed=70.52s
+21:57:45:  20.02s ← f724d2a8:slow_process ● 'link 6 ready'</code></pre>
+      </div>
+
+      <p>Через 70.52 с — то есть сразу после того, как истёк ключ «занято», — новый воркер взял задачу как вторую попытку и выполнил её. В базе <code class="inl">meta_status</code> стал <code class="inl">ready</code>. Задача пережила kill -9, потому что жила не в процессе, а в Redis.</p>
+
+      <div class="note">
+        <div class="callout__title">Почему job_timeout важен</div>
+        <p>Пока задача выполняется дольше <code class="inl">job_timeout</code>, её прерывают и повторяют. Значение должно быть больше реального времени работы, иначе задача будет вечно повторяться и никогда не закончится.</p>
+      </div>
+    </section>
+
+    <section class="section" id="dedupe">
+      <div class="kicker">Дубли</div>
+      <h2 class="h2"><span class="badge">🧷</span>Дедупликация через job_id</h2>
+      <p>Пользователь нажал «обновить» дважды, или два обработчика поставили одну задачу на одну ссылку. <code class="inl">_job_id</code> фиксирует идентификатор задания: повторная постановка с тем же id не создаёт вторую задачу.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">job1 = await redis.enqueue_job("process_link", 1, _job_id="refresh:1")
+job2 = await redis.enqueue_job("process_link", 1, _job_id="refresh:1")
+print("первый enqueue:", job1 is not None, "| второй:", job2 is not None)</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">первый enqueue: True | второй (_job_id тот же): False</code></pre>
+      </div>
+
+      <p>Второй вызов вернул <code class="inl">None</code>: задание с таким id уже есть. Это не полноценная идемпотентность HTTP (о ней в части V дальше), но защита от дублей в очереди: одна ссылка — одно обновление.</p>
+    </section>
+
+    <section class="section" id="compare">
+      <div class="kicker">Сравнение</div>
+      <h2 class="h2"><span class="badge">⚖️</span>BackgroundTasks или очередь</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Свойство</th><th>BackgroundTasks</th><th>Очередь (Redis + arq)</th></tr></thead>
+          <tbody>
+            <tr><td>Где выполняется</td><td>в процессе API, после ответа</td><td>в отдельном процессе-воркере</td></tr>
+            <tr><td>Переживает рестарт</td><td>нет</td><td>да, задание в Redis</td></tr>
+            <tr><td>Повторы</td><td>нет</td><td>да, <code class="inl">Retry</code> + <code class="inl">max_tries</code></td></tr>
+            <tr><td>Масштабирование</td><td>растёт вместе с API</td><td>воркеров можно добавить отдельно</td></tr>
+            <tr><td>Долгая задача</td><td>занимает процесс API</td><td>живёт в воркере</td></tr>
+            <tr><td>Сложность</td><td>один вызов</td><td>Redis, воркер, настройки</td></tr>
+            <tr><td>Когда выбирать</td><td>секунды, потеря не страшна</td><td>минуты, потеря недопустима</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>BackgroundTasks не «плохой» — он дешёвый и достаточный для мелочей. Очередь нужна там, где цена потери выше цены инфраструктуры.</p>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Руками</div>
+      <h2 class="h2"><span class="badge">🧪</span>Лаборатория: задача переживает рестарт</h2>
+      <p>Проверь главное свойство очереди: поставь задачу, убей воркер, запусти снова.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">redis-server --port 6390 --save '' --appendonly no --daemonize yes
+arq app.worker.WorkerSettings &amp;
+
+curl -s -X POST http://127.0.0.1:8000/links/1/refresh     # 202
+redis-cli -p 6390 keys 'arq:*'                            # job в очереди
+
+kill -9 %1                                                # убили воркер
+arq app.worker.WorkerSettings &amp;                           # подняли снова
+redis-cli -p 6390 keys 'arq:*'                            # задание на месте
+redis-cli -p 6390 shutdown nosave</code></pre>
+      </div>
+
+      <p>Ожидаемо: после перезапуска воркера задание либо выполняется, либо (если воркер успел взять его в работу) ждёт истечения ключа <code class="inl">arq:in-progress</code> и выполняется как вторая попытка.</p>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 30 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Унеси обновление метаданных в очередь.</b> Добавь <code class="inl">app/worker.py</code> с задачей <code class="inl">process_link</code>, подключи Redis в настройках и переведи <code class="inl">POST /links/{link_id}/refresh</code> с BackgroundTasks на <code class="inl">enqueue_job</code>. Воркер запускается отдельным процессом.</p>
+        <ul class="criteria">
+          <li><code class="inl">REDIS_URL</code> в <code class="inl">.env</code>, <code class="inl">Settings.redis_url</code>; пул создаётся в <code class="inl">lifespan</code> и закрывается при остановке.</li>
+          <li>Задача обновляет <code class="inl">meta_status</code> и поля метаданных, коммитит транзакцию.</li>
+          <li>Повторный refresh с тем же <code class="inl">_job_id</code> не ставит вторую задачу.</li>
+          <li>Убитый воркер не теряет задачу: после перезапуска она выполняется.</li>
+          <li><code class="inl">arq app.worker.WorkerSettings</code> запускается без ошибок, лог показывает выполнение задачи.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>refresh без воркера</td><td><code>202</code>, задание лежит в Redis</td></tr>
+              <tr><td>запустили воркер</td><td>в логе задача выполнена, в базе <code>ready</code></td></tr>
+              <tr><td>два refresh подряд</td><td>второй ответ <code>enqueued: false</code></td></tr>
+              <tr><td>kill -9 воркера в середине</td><td>задание не пропало, выполняется после перезапуска</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/worker.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">import asyncio
+
+from arq.connections import RedisSettings
+
+from app.db import SessionLocal
+from app.repo import LinkRepo
+from app.settings import get_settings
+
+
+async def process_link(ctx: dict, link_id: int) -&gt; str:
+    async with SessionLocal() as session:
+        repo = LinkRepo(session)
+        link = await repo.get(link_id)
+        if link is None:
+            return f"link {link_id} not found"
+        await asyncio.sleep(5)
+        await repo.update(link_id, {"meta_status": "ready"})
+        await session.commit()
+    return f"link {link_id} ready"
+
+
+class WorkerSettings:
+    functions = [process_link]
+    redis_settings = RedisSettings.from_dsn(get_settings().redis_url)
+    max_tries = 3
+    job_timeout = 60</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/main.py · фрагмент</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">@app.post("/links/{link_id}/refresh", status_code=202)
+async def refresh(link_id: int, session: AsyncSession = Depends(get_session)) -&gt; dict:
+    repo = LinkRepo(session)
+    row = await repo.get(link_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"Ссылка {link_id} не найдена")
+    job = await app.state.redis.enqueue_job(
+        "process_link", link_id, _job_id=f"refresh:{link_id}"
+    )
+    return {"enqueued": job is not None, "job_id": f"refresh:{link_id}"}</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Проверка</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text">$ curl -s -X POST http://127.0.0.1:8000/links/4/refresh
+{"enqueued":true,"job_id":"refresh:4"}
+
+$ psql -h 127.0.0.1 -p 5544 -U postgres -d polka -c "select id, meta_status from links where id=4;"
+ id | meta_status
+----+-------------
+  4 | ready</code></pre>
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что чаще всего ломается</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ Redis не запущен</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">ConnectionError</code> при старте приложения или воркера — Redis не поднят, не тот порт или не тот URL.</div>
+          <div class="error-card__row"><b>Лечение:</b> <code class="inl">redis-cli -p 6390 ping</code> → <code class="inl">PONG</code>; URL в <code class="inl">.env</code> один и тот же у API и воркера.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Задача «не ставится» второй раз</div>
+          <div class="error-card__row"><b>Причина:</b> фиксированный <code class="inl">_job_id</code> живёт 24 часа; пока задание в очереди или в результатах, новый enqueue возвращает <code class="inl">None</code>.</div>
+          <div class="error-card__row"><b>Лечение:</b> добавлять к id версию или время, если нужна новая задача на ту же ссылку.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Задача повторяется бесконечно</div>
+          <div class="error-card__row"><b>Причина:</b> работа дольше <code class="inl">job_timeout</code> — воркер прерывает её, ставит повтор, и всё начинается заново.</div>
+          <div class="error-card__row"><b>Лечение:</b> таймаут больше реального времени работы; долгую работу дробить.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Воркер не видит изменений</div>
+          <div class="error-card__row"><b>Причина:</b> забыли <code class="inl">commit</code> в задаче или обновили объект без транзакции.</div>
+          <div class="error-card__row"><b>Лечение:</b> в задаче свой <code class="inl">SessionLocal</code>, явный <code class="inl">commit</code> — как в любом другом обработчике.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 3 минуты · три ключа</div>
+      <p>Объясни, что означает каждый ключ и что будет, если удалить его вручную: <code class="inl">arq:queue</code>, <code class="inl">arq:job:&lt;id&gt;</code>, <code class="inl">arq:in-progress:&lt;id&gt;</code>.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p><code class="inl">arq:queue</code> — ZSET с id заданий (score — время); <code class="inl">arq:job:&lt;id&gt;</code> — сериализованное тело задания; <code class="inl">arq:in-progress:&lt;id&gt;</code> — блокировка на время работы. Удалишь job — задача не выполнится; удалишь in-progress — другой воркер может взять её параллельно.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>BackgroundTasks хорош для коротких задач, но не переживает рестарт и не умеет повторять.</li>
+        <li>Очередь — задание в Redis + отдельный процесс-воркер: приложение только ставит задачу.</li>
+        <li><code class="inl">enqueue_job</code> возвращает управление сразу: ответ клиенту не ждёт работы.</li>
+        <li><code class="inl">max_tries</code> и <code class="inl">Retry</code> дают повторы; обычное исключение валит задачу без повтора.</li>
+        <li>Упавший воркер не теряет задачу: она ждёт в Redis, пока не истечёт <code class="inl">arq:in-progress</code>.</li>
+        <li><code class="inl">_job_id</code> убирает дубли: одна ссылка — одно обновление.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 40</div>
+        <p>Очередь разгрузила запросы, но каждый <code class="inl">GET /links</code> всё ещё ходит в базу. А список меняется редко — идеальный кандидат на кэш.</p>
+        <p>Завтра — Redis как кэш: TTL, инвалидация при записи и HTTP-кэш с ETag, чтобы клиент вообще не скачивал то же самое второй раз.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 39 · «Очереди задач»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

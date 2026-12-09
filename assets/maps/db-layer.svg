@@ -1,0 +1,150 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 720" width="1000" height="720" role="img" aria-labelledby="t d">
+  <title id="t">Слой базы данных: от HTTP-запроса до PostgreSQL</title>
+  <desc id="d">Цепочка слоёв «Полки»: HTTP-запрос, обработчик, зависимость Depends(get_repo), LinkRepo, AsyncSession, engine с пулом соединений и PostgreSQL. Рядом — жизнь сессии: begin, execute, flush, затем commit при успехе или rollback при исключении. Одна сессия на запрос; сессия не равна соединению.</desc>
+
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#3d2b1f"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#0f766e"/>
+    </marker>
+    <marker id="arr-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#15803d"/>
+    </marker>
+    <marker id="arr-rose" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#be123c"/>
+    </marker>
+  </defs>
+
+  <!-- заголовок -->
+  <rect x="32" y="22" width="6" height="28" rx="3" fill="#e3530f"/>
+  <text x="52" y="45" font-family="Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#241d16">Слой базы данных: от запроса до PostgreSQL</text>
+  <text x="52" y="72" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">слева — кто кого зовёт по цепочке, справа — что делает сессия за время запроса</text>
+
+  <!-- ==================== цепочка слоёв ==================== -->
+  <g>
+    <rect x="40" y="106" width="560" height="62" rx="12" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <rect x="54" y="120" width="5" height="34" rx="2.5" fill="#7a6a58"/>
+    <text x="70" y="132" font-family="JetBrains Mono, Menlo, monospace" font-size="18" font-weight="700" fill="#241d16">HTTP-запрос</text>
+    <text x="584" y="132" text-anchor="end" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">GET /links</text>
+    <text x="70" y="154" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">клиент зовёт эндпоинт</text>
+  </g>
+
+  <path d="M 90 170 L 90 188" fill="none" stroke="#3d2b1f" stroke-width="2.6" marker-end="url(#arr)"/>
+  <text x="112" y="186" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">маршрут найден</text>
+
+  <g>
+    <rect x="40" y="192" width="560" height="62" rx="12" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <rect x="54" y="206" width="5" height="34" rx="2.5" fill="#0f766e"/>
+    <text x="70" y="218" font-family="JetBrains Mono, Menlo, monospace" font-size="18" font-weight="700" fill="#241d16">обработчик</text>
+    <text x="584" y="218" text-anchor="end" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">async def list_links</text>
+    <text x="70" y="240" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">в роутере: одна функция на запрос</text>
+  </g>
+
+  <path d="M 90 256 L 90 274" fill="none" stroke="#3d2b1f" stroke-width="2.6" marker-end="url(#arr)"/>
+  <text x="112" y="272" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">FastAPI готовит зависимость до вызова</text>
+
+  <g>
+    <rect x="40" y="278" width="560" height="62" rx="12" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <rect x="54" y="292" width="5" height="34" rx="2.5" fill="#14b8a6"/>
+    <text x="70" y="304" font-family="JetBrains Mono, Menlo, monospace" font-size="18" font-weight="700" fill="#241d16">Depends(get_repo)</text>
+    <text x="584" y="304" text-anchor="end" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">deps.py</text>
+    <text x="70" y="326" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">get_repo(session) собирает LinkRepo</text>
+  </g>
+
+  <path d="M 90 342 L 90 360" fill="none" stroke="#3d2b1f" stroke-width="2.6" marker-end="url(#arr)"/>
+  <text x="112" y="358" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">LinkRepo(session)</text>
+
+  <g>
+    <rect x="40" y="364" width="560" height="62" rx="12" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <rect x="54" y="378" width="5" height="34" rx="2.5" fill="#2563eb"/>
+    <text x="70" y="390" font-family="JetBrains Mono, Menlo, monospace" font-size="18" font-weight="700" fill="#241d16">LinkRepo</text>
+    <text x="584" y="390" text-anchor="end" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">repo.py</text>
+    <text x="70" y="412" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">CRUD поверх сессии: all, get, add, update, delete</text>
+  </g>
+
+  <path d="M 90 428 L 90 446" fill="none" stroke="#3d2b1f" stroke-width="2.6" marker-end="url(#arr)"/>
+  <text x="112" y="444" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">await session.execute(select(...))</text>
+
+  <g>
+    <rect x="40" y="450" width="560" height="62" rx="12" fill="#fde7d8" stroke="#e3530f" stroke-width="2"/>
+    <rect x="54" y="464" width="5" height="34" rx="2.5" fill="#e3530f"/>
+    <text x="70" y="476" font-family="JetBrains Mono, Menlo, monospace" font-size="18" font-weight="700" fill="#241d16">AsyncSession</text>
+    <text x="584" y="476" text-anchor="end" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">async_sessionmaker</text>
+    <text x="70" y="498" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">единица работы: одна сессия на запрос</text>
+  </g>
+
+  <path d="M 90 514 L 90 532" fill="none" stroke="#3d2b1f" stroke-width="2.6" marker-end="url(#arr)"/>
+  <text x="112" y="530" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">соединение из пула</text>
+
+  <g>
+    <rect x="40" y="536" width="560" height="62" rx="12" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <rect x="54" y="550" width="5" height="34" rx="2.5" fill="#0f766e"/>
+    <text x="70" y="562" font-family="JetBrains Mono, Menlo, monospace" font-size="18" font-weight="700" fill="#241d16">engine + пул</text>
+    <text x="584" y="562" text-anchor="end" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">create_async_engine(…)</text>
+    <text x="70" y="584" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">asyncpg · пул переиспользует соединения</text>
+  </g>
+
+  <path d="M 90 600 L 90 618" fill="none" stroke="#3d2b1f" stroke-width="2.6" marker-end="url(#arr)"/>
+  <text x="112" y="616" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">SQL через asyncpg</text>
+
+  <g>
+    <rect x="40" y="622" width="560" height="62" rx="12" fill="#ddf3e4" stroke="#15803d" stroke-width="2"/>
+    <rect x="54" y="636" width="5" height="34" rx="2.5" fill="#15803d"/>
+    <text x="70" y="648" font-family="JetBrains Mono, Menlo, monospace" font-size="18" font-weight="700" fill="#15803d">PostgreSQL</text>
+    <text x="584" y="648" text-anchor="end" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">links · tags · link_tags</text>
+    <text x="70" y="670" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">данные переживают перезапуск</text>
+  </g>
+
+  <!-- ==================== жизнь сессии ==================== -->
+  <g>
+    <rect x="640" y="106" width="336" height="330" rx="16" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <text x="660" y="138" font-family="Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#241d16">Жизнь сессии</text>
+    <text x="660" y="158" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#7a6a58">get_session (yield)</text>
+
+    <rect x="660" y="170" width="296" height="48" rx="10" fill="#fffdf7" stroke="#0f766e" stroke-width="1.8"/>
+    <text x="678" y="190" font-family="JetBrains Mono, Menlo, monospace" font-size="17" font-weight="700" fill="#0f766e">begin()</text>
+    <text x="678" y="210" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">открыть транзакцию</text>
+
+    <path d="M 808 220 L 808 233" fill="none" stroke="#0f766e" stroke-width="2.4" marker-end="url(#arr-teal)"/>
+
+    <rect x="660" y="236" width="296" height="48" rx="10" fill="#fffdf7" stroke="#0f766e" stroke-width="1.8"/>
+    <text x="678" y="256" font-family="JetBrains Mono, Menlo, monospace" font-size="17" font-weight="700" fill="#0f766e">execute()</text>
+    <text x="678" y="276" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">SELECT, INSERT, UPDATE</text>
+
+    <path d="M 808 286 L 808 299" fill="none" stroke="#0f766e" stroke-width="2.4" marker-end="url(#arr-teal)"/>
+
+    <rect x="660" y="302" width="296" height="48" rx="10" fill="#fffdf7" stroke="#0f766e" stroke-width="1.8"/>
+    <text x="678" y="322" font-family="JetBrains Mono, Menlo, monospace" font-size="17" font-weight="700" fill="#0f766e">flush()</text>
+    <text x="678" y="342" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">SQL ушёл, коммита ещё нет</text>
+
+    <path d="M 808 352 L 730 366" fill="none" stroke="#15803d" stroke-width="2.4" marker-end="url(#arr-green)"/>
+    <path d="M 808 352 L 886 366" fill="none" stroke="#be123c" stroke-width="2.4" marker-end="url(#arr-rose)"/>
+
+    <rect x="660" y="370" width="140" height="48" rx="10" fill="#ddf3e4" stroke="#15803d" stroke-width="1.8"/>
+    <text x="676" y="390" font-family="JetBrains Mono, Menlo, monospace" font-size="17" font-weight="700" fill="#15803d">commit()</text>
+    <text x="676" y="410" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">изменения в БД</text>
+
+    <rect x="816" y="370" width="140" height="48" rx="10" fill="#ffe4e8" stroke="#be123c" stroke-width="1.8"/>
+    <text x="832" y="390" font-family="JetBrains Mono, Menlo, monospace" font-size="17" font-weight="700" fill="#be123c">rollback()</text>
+    <text x="832" y="410" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">откат</text>
+  </g>
+
+  <!-- ==================== подписи ==================== -->
+  <g>
+    <rect x="640" y="450" width="336" height="106" rx="16" fill="#fde7d8" stroke="#e3530f" stroke-width="2"/>
+    <rect x="656" y="466" width="5" height="74" rx="2.5" fill="#e3530f"/>
+    <text x="674" y="482" font-family="Inter, Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#a33d0b">одна сессия на запрос</text>
+    <text x="674" y="508" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">get_session отдаёт новую сессию</text>
+    <text x="674" y="532" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">и закрывает после ответа</text>
+  </g>
+
+  <g>
+    <rect x="640" y="570" width="336" height="96" rx="16" fill="#d9f1ef" stroke="#0f766e" stroke-width="2"/>
+    <rect x="656" y="586" width="5" height="64" rx="2.5" fill="#0f766e"/>
+    <text x="674" y="602" font-family="Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#0f766e">сессия ≠ соединение</text>
+    <text x="674" y="628" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">сессия берёт соединение из пула</text>
+    <text x="674" y="652" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">только на время запроса</text>
+  </g>
+</svg>

@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 1. Как работает веб — Не жди</title>
+<meta name="description" content="Клиент и сервер, HTTP-запрос и ответ, методы, статус-коды, JSON и API: один HTTP-обмен по шагам. Лаборатория с curl и первая задача курса.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-01.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="День 1. Как работает веб — Не жди">
+<meta property="og:description" content="Клиент и сервер, HTTP-запрос и ответ, методы, статус-коды, JSON и API: один HTTP-обмен по шагам. Лаборатория с curl и первая задача курса.">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-01.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="День 1. Как работает веб — Не жди">
+<meta name="twitter:description" content="Клиент и сервер, HTTP-запрос и ответ, методы, статус-коды, JSON и API: один HTTP-обмен по шагам. Лаборатория с curl и первая задача курса.">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="day-01" data-part="1">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 1 · веб и HTTP</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>1</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 1 · Часть I. Веб и инструменты</div>
+      <h1>Как работает веб</h1>
+      <p class="dayhead__lead">Пока непонятно, что происходит между браузером и сервером, FastAPI кажется магией. Сегодня — один HTTP-обмен по шагам: кто спрашивает, что именно спрашивает, что получает в ответ и почему «404» — это не «сервер упал».</p>
+      <div class="meta">
+        <span class="chip">⏱ 30–35 минут · урок</span>
+        <span class="chip">🌐 HTTP и JSON</span>
+        <span class="chip">🧪 лаборатория curl</span>
+        <span class="chip">🎯 первая задача</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Я работаю диспетчером в ресторане. Ты называешь блюдо — это <b>запрос</b>. Кухня готовит — это <b>обработка</b>. Я приношу тарелку — это <b>ответ</b>.</p>
+        <p>У ресторана есть меню (какие блюда бывают), форма заказа (как правильно просить) и счёт с кодом (что получилось). Сегодня разберём меню и форму. Готовить начнём с дня 15, когда появится FastAPI.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Прошлых дней ещё нет, поэтому проверим бытовые представления. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Что происходит, когда ты вводишь адрес сайта в браузере? <details><summary>Показать ответ</summary><p>Браузер находит по имени IP-адрес (DNS), открывает соединение с сервером, отправляет HTTP-запрос, получает ответ и рисует страницу.</p></details></li>
+        <li>Чем веб-страница отличается от ответа API? <details><summary>Показать ответ</summary><p>Страница — HTML для человека, браузер его отрисовывает. API отдаёт данные для программы, чаще всего JSON. Формат ответа виден в заголовке <code class="inl">Content-Type</code>.</p></details></li>
+        <li>«Сервер не отвечает» — это какие две разные проблемы? <details><summary>Показать ответ</summary><p>Первая — до сервера не достучались (процесс не запущен, порт закрыт, нет сети: connection refused / timeout). Вторая — достучались, но внутри упал обработчик: сервер ответил <code class="inl">500</code>. Это разные починки.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="two">
+      <div class="kicker">Участники</div>
+      <h2 class="h2"><span class="badge">👥</span>Два участника и один разговор</h2>
+      <p>В любом веб-взаимодействии есть двое. <b>Клиент</b> просит данные. <b>Сервер</b> их отдаёт. Клиентом может быть браузер, мобильное приложение, <code class="inl">curl</code> в терминале или твой Python-скрипт. Сервером — программа, которая слушает порт и ждёт запросов.</p>
+
+      <figure class="art">
+        <img src="assets/maps/http-cycle.svg" alt="Схема: клиент отправляет запрос GET /links, сервер обрабатывает его и возвращает 200 OK с JSON" width="1000" height="440" loading="lazy">
+        <figcaption>Один HTTP-обмен: клиент просит, сервер обрабатывает и отвечает. Всё, что делает FastAPI, укладывается в шаг 2.</figcaption>
+      </figure>
+
+      <div class="term">
+        <div class="term__word">Клиент</div>
+        <p>Тот, кто отправляет запрос и ждёт ответ. Браузер, приложение, скрипт, тест — всё это клиенты.</p>
+        <p class="term__example">Клиент — как посетитель ресторана: пришёл, сделал заказ, ждёт.</p>
+      </div>
+
+      <div class="term">
+        <div class="term__word">Сервер</div>
+        <p>Программа, которая круглосуточно слушает порт и на каждый запрос отвечает. Слово «сервер» означает и процесс, и компьютер, на котором он работает, — по контексту понятно, о чём речь.</p>
+        <p class="term__example">В нашем курсе сервер — это FastAPI-приложение, запущенное через uvicorn.</p>
+      </div>
+
+      <div class="term">
+        <div class="term__word">Порт</div>
+        <p>Номер «двери» на машине. На одном компьютере работают десятки серверов, и каждый слушает свой порт: у веба обычно 80 и 443, у локального uvicorn — <code class="inl">8000</code>.</p>
+        <p class="term__example">Адрес сервера: <code class="inl">127.0.0.1:8000</code> — IP-адрес плюс порт.</p>
+      </div>
+
+      <div class="term">
+        <div class="term__word">HTTP</div>
+        <p>Правила разговора: как оформить запрос, как ответить, какие коды использовать. Правила общие — поэтому любой клиент может поговорить с любым сервером.</p>
+        <p class="term__example">HTTP — это язык, на котором ресторан принимает заказы: он одинаков во всех ресторанах мира.</p>
+      </div>
+
+      <div class="note">
+        <div class="callout__title">💡 Зачем это FastAPI-разработчику</div>
+        <p>FastAPI не придумывает свой протокол — он готовит ответ ровно по правилам HTTP. Каждая функция-эндпоинт — это «что делать на шаге 2». Поняв обмен, ты будешь понимать, откуда берутся <code class="inl">404</code>, <code class="inl">422</code> и <code class="inl">500</code>, и что именно чинить.</p>
+      </div>
+    </section>
+
+    <section class="section" id="request">
+      <div class="kicker">Запрос</div>
+      <h2 class="h2"><span class="badge">📨</span>Запрос: из чего состоит</h2>
+      <p>Запрос — это текст. Не магия, не бинарный файл: обычный текст по строгому формату. Вот как он выглядит целиком:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">HTTP-запрос</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">GET /links?limit=10 HTTP/1.1
+Host: api.polka.dev
+Accept: application/json
+Authorization: Bearer my-token
+
+</code></pre>
+      </div>
+
+      <p>Четыре части, и каждая на своём месте:</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Часть</th><th>Что это</th><th>В примере</th></tr></thead>
+          <tbody>
+            <tr><td><b>Метод</b></td><td>Что сделать с данными</td><td><code>GET</code></td></tr>
+            <tr><td><b>Путь</b></td><td>К какому ресурсу обращаемся; после <code>?</code> — параметры</td><td><code>/links?limit=10</code></td></tr>
+            <tr><td><b>Заголовки</b></td><td>Служебная информация: кто просит, в каком формате</td><td><code>Host</code>, <code>Accept</code>, <code>Authorization</code></td></tr>
+            <tr><td><b>Тело</b></td><td>Данные запроса. У <code>GET</code> его обычно нет</td><td>—</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="term">
+        <div class="term__word">Метод</div>
+        <p>Глагол: что мы хотим сделать. Пять основных методов покрывают почти всё.</p>
+        <p class="term__example">В FastAPI метод задаётся декоратором: <code class="inl">@app.get(...)</code>, <code class="inl">@app.post(...)</code>.</p>
+      </div>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Метод</th><th>Смысл</th><th>Повтор безопасен?</th></tr></thead>
+          <tbody>
+            <tr><td><code>GET</code></td><td>Прочитать</td><td>Да: повтор ничего не меняет</td></tr>
+            <tr><td><code>POST</code></td><td>Создать новое</td><td>Нет: два раза отправил — две записи</td></tr>
+            <tr><td><code>PUT</code></td><td>Заменить целиком</td><td>Да: заменит тем же самым</td></tr>
+            <tr><td><code>PATCH</code></td><td>Изменить часть</td><td>Обычно да</td></tr>
+            <tr><td><code>DELETE</code></td><td>Удалить</td><td>Да: удалённого дважды не удалишь</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Свойство «повтор не меняет результат» называется <b>идемпотентностью</b>. Оно не про вежливость, а про надёжность: если сеть оборвалась и клиент повторил запрос, <code class="inl">GET</code> и <code class="inl">DELETE</code> это переживут, а <code class="inl">POST</code> создаст дубль. Поэтому создание — всегда <code class="inl">POST</code>, и к нему мы вернёмся в части про идемпотентность.</p>
+
+      <div class="term">
+        <div class="term__word">Заголовок</div>
+        <p>Пара «имя: значение» в начале запроса или ответа. Заголовки договариваются о формате и передают служебные данные.</p>
+        <p class="term__example"><code class="inl">Content-Type</code> — «в каком формате тело»; <code class="inl">Authorization</code> — «кто я»; <code class="inl">Accept</code> — «что я готов принять».</p>
+      </div>
+    </section>
+
+    <section class="section" id="response">
+      <div class="kicker">Ответ</div>
+      <h2 class="h2"><span class="badge">📬</span>Ответ: статус решает всё</h2>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">HTTP-ответ</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">HTTP/1.1 200 OK
+Content-Type: application/json
+
+{"items": [{"id": 1, "title": "Документация FastAPI"}], "total": 1}
+</code></pre>
+      </div>
+
+      <p>Первая строка — версия протокола, <b>код статуса</b> и короткое пояснение. Дальше заголовки и тело. Код — самое важное: по нему клиент понимает, что произошло, не читая тело.</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Группа</th><th>Что значит</th><th>Примеры</th><th>Кто виноват</th></tr></thead>
+          <tbody>
+            <tr><td><b>2xx</b></td><td>Успех</td><td><code>200 OK</code>, <code>201 Created</code>, <code>204 No Content</code></td><td>—</td></tr>
+            <tr><td><b>3xx</b></td><td>Перенаправление</td><td><code>301 Moved Permanently</code>, <code>302 Found</code></td><td>—</td></tr>
+            <tr><td><b>4xx</b></td><td>Ошибка клиента</td><td><code>400</code>, <code>401</code>, <code>403</code>, <code>404</code>, <code>422</code>, <code>429</code></td><td>Клиент (запрос неверный)</td></tr>
+            <tr><td><b>5xx</b></td><td>Ошибка сервера</td><td><code>500</code>, <code>502</code>, <code>503</code></td><td>Сервер (наш код или окружение)</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Запомни границу между <code class="inl">4xx</code> и <code class="inl">5xx</code>: она показывает, <b>кто</b> должен чинить. Клиент прислал неверные данные — <code class="inl">4xx</code>. Сервер обещал работать, но упал — <code class="inl">5xx</code>.</p>
+
+      <div class="quiz" data-answer="c">
+        <p class="quiz__q">Маршрут <code class="inl">/links</code> существует, но на него отправили <code class="inl">DELETE</code>, а обрабатывается только <code class="inl">GET</code>. Какой код вернёт сервер?</p>
+        <div class="quiz__opts">
+          <button class="quiz__opt" type="button" data-opt="a" data-letter="A">404 Not Found</button>
+          <button class="quiz__opt" type="button" data-opt="b" data-letter="B">400 Bad Request</button>
+          <button class="quiz__opt" type="button" data-opt="c" data-letter="C">405 Method Not Allowed</button>
+          <button class="quiz__opt" type="button" data-opt="d" data-letter="D">500 Internal Server Error</button>
+        </div>
+        <p class="quiz__why" hidden>Путь найден, а метод — нет. Это именно <code class="inl">405</code>. <code>404</code> был бы, если бы не существовал сам путь.</p>
+      </div>
+
+      <div class="note">
+        <div class="callout__title">🫖 Код 418</div>
+        <p>Есть шуточный код <code class="inl">418 I'm a teapot</code> — «я чайник, кофе не варю». Он настоящий и есть в стандартах: придуман как первоапрельская шутка, но с тех пор живёт в протоколе. В лаборатории мы его увидим.</p>
+      </div>
+    </section>
+
+    <section class="section" id="json">
+      <div class="kicker">Формат данных</div>
+      <h2 class="h2"><span class="badge">📦</span>JSON: коробка, в которой едут данные</h2>
+      <p>В теле запроса и ответа чаще всего едет JSON. Это текстовый формат: его понимает любой язык, его можно прочитать глазами и сохранить в файл.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">link.json</span><span class="codecard__badge">JSON</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-json">{
+  "id": 1,
+  "url": "https://fastapi.tiangolo.com/",
+  "title": "FastAPI",
+  "tags": ["python", "api"],
+  "is_public": true,
+  "description": null
+}
+</code></pre>
+      </div>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Правило</th><th>Так нельзя</th><th>Так можно</th></tr></thead>
+          <tbody>
+            <tr><td>Только двойные кавычки</td><td><code>{'title': 'FastAPI'}</code></td><td><code>{"title": "FastAPI"}</code></td></tr>
+            <tr><td>Ключ — строка в кавычках</td><td><code>{title: "FastAPI"}</code></td><td><code>{"title": "FastAPI"}</code></td></tr>
+            <tr><td>Без лишних запятых</td><td><code>{"a": 1,}</code></td><td><code>{"a": 1}</code></td></tr>
+            <tr><td>Пустое значение — <code>null</code></td><td><code>{"description": None}</code></td><td><code>{"description": null}</code></td></tr>
+            <tr><td>Комментариев нет</td><td><code>{"a": 1} // заметка</code></td><td><code>{"a": 1}</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ JSON — не Python-словарь</div>
+        <p>Они похожи, но это разные вещи. В JSON нет <code class="inl">True</code>, <code class="inl">None</code> и одинарных кавычек; в Python нет <code class="inl">null</code>, <code class="inl">true</code> и <code class="inl">false</code>. Переводом занимаются <code class="inl">json.loads</code> / <code class="inl">json.dumps</code> — им и будем пользоваться.</p>
+      </div>
+    </section>
+
+    <section class="section" id="api">
+      <div class="kicker">Договор</div>
+      <h2 class="h2"><span class="badge">🤝</span>API: меню, а не кухня</h2>
+      <div class="term">
+        <div class="term__word">API</div>
+        <p>Набор адресов и правил, по которым программы разговаривают друг с другом. Ты не знаешь, как устроен чужой сервер, — ты знаешь, какие запросы он принимает и что вернёт.</p>
+        <p class="term__example">API — это меню ресторана: блюда, цены и правила заказа. Кухня — внутри, и тебя туда не пускают.</p>
+      </div>
+      <div class="term">
+        <div class="term__word">Endpoint (эндпоинт)</div>
+        <p>Один адрес в API вместе с методом: например, <code class="inl">GET /links</code> — «дай список ссылок», <code class="inl">POST /links</code> — «создай ссылку». У эндпоинта есть вход (параметры и тело) и выход (статус и тело ответа).</p>
+      </div>
+      <div class="term">
+        <div class="term__word">OpenAPI / Swagger</div>
+        <p>OpenAPI — машинночитаемое описание API: какие эндпоинты есть, что принимают, что возвращают. Swagger UI — страница, которая это описание красиво показывает и позволяет отправлять запросы прямо из браузера. FastAPI генерирует и то и другое сам.</p>
+      </div>
+
+      <p>Поэтому первое, что делает разработчик, встретив чужой API, — открывает его документацию. В FastAPI она будет по адресу <code class="inl">/docs</code>. Там видно: список эндпоинтов, параметры, примеры ответов и коды ошибок. У GitHub — своя документация, у httpbin — своя страница с готовыми запросами.</p>
+
+      <div class="tip">
+        <div class="callout__title">🔍 Как читать чужой API</div>
+        <p>Три вопроса к каждому эндпоинту: <b>какой метод и путь</b>, <b>что нужно передать</b> (параметры, заголовки, тело), <b>что вернётся</b> (статусы и структура). Если ответить на них не получается — API не годится для задачи, а не ты «тупой».</p>
+      </div>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Руками</div>
+      <h2 class="h2"><span class="badge">🧪</span>Лаборатория: три запроса через curl</h2>
+      <p><code class="inl">curl</code> — клиент в терминале. Он есть на macOS и Linux, на Windows 10+ тоже. Открой терминал и выполни три команды.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -i https://httpbin.org/status/418</code></pre>
+      </div>
+
+      <p>Что увидишь (заголовки могут отличаться, важен код в первой строке):</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">HTTP/2 418
+access-control-allow-credentials: true
+content-length: 135
+date: Tue, 01 Dec 2026 17:17:59 GMT
+
+    -=[ teapot ]=-
+
+(тело сокращено)
+</code></pre>
+      </div>
+
+      <p><code class="inl">-i</code> просит показать заголовки ответа. Смотри: статус <code class="inl">418</code>, а тело — шутливая картинка из символов. Сервер ответил «я чайник» — и это не ошибка сети, а нормальный ответ.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -s https://api.github.com/zen</code></pre>
+      </div>
+
+      <p>Это настоящий API GitHub. <code class="inl">-s</code> убирает прогресс-бар. Ответ — обычный текст, без JSON: например, <code class="inl">Avoid administrative distraction.</code> Запусти несколько раз — увидишь разные фразы. Именно так работает API: запрос одинаковый, ответ меняется.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -s -o /dev/null -w '%{http_code}\n' https://api.github.com/user</code></pre>
+      </div>
+
+      <p>Ответ: <code class="inl">401</code>. Эндпоинт <b>есть</b>, но он требует токен — мы его не передали. <code class="inl">-o /dev/null</code> выбрасывает тело, <code class="inl">-w '%{http_code}'</code> печатает только код. Это самый быстрый способ проверить любой URL.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Почему 401, а не 404</div>
+        <p><code>401 Unauthorized</code> значит «я не знаю, кто ты» — нужен токен или логин. <code>403 Forbidden</code> — «знаю, но тебе нельзя». <code>404</code> — «такого адреса нет». Это три разные починки, и путать их дорого.</p>
+      </div>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что читать в ошибках</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ curl: (6) Could not resolve host</div>
+          <div class="error-card__row"><b>Причина:</b> компьютер не смог найти адрес по имени. Нет сети, опечатка в домене или VPN мешает DNS.</div>
+          <div class="error-card__row"><b>Лечение:</b> проверь интернет и домен. Это ошибка <b>клиента</b>, до сервера запрос не дошёл.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ curl: (7) Failed to connect</div>
+          <div class="error-card__row"><b>Причина:</b> адрес найден, но порт закрыт: сервер не запущен или слушает другой порт.</div>
+          <div class="error-card__row"><b>Лечение:</b> проверь, запущен ли процесс и на каком порту. Это самая частая ошибка «мой FastAPI не работает».</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ 404 Not Found</div>
+          <div class="error-card__row"><b>Причина:</b> такого маршрута нет. Сервер жив и работает.</div>
+          <div class="error-card__row"><b>Лечение:</b> сверь путь и метод с документацией. Проверь <code class="inl">/docs</code>, если это твой сервер.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ 200 OK, а внутри ошибка</div>
+          <div class="error-card__row"><b>Причина:</b> сервер отдал код успеха, хотя операция не удалась. Так бывает, когда контракт нарушен.</div>
+          <div class="error-card__row"><b>Лечение:</b> смотреть не только на код, но и на тело. В нашем курсе мы так делать не будем: ошибка — всегда <code class="inl">4xx</code>/<code class="inl">5xx</code>.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 15 минут · старт «Полки»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Разведка чужого API.</b> Прежде чем писать сервер, научись читать чужой. Создай папку <code class="inl">polka/samples/</code> — здесь будут лежать примеры ответов, на которые мы будем опираться весь курс.</p>
+        <p>Выбери один API: <code class="inl">https://httpbin.org</code> или <code class="inl">https://api.github.com</code>. Получи четыре разных ответа и сохрани каждый в отдельный файл вместе с заголовками:</p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Файл</th><th>URL</th><th>Ожидаемый код</th></tr></thead>
+            <tbody>
+              <tr><td><code>ok.txt</code></td><td><code>https://httpbin.org/json</code></td><td><code>200</code></td></tr>
+              <tr><td><code>created.txt</code></td><td><code>https://httpbin.org/status/201</code></td><td><code>201</code></td></tr>
+              <tr><td><code>not-found.txt</code></td><td><code>https://api.github.com/nope</code></td><td><code>404</code></td></tr>
+              <tr><td><code>unauthorized.txt</code></td><td><code>https://api.github.com/user</code></td><td><code>401</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <ul class="criteria">
+          <li>Четыре файла в <code class="inl">polka/samples/</code>, в каждом — полный ответ с заголовками (<code class="inl">curl -i</code>).</li>
+          <li>В <code class="inl">polka/samples/README.md</code> — таблица: файл, метод, URL, код, <code class="inl">Content-Type</code>, одна фраза «что в теле».</li>
+          <li>Письменно (одна строка) — чем отличаются <code class="inl">401</code>, <code class="inl">403</code> и <code class="inl">404</code>.</li>
+        </ul>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-bash">mkdir -p polka/samples
+
+curl -i https://httpbin.org/json          &gt; polka/samples/ok.txt
+curl -i https://httpbin.org/status/201    &gt; polka/samples/created.txt
+curl -i https://api.github.com/nope       &gt; polka/samples/not-found.txt
+curl -i https://api.github.com/user       &gt; polka/samples/unauthorized.txt
+
+grep -H '^HTTP' polka/samples/*.txt</code></pre>
+          </div>
+          <p>Последняя команда покажет первую строку каждого файла — сразу видно все четыре кода. Пример таблицы:</p>
+          <div class="table-wrap">
+            <table class="cases">
+              <thead><tr><th>Файл</th><th>Код</th><th>Content-Type</th><th>Что в теле</th></tr></thead>
+              <tbody>
+                <tr><td>ok.txt</td><td>200</td><td>application/json</td><td>слайд-пример JSON</td></tr>
+                <tr><td>created.txt</td><td>201</td><td>text/html</td><td>пустое тело</td></tr>
+                <tr><td>not-found.txt</td><td>404</td><td>application/json</td><td>JSON с сообщением об ошибке</td></tr>
+                <tr><td>unauthorized.txt</td><td>401</td><td>application/json</td><td>JSON: нужна аутентификация</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 3 минуты · коды на память</div>
+      <p>Закрой таблицу статусов выше и по памяти подпиши: <code class="inl">200</code>, <code class="inl">201</code>, <code class="inl">204</code>, <code class="inl">301</code>, <code class="inl">400</code>, <code class="inl">401</code>, <code class="inl">403</code>, <code class="inl">404</code>, <code class="inl">422</code>, <code class="inl">500</code>.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p><code class="inl">200</code> — ок; <code class="inl">201</code> — создано; <code class="inl">204</code> — ок, тела нет; <code class="inl">301</code> — переехало навсегда; <code class="inl">400</code> — клиент прислал ерунду; <code class="inl">401</code> — кто ты?; <code class="inl">403</code> — тебе нельзя; <code class="inl">404</code> — адреса нет; <code class="inl">422</code> — данные не прошли валидацию; <code class="inl">500</code> — сервер упал.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>HTTP — обмен «запрос → ответ»: клиент просит, сервер отвечает.</li>
+        <li>Запрос = метод + путь + заголовки + (иногда) тело.</li>
+        <li>Ответ = статус + заголовки + тело. Код говорит, что произошло, до чтения тела.</li>
+        <li><code class="inl">4xx</code> — виноват клиент, <code class="inl">5xx</code> — виноват сервер. Это подсказка, где чинить.</li>
+        <li>JSON — текстовый формат данных: двойные кавычки, <code class="inl">null</code>, без комментариев.</li>
+        <li>API — договор: адреса, входы и выходы. Сначала читаем документацию, потом делаем запросы.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 2</div>
+        <p>Теперь ты знаешь, о чём говорит клиент с сервером. Но пока у тебя нет ни проекта, ни инструментов, ни даже папки — завтра создадим рабочее место: <code class="inl">polka</code>, <code class="inl">uv</code>, git и ruff.</p>
+        <p>И да: пока мы только <b>читали</b> ответы. Сервером станем позже — так проще: сначала научиться заказывать, потом готовить.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 1 · «Как работает веб»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

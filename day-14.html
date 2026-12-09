@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 14. Петля №1: async вслух — Не жди</title>
+<meta name="description" content="Устный экзамен по async: 12 вопросов с ответами-спойлерами, карточки, ретро «что понял / что нет», чек-лист части II и план правок перед FastAPI.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-14.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="День 14. Петля №1: async вслух — Не жди">
+<meta property="og:description" content="Устный экзамен по async: 12 вопросов с ответами-спойлерами, карточки, ретро «что понял / что нет», чек-лист части II и план правок перед FastAPI.">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-14.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="День 14. Петля №1: async вслух — Не жди">
+<meta name="twitter:description" content="Устный экзамен по async: 12 вопросов с ответами-спойлерами, карточки, ретро «что понял / что нет», чек-лист части II и план правок перед FastAPI.">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="day-14" data-part="2">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 14 · петля №1</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>14</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 14 · Часть II. Асинхронность</div>
+      <h1>Петля №1: async вслух</h1>
+      <p class="dayhead__lead">Нового кода сегодня нет. Часть II закончилась — и пора проверить, что осталось в голове, а что только казалось понятным. Тебя ждут 12 вопросов, на которые нужно ответить вслух, карточки на повторение, честное ретро и план правок. Это не экзамен на оценку, а диагностика перед FastAPI.</p>
+      <div class="meta">
+        <span class="chip">⏱ 30–35 минут · урок</span>
+        <span class="chip">🔄 петля №1</span>
+        <span class="chip">🎤 12 вопросов вслух</span>
+        <span class="chip">📝 ретро и план</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>В конце смены я собираю поваров и спрашиваю: что делал, где ошибся, что переделать. Не для разноса — для того, чтобы завтра смена шла лучше.</p>
+        <p>Сегодня смена у тебя. Я задаю вопросы, ты отвечаешь вслух. Там, где ответ не идёт, — не провал, а место, куда стоит вернуться.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Три числа и факта из части II. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Сколько времени занял синхронный сканер на десяти ссылках в день 5 и сколько — асинхронный в день 13? <details><summary>Показать ответ</summary><p><b>4.47 с</b> синхронно и <b>1.22 с</b> асинхронно на том же списке. На медленных ссылках — 16.31 с против 2.89 с.</p></details></li>
+        <li>Что ограничивает <code class="inl">asyncio.Semaphore(5)</code>? <details><summary>Показать ответ</summary><p>Число корутин, которые одновременно находятся внутри защищённого участка. Пятеро вошли, шестой ждёт, пока кто-то выйдет.</p></details></li>
+        <li>Когда очередь лучше <code class="inl">gather</code>? <details><summary>Показать ответ</summary><p>Когда работа приходит потоком, когда нужно ограничить число воркеров и когда producer и consumer должны работать в разном темпе. <code class="inl">gather</code> берёт известный список задач и запускает всё сразу.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="rules">
+      <div class="kicker">Правила</div>
+      <h2 class="h2"><span class="badge">🎤</span>Как проходит петля</h2>
+      <p>Петля — это не тест с оценкой в журнал. Это способ найти дыры, пока они не вылезли в реальном коде. Отвечать нужно вслух: если ответ собирается только в голове, ты его не знаешь.</p>
+      <p>Порядок такой. Читаешь вопрос, закрываешь глаза и говоришь ответ в течение минуты-полутора. Потом открываешь спойлер и сверяешь. Не «читаешь и соглашаешься», а именно формулируешь сам.</p>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Оценка</th><th>Что это значит</th><th>Что делать</th></tr></thead>
+          <tbody>
+            <tr><td><b>2 — уверенно</b></td><td>объяснил своими словами, привёл пример</td><td>ничего, идём дальше</td></tr>
+            <tr><td><b>1 — с подсказкой</b></td><td>вспомнил после намёка или с трудом</td><td>перечитать один раздел, повторить через день</td></tr>
+            <tr><td><b>0 — провал</b></td><td>ответа нет или он неверный</td><td>вернуться в день темы, переписать лабораторию руками</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Записывай оценки в <code class="inl">notes/retro-01.md</code> сразу, а не «потом вспомню». Через неделю память подсунет приятную версию, и план правок потеряет смысл.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Почему вслух</div>
+        <p>Чтение и узнавание — не одно и то же. Узнать термин легко; объяснить его без подсказки — навык, который спрашивают на работе. Вслух сразу слышно, где заканчивается понимание и начинается «ну, типа того».</p>
+      </div>
+    </section>
+
+    <section class="section" id="exam">
+      <div class="kicker">Экзамен</div>
+      <h2 class="h2"><span class="badge">🔄</span>12 вопросов по async</h2>
+      <p>Закрывай ответы до того, как проговоришь свой. Вопросы идут от общего к частному — как в реальном разговоре на собеседовании.</p>
+
+      <div class="try">
+        <div class="try__label">Вопрос 1 · база</div>
+        <h3>Что такое event loop и зачем он нужен?</h3>
+        <details class="answer"><summary>Ответ</summary><p>Это цикл, который держит очередь готовых задач и переключается между ними. Он запускает корутину, ждёт, пока она дойдёт до <code class="inl">await</code>, снимает её с выполнения и отдаёт процессор другой. Так один поток обслуживает много ожиданий. В Python точку входа задаёт <code class="inl">asyncio.run()</code>.</p></details>
+      </div>
+
+      <div class="try">
+        <div class="try__label">Вопрос 2 · база</div>
+        <h3>Чем корутина отличается от обычного вызова функции?</h3>
+        <details class="answer"><summary>Ответ</summary><p>Вызов <code class="inl">async def</code> не выполняет тело — он возвращает объект-корутину. Пока её не передали в цикл (<code class="inl">await</code>, <code class="inl">create_task</code>, <code class="inl">gather</code>), код внутри не выполнится. Это главная ошибка новичка: создать корутину и удивиться, что ничего не произошло.</p></details>
+      </div>
+
+      <div class="try">
+        <div class="try__label">Вопрос 3 · база</div>
+        <h3>Что делает await?</h3>
+        <details class="answer"><summary>Ответ</summary><p>Отдаёт управление циклу на время ожидания и возвращает результат, когда операция готова. Это не блокировка потока: пока одна корутина ждёт сеть или таймер, другие продолжают работать. <code class="inl">await</code> можно ставить только внутри <code class="inl">async def</code>.</p></details>
+      </div>
+
+      <div class="try">
+        <div class="try__label">Вопрос 4 · задачи</div>
+        <h3>Чем Task отличается от корутины и зачем нужен create_task?</h3>
+        <details class="answer"><summary>Ответ</summary><p>Task — это корутина, уже поставленная в цикл и получившая собственную жизнь. <code class="inl">create_task</code> запускает её немедленно и возвращает объект, через который можно дождаться результата или отменить работу. Ссылку на задачу нужно хранить: иначе её может собрать сборщик мусора, а исключение останется необработанным.</p></details>
+      </div>
+
+      <div class="try">
+        <div class="try__label">Вопрос 5 · задачи</div>
+        <h3>gather и TaskGroup: в чём разница и когда что брать?</h3>
+        <details class="answer"><summary>Ответ</summary><p><code class="inl">gather</code> принимает набор корутин и возвращает список результатов в порядке передачи. По умолчанию первая ошибка роняет весь вызов, если не включить <code class="inl">return_exceptions=True</code>. <code class="inl">TaskGroup</code> — структурный вариант: он сам создаёт задачи, при ошибке отменяет остальные и собирает исключения в <code class="inl">ExceptionGroup</code>. Для «запустить и дождаться всех» хватает <code class="inl">gather</code>; когда нужна аккуратная отмена всей группы — <code class="inl">TaskGroup</code>.</p></details>
+      </div>
+
+      <div class="try">
+        <div class="try__label">Вопрос 6 · лимиты</div>
+        <h3>Зачем Semaphore и как он работает?</h3>
+        <details class="answer"><summary>Ответ</summary><p>Семафор хранит счётчик свободных мест. <code class="inl">async with sem:</code> занимает место, выход возвращает его. Если мест нет, корутина ждёт. Так <code class="inl">Semaphore(5)</code> не даёт одновременно выполняться более чем пяти запросам — даже если задач сотня.</p></details>
+      </div>
+
+      <div class="try">
+        <div class="try__label">Вопрос 7 · лимиты</div>
+        <h3>Как ограничить время операции и что при этом происходит?</h3>
+        <details class="answer"><summary>Ответ</summary><p>Обернуть в <code class="inl">async with asyncio.timeout(5):</code>. Если операция не уложилась, внутрь прилетает <code class="inl">CancelledError</code>, а наружу — <code class="inl">TimeoutError</code>. Важно не глотать отмену: <code class="inl">CancelledError</code> нужно пробрасывать дальше, иначе цикл потеряет управление задачей.</p></details>
+      </div>
+
+      <div class="try">
+        <div class="try__label">Вопрос 8 · блокировки</div>
+        <h3>Зачем to_thread и что в него отправлять?</h3>
+        <details class="answer"><summary>Ответ</summary><p>Чтобы выполнить блокирующую операцию, не останавливая цикл: файлы, <code class="inl">requests</code>, тяжёлые библиотеки без async-версии. <code class="inl">await asyncio.to_thread(func, ...)</code> выполняет вызов в отдельном потоке. Для сетевого I/O в async-коде лучше сразу взять <code class="inl">httpx.AsyncClient</code>: поток — это запасной путь, а не основной.</p></details>
+      </div>
+
+      <div class="try">
+        <div class="try__label">Вопрос 9 · блокировки</div>
+        <h3>Что такое GIL и когда он отпускает поток?</h3>
+        <details class="answer"><summary>Ответ</summary><p>GIL — блокировка, из-за которой в CPython байткод исполняет только один поток за раз. Во время ожидания ввода-вывода (сеть, диск) GIL отпускается, поэтому <code class="inl">to_thread</code> помогает с I/O. Но CPU-bound цикл GIL не отпускает: <code class="inl">to_thread</code> не ускорит счёт, для этого нужен отдельный процесс.</p></details>
+      </div>
+
+      <div class="try">
+        <div class="try__label">Вопрос 10 · отмена</div>
+        <h3>Что такое CancelledError и почему его нельзя глотать?</h3>
+        <details class="answer"><summary>Ответ</summary><p>Это сигнал «задачу отменяют»: цикл или внешний код просит прекратить работу. Начиная с Python 3.8 он наследуется от <code class="inl">BaseException</code>, а не от <code class="inl">Exception</code>. Если поймать его и не пробросить, отмена не сработает: код продолжит работать, хотя его уже никто не ждёт. В <code class="inl">except CancelledError</code> допустимо прибрать ресурсы и обязательно сделать <code class="inl">raise</code>.</p></details>
+      </div>
+
+      <div class="try">
+        <div class="try__label">Вопрос 11 · очередь</div>
+        <h3>Зачем asyncio.Queue, если есть gather? Что даёт maxsize?</h3>
+        <details class="answer"><summary>Ответ</summary><p>Очередь разделяет producer и consumer: работа приходит потоком, воркеры разбирают её в своём темпе. <code class="inl">maxsize</code> включает backpressure: когда очередь полна, <code class="inl">put</code> ждёт, и производитель замедляется до скорости потребителя. <code class="inl">join()</code> и <code class="inl">task_done()</code> нужны, чтобы дождаться не «взяли», а «обработали».</p></details>
+      </div>
+
+      <div class="try">
+        <div class="try__label">Вопрос 12 · диагностика</div>
+        <h3>Как поймать блокировку event loop в своём коде?</h3>
+        <details class="answer"><summary>Ответ</summary><p>Включить режим отладки asyncio (<code class="inl">PYTHONASYNCIODEBUG=1</code> или <code class="inl">asyncio.run(..., debug=True)</code>) и смотреть предупреждения вида «Executing &lt;...&gt; took 1.2 seconds». Ещё помогает <code class="inl">loop.slow_callback_duration</code> и замер времени вокруг подозрительного вызова. Если рядом с запросом появился лишний «сдвиг по времени» у всех задач — ищи синхронный вызов.</p></details>
+      </div>
+    </section>
+
+    <section class="section" id="cards">
+      <div class="kicker">Повторение</div>
+      <h2 class="h2"><span class="badge">🃏</span>Карточки на повторение</h2>
+      <p>Шесть коротких карточек на то, что забывается первым. Прогони их через день после экзамена — по одной минуте на карточку.</p>
+
+      <div class="try">
+        <div class="try__label">Карточка 1</div>
+        <h3>Какие четыре состояния проходит корутина?</h3>
+        <details class="answer"><summary>Ответ</summary><p>Создана (<code class="inl">CORO_CREATED</code>), выполняется (<code class="inl">CORO_RUNNING</code>), приостановлена (<code class="inl">CORO_SUSPENDED</code>), закрыта (<code class="inl">CORO_CLOSED</code>). Ровно эти четыре имени печатает <code class="inl">inspect.getcoroutinestate</code> в дне 7, и приостановка — отдельное состояние.</p></details>
+      </div>
+
+      <div class="try">
+        <div class="try__label">Карточка 2</div>
+        <h3>Что вернёт gather, если одна задача упала?</h3>
+        <details class="answer"><summary>Ответ</summary><p>Без флагов — поднимет исключение наружу, остальные задачи могут остаться незавершёнными. С <code class="inl">return_exceptions=True</code> — вернёт список результатов, где на месте упавшей задачи лежит объект исключения.</p></details>
+      </div>
+
+      <div class="try">
+        <div class="try__label">Карточка 3</div>
+        <h3>Почему после <code class="inl">queue.join()</code> программа может не завершиться?</h3>
+        <details class="answer"><summary>Ответ</summary><p>Потребители крутятся в <code class="inl">while True</code> и ждут новых элементов. Работа кончилась, счётчик нулевой, но задачи живы. Их нужно отменить или прислать по «таблетке» на каждого.</p></details>
+      </div>
+
+      <div class="try">
+        <div class="try__label">Карточка 4</div>
+        <h3>Какой таймаут стоит в httpx.AsyncClient по умолчанию?</h3>
+        <details class="answer"><summary>Ответ</summary><p>Пять секунд на разные фазы запроса — но полагаться на дефолт не стоит. Ставь <code class="inl">httpx.Timeout(5.0)</code> явно: тогда в отчёте и в голове будет понятное число.</p></details>
+      </div>
+
+      <div class="try">
+        <div class="try__label">Карточка 5</div>
+        <h3>Что будет, если не сохранить ссылку на задачу?</h3>
+        <details class="answer"><summary>Ответ</summary><p>Задача может быть собрана сборщиком мусора, а исключение из неё никто не увидит: в логе появится «Task exception was never retrieved». Ссылку храни до завершения или дожидайся задачу через <code class="inl">gather</code>.</p></details>
+      </div>
+
+      <div class="try">
+        <div class="try__label">Карточка 6</div>
+        <h3>Сколько задач одновременно при <code class="inl">Semaphore(3)</code> и 100 корутинах?</h3>
+        <details class="answer"><summary>Ответ</summary><p>Три. Остальные 97 ждут на семафоре, но не исчезают и не занимают соединения, пока не войдут. Это и есть управляемая параллельность.</p></details>
+      </div>
+    </section>
+
+    <section class="section" id="retro">
+      <div class="kicker">Ретро</div>
+      <h2 class="h2"><span class="badge">🪞</span>Что понял / что нет</h2>
+      <p>Теперь честный разговор с собой. Отметь в списке то, что можешь объяснить без подсказки. Не то, что «читал и вроде знакомо», а то, что расскажешь коллеге за две минуты.</p>
+
+      <div class="checklist">
+        <label class="check"><input type="checkbox" data-check="r1"><span>Объясню, как event loop переключает корутины и при чём тут <code class="inl">await</code>.</span></label>
+        <label class="check"><input type="checkbox" data-check="r2"><span>Различаю корутину, Task и <code class="inl">gather</code> и знаю, когда что запускать.</span></label>
+        <label class="check"><input type="checkbox" data-check="r3"><span>Понимаю, зачем <code class="inl">Semaphore</code>, <code class="inl">timeout</code> и как они сочетаются с <code class="inl">gather</code>.</span></label>
+        <label class="check"><input type="checkbox" data-check="r4"><span>Вижу блокирующий вызов в async-коде и знаю, чем его заменить.</span></label>
+        <label class="check"><input type="checkbox" data-check="r5"><span>Умею обрабатывать ошибки в задачах и не терять исключения.</span></label>
+        <label class="check"><input type="checkbox" data-check="r6"><span>Понимаю producer/consumer, <code class="inl">maxsize</code> и <code class="inl">join()</code>.</span></label>
+        <label class="check"><input type="checkbox" data-check="r7"><span>Могу назвать числа своих замеров и объяснить, откуда они взялись.</span></label>
+      </div>
+
+      <p>В <code class="inl">notes/retro-01.md</code> запиши три вещи: что получилось, что осталось мутным, что переделаешь. Первый пункт не для скромности — важно видеть, что за десять дней ты действительно сделал.</p>
+
+      <div class="quiz" data-answer="b">
+        <p class="quiz__q">Не смог объяснить, почему <code class="inl">requests</code> внутри <code class="inl">async def</code> останавливает цикл. Что делать?</p>
+        <div class="quiz__opts">
+          <button class="quiz__opt" type="button" data-opt="a" data-letter="A">Пропустить: в работе пригодится редко</button>
+          <button class="quiz__opt" type="button" data-opt="b" data-letter="B">Перечитать день 10 и повторить лабораторию с to_thread через день</button>
+          <button class="quiz__opt" type="button" data-opt="c" data-letter="C">Выучить определение из спойлера наизусть</button>
+          <button class="quiz__opt" type="button" data-opt="d" data-letter="D">Написать вопрос в чат и ждать, пока ответит кто-нибудь другой</button>
+        </div>
+        <p class="quiz__why" hidden>Пробел лечится возвращением в тему и собственными руками. Заучивание формулировки не помогает: блокировку нужно увидеть в замере, чтобы узнавать её в коде.</p>
+      </div>
+    </section>
+
+    <section class="section" id="plan">
+      <div class="kicker">План</div>
+      <h2 class="h2"><span class="badge">🧭</span>План правок перед частью III</h2>
+      <p>У каждого провала есть конкретный адрес. Ниже — карта: если вопрос получил 0 или 1, вернись в этот день и сделай одно действие. Не перечитывай всю часть заново — это дорого и бесполезно.</p>
+
+      <div class="table-wrap">
+        <table class="cases">
+          <thead><tr><th>Провалился вопрос</th><th>Куда вернуться</th><th>Что сделать руками</th></tr></thead>
+          <tbody>
+            <tr><td>1, 2, 3 — loop, корутины, await</td><td>день 6 и день 7</td><td>запустить две корутины с sleep и распечатать порядок строк; объяснить его вслух</td></tr>
+            <tr><td>4, 5 — Task, gather, TaskGroup</td><td>день 8</td><td>запустить gather из трёх задач и повторить то же с одной падающей</td></tr>
+            <tr><td>6, 7 — Semaphore, timeout</td><td>день 9</td><td>поставить лимит 2 на десять запросов и замерить, как меняется время</td></tr>
+            <tr><td>8, 9 — блокировки, GIL</td><td>день 10</td><td>запустить блокирующий сон в async def и поймать предупреждение debug-режима</td></tr>
+            <tr><td>10 — CancelledError</td><td>день 11</td><td>отменить задачу и убедиться, что исключение не проглочено</td></tr>
+            <tr><td>11 — очередь</td><td>день 12</td><td>повторить лабораторию 20×0.2 с и сравнить 1, 3, 5 воркеров</td></tr>
+            <tr><td>12 — диагностика</td><td>день 10 и день 13</td><td>замерить синхронный и асинхронный прогон, найти разницу в отчёте</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Правило двадцати минут: если тема провалена, не перечитывай день целиком. Перепиши его лабораторию с нуля по памяти, сверь и только потом читай теорию. Так пробел закрывается быстрее.</p>
+    </section>
+
+    <section class="section" id="checklist">
+      <div class="kicker">Итог</div>
+      <h2 class="h2"><span class="badge">✅</span>Чек-лист части II</h2>
+      <p>Перед тем как уйти в FastAPI, проверь, что часть II действительно закрыта. Это не формальность: часть III опирается на каждую строку.</p>
+
+      <div class="checklist">
+        <label class="check"><input type="checkbox" data-check="c1"><span>Все дни 6–13 прочитаны, лаборатории запускались, а не только читались.</span></label>
+        <label class="check"><input type="checkbox" data-check="c2"><span>В <code class="inl">polka/</code> есть <code class="inl">scan_sync.py</code> и <code class="inl">scan.py</code>, оба запускаются.</span></label>
+        <label class="check"><input type="checkbox" data-check="c3"><span>В <code class="inl">notes/</code> лежат отчёты обоих сканов и <code class="inl">retro-01.md</code>.</span></label>
+        <label class="check"><input type="checkbox" data-check="c4"><span>Помню свои числа: синхронно, асинхронно, на медленных ссылках.</span></label>
+        <label class="check"><input type="checkbox" data-check="c5"><span>Могу без подсказки написать асинхронный запрос, <code class="inl">gather</code> и <code class="inl">Semaphore</code>.</span></label>
+        <label class="check"><input type="checkbox" data-check="c6"><span>Знаю, как поймать блокировку цикла и что делать с <code class="inl">CancelledError</code>.</span></label>
+        <label class="check"><input type="checkbox" data-check="c7"><span>В git есть коммиты сборок №1 и №2, <code class="inl">git log --oneline</code> это показывает.</span></label>
+        <label class="check"><input type="checkbox" data-check="c8"><span>План правок записан: какие темы повторить и когда.</span></label>
+      </div>
+
+      <div class="tip">
+        <div class="callout__title">🔍 Если отмечено не всё</div>
+        <p>Не начинай часть III с дырой в фундаменте. Один день на правки дешевле, чем месяц непонимания, почему эндпоинт «то работает, то нет». Часть III никуда не денется.</p>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 25 минут · петля</span>
+      </div>
+      <div class="task__body">
+        <p><b>Проведи петлю вслух.</b> Никакого нового кода. Пройди 12 вопросов, запиши оценки, заполни ретро и план правок. Если есть возможность — включи диктофон: запись показывает, где ты мычишь вместо ответа.</p>
+        <ul class="criteria">
+          <li>На каждый из 12 вопросов дан ответ вслух до открытия спойлера.</li>
+          <li>В <code class="inl">notes/retro-01.md</code> — таблица: номер вопроса, оценка 0/1/2, одна фраза «что именно не получилось».</li>
+          <li>Выбраны минимум две темы на повторение и назначены даты, когда ты к ним вернёшься.</li>
+          <li>Чек-лист части II пройден; неотмеченные пункты попали в план правок.</li>
+          <li>Ни одной новой темы: петля не расширяет программу, а закрывает долги.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>Все 12 ответов — «2»</td><td>План правок пуст, можно идти в часть III</td></tr>
+              <tr><td>Три и больше «0»</td><td>В плане есть дни для возврата и даты повторения</td></tr>
+              <tr><td>Забыл числа своих замеров</td><td>Перечитан <code>notes/</code>, числа выписаны в ретро</td></tr>
+              <tr><td>Ответ «знаю, но не объясню»</td><td>Считается «1»: узнавание — не понимание</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <p>Готового ответа здесь нет — есть готовый шаблон ретро. Скопируй его в <code class="inl">notes/retro-01.md</code> и заполни.</p>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">notes/retro-01.md</span><span class="codecard__badge">markdown</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text"># Ретро части II. Async
+
+| # | Вопрос | Оценка | Что не получилось |
+| --- | --- | --- | --- |
+| 1 | event loop | 2 | — |
+| 2 | корутина vs вызов | 2 | — |
+| 3 | await | 1 | не сказал про возврат управления |
+| ... | ... | ... | ... |
+
+## Что понял
+- ...
+
+## Что осталось мутным
+- ...
+
+## План правок
+- [ ] день 9, Semaphore — повтор в четверг
+- [ ] день 10, GIL — переписать лабораторию
+
+## Числа
+- 10 ссылок: синхронно 4.47 с, асинхронно 1.22 с
+- 10 медленных: 16.31 с против 2.89 с
+- очередь 20×0.2: 1 воркер 4.03 с, 3 — 1.41 с, 5 — 0.81 с</code></pre>
+          </div>
+          <p>Заполненный шаблон — не отчёт для кого-то. Это твоя карта: через месяц по нему видно, что реально осталось, а что забылось.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 5 минут · блиц по терминам</div>
+      <p>Назови по памяти десять слов и по одному предложению на каждое: event loop, корутина, await, Task, gather, Semaphore, timeout, to_thread, CancelledError, backpressure.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>Цикл, который переключает задачи; объект из <code class="inl">async def</code>; точка приостановки; запущенная корутина; ждать все и собрать результаты; не больше N одновременно; предел времени операции; выполнить блокирующий вызов в потоке; сигнал отмены; давление полной очереди на производителя.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>Петля — это диагностика, а не оценка: цель — найти, что подтянуть до части III.</li>
+        <li>Отвечать вслух: узнавание термина не равно умению объяснить.</li>
+        <li>Ответ «с подсказкой» — это «1», а не «2». Честность здесь работает на тебя.</li>
+        <li>У каждого провала есть адрес: день, раздел, лаборатория. План правок — конкретный.</li>
+        <li>Числа своих замеров помни наизусть: 4.47 → 1.22, 16.31 → 2.89.</li>
+        <li>Следующая петля будет в день 25, после FastAPI. К ней ретро пригодится.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 15</div>
+        <p>Смена закончена, ошибки записаны, план на столе. Часть II закрыта: ты понимаешь, как один поток обслуживает много ожиданий и почему сканер ускорился в разы.</p>
+        <p>Завтра начинается FastAPI. Первое приложение, <code class="inl">uvicorn app.main:app</code>, <code class="inl">/docs</code> и вопрос, который теперь звучит осмысленно: «а этот эндпоинт точно async?»</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 14 · «Петля №1: async вслух»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

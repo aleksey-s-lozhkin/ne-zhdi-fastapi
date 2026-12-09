@@ -1,0 +1,565 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 47. JWT и сессии — Не жди</title>
+<meta name="description" content="JWT: три части, base64url, header.payload.signature, HMAC-SHA256, exp и sub; разбираем токен вручную в Python, проверяем подпись, подделываем payload (sub изменён → отказ), обязательный algorithms=["HS256"], decode с проверкой exp. Реальные выводы PyJWT.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-47.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="День 47. JWT и сессии — Не жди">
+<meta property="og:description" content="JWT: три части, base64url, header.payload.signature, HMAC-SHA256, exp и sub; разбираем токен вручную в Python, проверяем подпись, подделываем payload (sub изменён → отказ), обязательный algorithms=[&quot;HS256&quot;], decode с проверкой exp. Реальные выводы PyJWT.">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-47.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="День 47. JWT и сессии — Не жди">
+<meta name="twitter:description" content="JWT: три части, base64url, header.payload.signature, HMAC-SHA256, exp и sub; разбираем токен вручную в Python, проверяем подпись, подделываем payload (sub изменён → отказ), обязательный algorithms=[&quot;HS256&quot;], decode с проверкой exp. Реальные выводы PyJWT.">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="day-47" data-part="6">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 47 · JWT и сессии</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>47</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 47 · Часть VI. Аутентификация</div>
+      <h1>JWT и сессии</h1>
+      <p class="dayhead__lead">Пользователь завёлся, и пароль хранится правильно. Но HTTP не помнит ничего между запросами: следующий запрос снова ничей. Сервису нужен пропуск, который клиент показывает на входе. Сегодня разберём такой пропуск — JWT — по трём частям и проверим, почему его нельзя подделать.</p>
+      <div class="meta">
+        <span class="chip">⏱ 35–40 минут · урок</span>
+        <span class="chip">🎫 JWT</span>
+        <span class="chip">🧪 подпись и подделка</span>
+        <span class="chip">🎯 задача: /auth/token</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Гость входит — я выписываю браслет. На браслете написано, кто он и до какого часа действует вход, а подпись моя: без неё браслет подделка.</p>
+        <p>Кто угодно может прочитать браслет. Но изменить имя и остаться с моей подписью — нельзя: я вижу, что подпись не сходится, и не пускаю.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Три вопроса из дня 46. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Почему sha256 с солью всё ещё плох для пароля? <details><summary>Показать ответ</summary><p>Он слишком быстрый: соль мешает готовым таблицам, но не мешает перебирать миллиарды вариантов в секунду. Нужен памятный алгоритм вроде argon2id.</p></details></li>
+        <li>Зачем нужна соль? <details><summary>Показать ответ</summary><p>Чтобы одинаковые пароли давали разные хеши и предпосчитанные таблицы становились бесполезны.</p></details></li>
+        <li>Что возвращает <code class="inl">verify_password</code> и почему не «==»? <details><summary>Показать ответ</summary><p>Возвращает <code>bool</code>; внутри pwdlib сравнивает константным по времени способом, чтобы по времени ответа нельзя было угадывать байты.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="problem">
+      <div class="kicker">Проблема</div>
+      <h2 class="h2"><span class="badge">🎫</span>Как сервис помнит вход</h2>
+      <p>HTTP не хранит состояние: каждый запрос — новый, без памяти о предыдущем. Значит, «я уже вошёл» нужно каждый раз доказывать заново. Два классических подхода — серверная сессия и токен.</p>
+      <p>Серверная сессия: сервер создаёт запись в своём хранилище и отдаёт клиенту случайный идентификатор в cookie. Память о входе живёт на сервере, запросов к хранилищу на каждый вызов — много, зато отзыв простой: удалили запись и всё.</p>
+      <p>Токен: сервер подписывает утверждения о пользователе и отдаёт их клиенту. Клиент присылает токен с каждым запросом, сервер проверяет подпись и достаёт данные. Хранилище на каждый запрос не нужно — но и отозвать конкретный токен сложнее, пока у него не истёк срок.</p>
+
+      <div class="term">
+        <div class="term__word">JWT</div>
+        <p>JSON Web Token: строка из трёх частей через точку — заголовок, данные и подпись. Данные читаются кем угодно, подпись доказывает, что их не меняли.</p>
+        <p class="term__example">Браслет с именем и подписью: имя видно всем, а подпись подтверждает, что браслет выписал диспетчер.</p>
+      </div>
+
+      <p>Важно сразу договориться: JWT — не шифрование. Любой, у кого есть токен, прочитает его данные, декодировав base64url. Токен защищает от подмены, а не от чтения. Поэтому в payload не кладут пароли, номера карт и всё, что не должно увидеть чужое любопытство.</p>
+
+      <div class="term">
+        <div class="term__word">Утверждения (claims)</div>
+        <p>Пары «поле — значение» в payload: <code class="inl">sub</code> — кому выдан, <code class="inl">exp</code> — до когда, <code class="inl">iat</code> — когда выдан. Приложение может добавить свои, например роль.</p>
+        <p class="term__example">Строки браслета: имя, номер столика, время окончания.</p>
+      </div>
+
+      <p>Почему для API часто выбирают токен, а не серверную сессию? Токен не требует похода в общее хранилище на каждый запрос: сервис может проверить его сам, даже если запущено несколько экземпляров приложения. Плата за это — сложности с отзывом: пока токен не истёк, он действует, и «разлогинить» его непросто. Поэтому access-токен делают коротким, а долгую память о входе выносят в refresh-токен.</p>
+    </section>
+
+    <section class="section" id="anatomy">
+      <div class="kicker">Устройство</div>
+      <h2 class="h2"><span class="badge">🧩</span>Три части через точку</h2>
+      <p>Возьмём настоящий токен и разберём его вручную. Токен выпускает <code class="inl">POST /auth/token</code> — мы напишем его в задаче дня ниже. Сделай задачу, запусти сервис и сохрани токен в файл (каталог создаём заранее, иначе будет <code class="inl">FileNotFoundError</code>):</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal · получить токен</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ mkdir -p /tmp/nz-auth
+$ curl -s -X POST http://127.0.0.1:8000/auth/token \
+    -d 'username=osya@example.com&password=correct-horse-battery-staple' \
+  | python -c 'import json,sys; print(json.load(sys.stdin)["access_token"])' \
+  &gt; /tmp/nz-auth/token.txt
+$ wc -c /tmp/nz-auth/token.txt
+     142 /tmp/nz-auth/token.txt</code></pre>
+      </div>
+
+      <p>В файле — 141 символ токена и перевод строки. Если удобнее сохранить ответ целиком (<code class="inl">-o /tmp/nz-auth/token.json</code>), разбери JSON и возьми <code class="inl">["access_token"]</code>. Дальше — без библиотек для разбора: только <code class="inl">base64</code> и <code class="inl">json</code>, чтобы стало видно, как всё устроено.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">probe47.py · начало</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import base64
+import json
+
+TOKEN = open("/tmp/nz-auth/token.txt").read().strip()
+
+
+def b64url_decode(text: str) -&gt; bytes:
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+
+header_b64, payload_b64, signature_b64 = TOKEN.split(".")
+print("header: ", json.loads(b64url_decode(header_b64)))
+print("payload:", json.loads(b64url_decode(payload_b64)))</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">header:  {'alg': 'HS256', 'typ': 'JWT'}
+payload: {'sub': '1', 'iat': 1796510270, 'exp': 1796511170}</code></pre>
+      </div>
+
+      <p>В заголовке — алгоритм подписи и тип. В данных — <code class="inl">sub</code> (кому выдан токен), <code class="inl">iat</code> (когда выдан) и <code class="inl">exp</code> (до какого момента действует). Числа — секунды Unix-времени. В нашем случае <code class="inl">exp − iat = 900</code>, то есть токен живёт 15 минут.</p>
+
+      <div class="term">
+        <div class="term__word">base64url</div>
+        <p>Кодирование бинарных данных в текст с алфавитом, безопасным для URL: <code class="inl">+</code> и <code class="inl">/</code> заменены на <code class="inl">-</code> и <code class="inl">_</code>, а выравнивающие <code class="inl">=</code> отбрасываются.</p>
+        <p class="term__example">Переписать имя латиницей, чтобы его можно было вписать в узкую графу: смысл тот же, форма удобнее.</p>
+      </div>
+
+      <p>Посмотрим на сырые части, чтобы увидеть длину и отсутствие выравнивания. Подпись — тоже base64url, но она не JSON: это байты HMAC.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · части токена</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">header_b64: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9
+payload_b64: eyJzdWIiOiIxIiwiaWF0IjoxNzk2NTEwMjcwLCJleHAiOjE3OTY1MTExNzB9
+signature_b64: INHZyQeTB8mha9y7ccMBnAz6uG3hQpfg_kxgwJ8pBIE</code></pre>
+      </div>
+
+      <figure class="art">
+        <img src="assets/maps/jwt-anatomy.svg" alt="Устройство JWT: заголовок и payload в base64url, подпись HMAC-SHA256 от header.payload с секретным ключом; что проверяет сервер — подпись и exp; что будет при подмене payload и почему alg none — атака" width="1000" height="720" loading="lazy">
+        <figcaption>Три части и одна подпись. header и payload — открытые данные в base64url, signature — HMAC от строки <code>header.payload</code> с секретным ключом. Сервер пересчитывает HMAC и проверяет <code>exp</code>; подмена payload ломает подпись, а <code>alg</code> указывают явно, чтобы токен не мог «попросить» не проверять подпись.</figcaption>
+      </figure>
+    </section>
+
+    <section class="section" id="sign">
+      <div class="kicker">Подпись</div>
+      <h2 class="h2"><span class="badge">✍️</span>Почему нельзя подделать</h2>
+      <p>Подпись — это HMAC-SHA256 от строки <code class="inl">header.payload</code> с секретным ключом. Секрет есть только у сервера. Подпись нельзя «вычислить из токена», не зная секрета: HMAC устроен так, что без ключа не поможет ни чтение токена, ни знание алгоритма.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">probe47.py · проверка подписи</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import hashlib
+import hmac
+
+from app.settings import get_settings
+
+SECRET = get_settings().secret_key.get_secret_value()
+signing_input = f"{header_b64}.{payload_b64}".encode()
+expected = hmac.new(SECRET.encode(), signing_input, hashlib.sha256).digest()
+actual = b64url_decode(signature_b64)
+print("подпись совпадает:", hmac.compare_digest(expected, actual))</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">подпись совпадает: True</code></pre>
+      </div>
+
+      <p>Здесь мы повторили то, что делает сервер: взяли <code class="inl">header.payload</code>, посчитали HMAC тем же секретом и сравнили с присланной подписью. <code class="inl">compare_digest</code> — снова константное сравнение, как вчера с хешем пароля.</p>
+
+      <div class="term">
+        <div class="term__word">HMAC</div>
+        <p>Код аутентификации сообщения на основе хеша: для одного секрета и одного сообщения — одна подпись; без секрета подпись не подделать.</p>
+        <p class="term__example">Печать ресторана: у вора нет печати, поэтому и визитку с правильной печатью он не сделает.</p>
+      </div>
+    </section>
+
+    <section class="section" id="tamper">
+      <div class="kicker">Атаки</div>
+      <h2 class="h2"><span class="badge">🕵️</span>Подделка payload</h2>
+      <p>Самый очевидный соблазн: декодировать payload, поменять <code class="inl">sub</code> на чужой и пересобрать токен. Подпись-то осталась прежней — вдруг сервер не проверит? Проверим ровно это.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">probe47.py · подмена sub</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">payload = json.loads(b64url_decode(payload_b64))
+payload["sub"] = "2"
+tampered_payload = base64.urlsafe_b64encode(
+    json.dumps(payload, separators=(",", ":")).encode()
+).rstrip(b"=").decode()
+tampered = f"{header_b64}.{tampered_payload}.{signature_b64}"
+
+try:
+    jwt.decode(tampered, SECRET, algorithms=["HS256"])
+except jwt.InvalidSignatureError as exc:
+    print("отказ:", type(exc).__name__, "—", exc)</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">подделка payload: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIyIiwiaWF0Ijo...
+отказ: InvalidSignatureError — Signature verification failed</code></pre>
+      </div>
+
+      <p>Отказ именно на подписи: HMAC считается от новых данных, и с прежней сигнатурой он не совпадает. Обрати внимание, что токен при этом отлично читается — данные в нём открыты, защищена только их целостность.</p>
+
+      <h3 class="h3">Просроченный токен</h3>
+      <p>Второе, что проверяет сервер, — срок. Библиотека сравнивает <code class="inl">exp</code> с текущим временем и отклоняет просроченный токен. Проверим на токене, у которого срок уже прошёл.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">просроченный: ExpiredSignatureError — Signature has expired</code></pre>
+      </div>
+
+      <h3 class="h3">Атака через alg</h3>
+      <p>Отдельный класс атак — заставить сервер не проверять подпись. Например, подсунуть токен с <code class="inl">"alg": "none"</code> и пустой подписью. Поэтому алгоритм никогда не берут из токена: его задают явно в <code class="inl">decode(..., algorithms=["HS256"])</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · три проверки</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">alg none: InvalidAlgorithmError — The specified alg value is not allowed
+чужой секрет: InvalidSignatureError — Signature verification failed
+без algorithms: DecodeError — It is required that you pass in a value for the "algorithms" argument when calling decode().</code></pre>
+      </div>
+
+      <p>Три строки — три разных защиты. Явный список алгоритмов не даёт подсунуть <code class="inl">none</code>. Правильный секрет не даёт подделать подпись чужим ключом. А обязательный аргумент <code class="inl">algorithms</code> не даёт забыть про эту защиту случайно: PyJWT просто не станет декодировать токен без него.</p>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Секрет короче 32 байт</div>
+        <p>PyJWT 2.15 предупреждает, если ключ HMAC короче 32 байт: <code class="inl">InsecureKeyLengthWarning: The HMAC key is 30 bytes long, which is below the minimum recommended length of 32 bytes for SHA256</code>. Реальный <code class="inl">SECRET_KEY</code> сервиса — длинная случайная строка в <code class="inl">.env</code>, а не «секрет» из примера.</p>
+      </div>
+    </section>
+
+    <section class="section" id="service">
+      <div class="kicker">Сервис</div>
+      <h2 class="h2"><span class="badge">⚙️</span>Токен в «Полке»</h2>
+      <p>В коде сервиса две функции: создать токен и декодировать его с проверками. Всё, что мы делали руками, PyJWT делает за нас — но с теми же обязательными настройками.</p>
+
+      <p>Сначала два поля в настройках. Секрет подписи — не строка в коде, а <code class="inl">SecretStr</code>: он не печатается в логах и в <code class="inl">repr</code>, а <code class="inl">min_length=32</code> не даёт запустить сервис с коротким ключом. TTL по умолчанию — 1800 секунд (30 минут).</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/settings.py · + поля</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from pydantic import Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env", extra="ignore"
+    )
+
+    app_name: str = "polka"
+    database_url: str
+    secret_key: SecretStr = Field(min_length=32)
+    access_token_ttl: int = Field(default=1800, ge=60, le=86400)
+    refresh_token_ttl: int = Field(default=1209600, ge=3600)
+    cookie_secure: bool = False</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">.env</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">DATABASE_URL=postgresql+asyncpg://postgres@127.0.0.1:5544/polka
+SECRET_KEY=3f9c1e7a5b2d4c8e9f0a1b3c5d7e9f1a2b4c6d8e0f1a3b5c7d9e1f2a4b6c8d0e
+ACCESS_TOKEN_TTL=900
+REFRESH_TOKEN_TTL=604800
+COOKIE_SECURE=false</code></pre>
+      </div>
+
+      <p>Дефолты полей — 1800 секунд (30 минут) для access и 1209600 (14 дней) для refresh; «Полка» переопределяет их в <code class="inl">.env</code> на 900 и 604800, поэтому в курсе access живёт 15 минут, а refresh — 7 дней. <code class="inl">cookie_secure</code> по умолчанию <code class="inl">False</code>: на http браузер cookie с <code class="inl">Secure</code> не сохранит, в проде флаг включают.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/security.py · токены</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import jwt
+
+from app.settings import get_settings
+
+ALGORITHM = "HS256"
+
+
+def create_access_token(subject: str, expires_minutes: int | None = None) -&gt; str:
+    settings = get_settings()
+    ttl = expires_minutes if expires_minutes is not None else settings.access_token_ttl // 60
+    now = datetime.now(UTC)
+    payload = {
+        "sub": subject,
+        "iat": now,
+        "exp": now + timedelta(minutes=ttl),
+    }
+    secret = settings.secret_key.get_secret_value()
+    return jwt.encode(payload, secret, algorithm=ALGORITHM)
+
+
+def decode_token(token: str) -&gt; dict[str, Any]:
+    settings = get_settings()
+    return jwt.decode(
+        token,
+        settings.secret_key.get_secret_value(),
+        algorithms=[ALGORITHM],
+        options={"require": ["exp", "sub"]},
+    )</code></pre>
+      </div>
+
+      <p>Три настройки важны. <code class="inl">algorithms=[ALGORITHM]</code> — явный список разрешённых алгоритмов. <code class="inl">options={"require": ["exp", "sub"]}</code> — токен без срока или без субъекта считаем недействительным, а не «бессрочным». И <code class="inl">exp</code> в UTC: сравнение идёт с временем сервера, поэтому часы должны быть синхронизированы.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py · вход</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@app.post("/auth/token", response_model=Token)
+async def login(
+    form: OAuth2PasswordRequestForm = Depends(),
+    session: AsyncSession = Depends(get_session),
+) -&gt; Token:
+    row = await session.scalar(select(UserRow).where(UserRow.email == form.username))
+    if row is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Неверный email или пароль",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if not verify_password(form.password, row.password_hash):
+        raise HTTPException(
+            status_code=401,
+            detail="Неверный email или пароль",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    settings = get_settings()
+    return Token(
+        access_token=create_access_token(str(row.id)),
+        expires_in=settings.access_token_ttl,
+    )</code></pre>
+      </div>
+
+      <div class="term">
+        <div class="term__word">Access-токен</div>
+        <p>Короткоживущий токен, который клиент присылает в заголовке <code class="inl">Authorization: Bearer</code> к каждому защищённому запросу.</p>
+        <p class="term__example">Разовый пропуск на вечер: действует до закрытия, на завтра его не хватит.</p>
+      </div>
+
+      <p>Проверим живьём: вход с верным паролем и ответ с токеном.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -s -X POST http://127.0.0.1:8000/auth/token \
+  -d 'username=osya@example.com&password=correct-horse-battery-staple'</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · токен сокращён</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">{
+  "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ…",
+  "token_type": "bearer",
+  "expires_in": 900,
+  "refresh_token": null
+}</code></pre>
+      </div>
+
+      <p>Длина реального токена — <b>141 символ</b>, частей — три, время ответа — <b>0.035 с</b> (почти всё — проверка argon2). Поле <code class="inl">refresh_token</code> пока <code class="inl">null</code>: им займёмся в дне 50. Неверный пароль даёт <code>401</code> в конверте дня 23 — код <code class="inl">unauthorized</code>, тот же текст «Неверный email или пароль» и заголовок <code>WWW-Authenticate: Bearer</code>: клиент не должен узнать, существует ли такой email.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · неверный пароль</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">HTTP/1.1 401 Unauthorized
+www-authenticate: Bearer
+
+{"error":{"code":"unauthorized","message":"Неверный email или пароль","request_id":"3e2efedb"}}</code></pre>
+      </div>
+
+      <p>Обрати внимание, чего здесь нет: списка активных токенов. Сервер ничего не записал при выдаче, поэтому и отозвать конкретный токен не может — только дождаться <code class="inl">exp</code>. Для «Полки» это нормально: 15 минут — короткий срок. Смена пароля всё равно не отменит уже выданные токены до истечения срока, и это стоит помнить, обсуждая «выход из всех устройств».</p>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Лаборатория</div>
+      <h2 class="h2"><span class="badge">🧪</span>Разбери свой токен</h2>
+      <p>Получи токен и пройди тем же путём: разбери части, проверь подпись, подделай <code class="inl">sub</code>, попробуй <code class="inl">alg none</code>. Каждый раз смотри, какое исключение вылетает.</p>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Что сделать</th><th>Ожидание</th></tr></thead>
+          <tbody>
+            <tr><td>Разделить токен по точкам</td><td>ровно 3 части</td></tr>
+            <tr><td>Декодировать header/payload</td><td><code>alg: HS256</code>, <code>sub</code>, <code>exp</code></td></tr>
+            <tr><td>Пересчитать HMAC</td><td>подпись совпадает</td></tr>
+            <tr><td>Поменять <code>sub</code>, оставить подпись</td><td><code>InvalidSignatureError</code></td></tr>
+            <tr><td>Взять <code>alg=none</code></td><td><code>InvalidAlgorithmError</code></td></tr>
+            <tr><td>Декодировать просроченный токен</td><td><code>ExpiredSignatureError</code></td></tr>
+            <tr><td><code>jwt.decode</code> без <code>algorithms</code></td><td><code>DecodeError</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Четыре ошибки с токенами</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ Доверять alg из токена</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">decode(token, key)</code> без списка алгоритмов или с «любым» — токен с <code class="inl">alg: none</code> проходит без подписи.</div>
+          <div class="error-card__row"><b>Лечение:</b> всегда <code class="inl">algorithms=["HS256"]</code>; список задаёт сервер, не токен.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Считать JWT шифрованием</div>
+          <div class="error-card__row"><b>Причина:</b> payload — открытый base64url. Кто угодно прочитает <code class="inl">sub</code>, email, роли.</div>
+          <div class="error-card__row"><b>Лечение:</b> не класть в токен секреты и лишние персональные данные; для приватных данных — серверное хранилище.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Слишком долгий exp</div>
+          <div class="error-card__row"><b>Причина:</b> токен на неделю нельзя отозвать: пока срок не истёк, он действует даже после смены пароля.</div>
+          <div class="error-card__row"><b>Лечение:</b> access — короткий (15 минут), обновление — через refresh (день 50).</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Секрет в коде или короткий</div>
+          <div class="error-card__row"><b>Причина:</b> секрет в репозитории — и подделать может каждый, у кого есть исходники; короткий ключ подбирается.</div>
+          <div class="error-card__row"><b>Лечение:</b> длинный случайный <code class="inl">SECRET_KEY</code> в <code class="inl">.env</code> (не в git), 32+ байта.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 25 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Выдай пропуск.</b> Добавь в <code class="inl">app/security.py</code> создание и декодирование JWT, а в приложение — <code class="inl">POST /auth/token</code>, который проверяет пароль из дня 46 и возвращает токен.</p>
+        <ul class="criteria">
+          <li><code class="inl">create_access_token(sub)</code>: <code class="inl">sub</code>, <code class="inl">iat</code>, <code class="inl">exp</code>; алгоритм HS256.</li>
+          <li><code class="inl">decode_token</code>: <code class="inl">algorithms=["HS256"]</code> и <code class="inl">require=["exp", "sub"]</code>.</li>
+          <li>Неверный пароль или неизвестный email → <code>401</code> с одинаковым текстом.</li>
+          <li>Токен живёт 15 минут: <code class="inl">exp − iat = 900</code>; в <code class="inl">.env</code> — <code class="inl">SECRET_KEY</code> (32+ байта) и <code class="inl">ACCESS_TOKEN_TTL=900</code>.</li>
+          <li>Проверено: разбор частей, подпись, подделка <code>sub</code>, <code>alg none</code>, истёкший токен.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>Верный email и пароль</td><td><code>200</code>, <code>token_type: bearer</code>, <code>expires_in: 900</code></td></tr>
+              <tr><td>Неверный пароль</td><td><code>401</code>, <code>WWW-Authenticate: Bearer</code></td></tr>
+              <tr><td>Разбор токена</td><td>3 части, <code>alg=HS256</code>, <code>exp−iat=900</code></td></tr>
+              <tr><td>Подмена <code>sub</code></td><td><code>InvalidSignatureError</code></td></tr>
+              <tr><td><code>alg none</code></td><td><code>InvalidAlgorithmError</code></td></tr>
+              <tr><td>Истёкший токен</td><td><code>ExpiredSignatureError</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/security.py · токены</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">def create_access_token(subject: str, expires_minutes: int | None = None) -&gt; str:
+    settings = get_settings()
+    ttl = expires_minutes if expires_minutes is not None else settings.access_token_ttl // 60
+    now = datetime.now(UTC)
+    payload = {"sub": subject, "iat": now, "exp": now + timedelta(minutes=ttl)}
+    return jwt.encode(payload, settings.secret_key.get_secret_value(), algorithm=ALGORITHM)
+
+
+def decode_token(token: str) -&gt; dict[str, Any]:
+    settings = get_settings()
+    return jwt.decode(
+        token,
+        settings.secret_key.get_secret_value(),
+        algorithms=[ALGORITHM],
+        options={"require": ["exp", "sub"]},
+    )</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text">header:  {'alg': 'HS256', 'typ': 'JWT'}
+payload: {'sub': '1', 'iat': 1796510270, 'exp': 1796511170}
+подпись совпадает: True
+отказ: InvalidSignatureError — Signature verification failed
+просроченный: ExpiredSignatureError — Signature has expired
+alg none: InvalidAlgorithmError — The specified alg value is not allowed</code></pre>
+          </div>
+          <p>Значения <code>sub</code>, <code>iat</code> и <code>exp</code> зависят от пользователя и времени, у тебя будут другими. Важны отношения: <code>exp − iat = 900</code>, подпись сходится, а подмена данных и чужой алгоритм отклоняются.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 4 минуты · JWT</div>
+      <p>По памяти: из каких трёх частей состоит JWT; что такое base64url и почему это не шифрование; чем подписывают HS256; что проверяет сервер; почему <code class="inl">algorithms</code> задают явно.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>header, payload, signature через точку; base64url — кодирование для URL, данные читаются; HMAC-SHA256 с секретным ключом; подпись и срок <code>exp</code>; чтобы токен с <code>alg: none</code> или чужим алгоритмом не заставил сервер пропустить проверку.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>JWT = <code class="inl">header.payload.signature</code>, все части в base64url.</li>
+        <li>Данные токена открыты; защищена только целостность подписью HMAC.</li>
+        <li>Сервер проверяет подпись и <code class="inl">exp</code>, а алгоритм берёт из своего списка.</li>
+        <li><code class="inl">decode(..., algorithms=["HS256"], options={"require": ["exp", "sub"]})</code>.</li>
+        <li>Подмена payload → <code>InvalidSignatureError</code>; <code>alg none</code> → <code>InvalidAlgorithmError</code>.</li>
+        <li>Access-токен короткий (15 минут); обновление — отдельный механизм (день 50).</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 48</div>
+        <p>Пропуск есть, но выдавать его вручную неудобно: каждый клиент придумывает свой способ передать логин и пароль, и все по-разному.</p>
+        <p>Завтра — стандарт: OAuth2 password flow, форма на входе и кнопка Authorize в документации. Один способ получить токен для всех клиентов.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 47 · «JWT и сессии»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

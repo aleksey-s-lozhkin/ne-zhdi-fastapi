@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 600" width="1000" height="600" role="img" aria-labelledby="t d">
+  <title id="t">Блокирующий вызов залепляет event loop</title>
+  <desc id="d">Слева: time.sleep(1) прямо в async def занимает единственный поток — пока он спит, готовые задачи B и C не выполняются. Справа: await asyncio.to_thread(time.sleep, 1) уводит сон в отдельный поток пула, loop свободен и выполняет B и C.</desc>
+
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#3d2b1f"/>
+    </marker>
+  </defs>
+
+  <!-- заголовок -->
+  <rect x="32" y="22" width="6" height="28" rx="3" fill="#e3530f"/>
+  <text x="52" y="45" font-family="Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#241d16">Блокирующий вызов залепляет весь loop</text>
+  <text x="52" y="72" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">один поток: пока time.sleep(1) идёт, готовые корутины не двигаются</text>
+
+  <!-- ==================== слева: плохо ==================== -->
+  <circle cx="46" cy="116" r="5" fill="#be123c"/>
+  <text x="60" y="122" font-family="Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#be123c">так нельзя · time.sleep(1) прямо в async def</text>
+
+  <text x="40" y="166" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">поток</text>
+  <rect x="100" y="146" width="370" height="40" rx="10" fill="#f3ead8"/>
+  <rect x="102" y="148" width="22" height="36" rx="8" fill="#14b8a6"/>
+  <rect x="124" y="146" width="185" height="40" rx="8" fill="#e3530f" stroke="#b8430f" stroke-width="1.6"/>
+  <text x="216" y="172" text-anchor="middle" font-family="JetBrains Mono, Menlo, monospace" font-size="16" font-weight="700" fill="#fffdf7">time.sleep(1)</text>
+  <rect x="309" y="146" width="161" height="40" rx="8" fill="#14b8a6"/>
+
+  <!-- строки задач -->
+  <g font-family="Inter, Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#241d16">
+    <text x="62" y="227">A</text>
+    <text x="62" y="267">B</text>
+    <text x="62" y="307">C</text>
+  </g>
+
+  <g>
+    <rect x="102" y="206" width="22" height="30" rx="7" fill="#14b8a6"/>
+    <rect x="124" y="206" width="185" height="30" rx="7" fill="#fde7d8" stroke="#e3530f" stroke-width="1.5"/>
+    <text x="216" y="226" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#a33d0b">A: спит в time.sleep</text>
+    <rect x="309" y="206" width="161" height="30" rx="7" fill="#14b8a6"/>
+  </g>
+
+  <g>
+    <rect x="102" y="246" width="22" height="30" rx="7" fill="#14b8a6"/>
+    <rect x="124" y="246" width="185" height="30" rx="7" fill="#e7dcc9" stroke="#b7a488" stroke-width="1.5" stroke-dasharray="6 5"/>
+    <text x="216" y="266" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">готов, но ждёт</text>
+    <rect x="309" y="246" width="161" height="30" rx="7" fill="#14b8a6"/>
+  </g>
+
+  <g>
+    <rect x="102" y="286" width="22" height="30" rx="7" fill="#14b8a6"/>
+    <rect x="124" y="286" width="185" height="30" rx="7" fill="#e7dcc9" stroke="#b7a488" stroke-width="1.5" stroke-dasharray="6 5"/>
+    <text x="216" y="306" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">готов, но ждёт</text>
+    <rect x="309" y="286" width="161" height="30" rx="7" fill="#14b8a6"/>
+  </g>
+
+  <g>
+    <rect x="40" y="340" width="440" height="90" rx="16" fill="#ffe4e8" stroke="#be123c" stroke-width="2"/>
+    <rect x="56" y="356" width="5" height="58" rx="2.5" fill="#be123c"/>
+    <text x="74" y="380" font-family="Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#be123c">Спит не задача, а весь loop</text>
+    <text x="74" y="406" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">B и C уже готовы — но их некому запустить.</text>
+  </g>
+
+  <!-- ==================== справа: так надо ==================== -->
+  <circle cx="526" cy="116" r="5" fill="#15803d"/>
+  <text x="540" y="122" font-family="Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#15803d">так надо · await asyncio.to_thread(…)</text>
+
+  <text x="520" y="166" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">loop</text>
+  <rect x="580" y="146" width="360" height="40" rx="10" fill="#f3ead8"/>
+  <rect x="582" y="148" width="22" height="36" rx="8" fill="#14b8a6"/>
+  <rect x="608" y="146" width="90" height="40" rx="8" fill="#14b8a6" stroke="#0f766e" stroke-width="1.6"/>
+  <text x="653" y="172" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#fffdf7">B</text>
+  <rect x="698" y="146" width="90" height="40" rx="8" fill="#14b8a6" stroke="#0f766e" stroke-width="1.6"/>
+  <text x="743" y="172" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#fffdf7">C</text>
+  <rect x="788" y="146" width="148" height="40" rx="8" fill="#14b8a6"/>
+
+  <text x="520" y="226" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">пул</text>
+  <rect x="580" y="206" width="360" height="36" rx="10" fill="#f3ead8"/>
+  <rect x="608" y="208" width="185" height="32" rx="8" fill="#e3530f" stroke="#b8430f" stroke-width="1.6"/>
+  <text x="700" y="231" text-anchor="middle" font-family="JetBrains Mono, Menlo, monospace" font-size="16" font-weight="700" fill="#fffdf7">time.sleep(1)</text>
+
+  <!-- строка A -->
+  <text x="562" y="270" font-family="Inter, Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#241d16">A</text>
+  <rect x="582" y="250" width="22" height="30" rx="7" fill="#14b8a6"/>
+  <rect x="608" y="250" width="185" height="30" rx="7" fill="#fdf0d5" stroke="#b45309" stroke-width="1.5"/>
+  <text x="700" y="270" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#b45309">A: ждёт результата</text>
+  <rect x="793" y="250" width="143" height="30" rx="7" fill="#14b8a6"/>
+
+  <path d="M 793 146 V 290" fill="none" stroke="#0f766e" stroke-width="2" stroke-dasharray="7 6"/>
+  <text x="805" y="310" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#0f766e">поток вернул результат</text>
+
+  <g>
+    <rect x="520" y="340" width="440" height="90" rx="16" fill="#d9f1ef" stroke="#15803d" stroke-width="2"/>
+    <rect x="536" y="356" width="5" height="58" rx="2.5" fill="#15803d"/>
+    <text x="554" y="380" font-family="Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#15803d">Спит отдельный поток, а не loop</text>
+    <text x="554" y="406" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">Пока sleep идёт, выполнены B и C.</text>
+  </g>
+
+  <!-- итог -->
+  <text x="40" y="470" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">Ждём один и тот же sleep(1) — разница только в том, кто именно спит: весь loop или один поток из пула.</text>
+  <g>
+    <rect x="40" y="492" width="920" height="44" rx="12" fill="#fffdf7" stroke="#d8c9ad" stroke-width="1.6"/>
+    <text x="60" y="520" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">asyncio debug mode → «Executing &lt;Task …&gt; took 1.001 seconds»</text>
+  </g>
+</svg>

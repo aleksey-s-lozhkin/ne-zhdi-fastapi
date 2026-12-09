@@ -1,0 +1,579 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 5. Сборка №1: сканер ссылок — Не жди</title>
+<meta name="description" content="Собираем сканер ссылок: список в urls.txt, таблица URL-статус-время-размер, markdown-отчёт и коммит. Считаем честное время и фиксируем боль: 10 ссылок по секунде — это 16 секунд ожидания.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-05.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="День 5. Сборка №1: сканер ссылок — Не жди">
+<meta property="og:description" content="Собираем сканер ссылок: список в urls.txt, таблица URL-статус-время-размер, markdown-отчёт и коммит. Считаем честное время и фиксируем боль: 10 ссылок по секунде — это 16 секунд ожидания.">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-05.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="День 5. Сборка №1: сканер ссылок — Не жди">
+<meta name="twitter:description" content="Собираем сканер ссылок: список в urls.txt, таблица URL-статус-время-размер, markdown-отчёт и коммит. Считаем честное время и фиксируем боль: 10 ссылок по секунде — это 16 секунд ожидания.">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="day-05" data-part="1">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 5 · сборка №1</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>5</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 5 · Часть I. Веб и инструменты</div>
+      <h1>Сборка №1: сканер ссылок</h1>
+      <p class="dayhead__lead">Новой теории сегодня нет. Берём всё, что умеем, и собираем полезную вещь: скрипт проверяет список ссылок, показывает таблицу и пишет отчёт в git. Работает правильно — и медленно. В конце дня ты почувствуешь эту разницу в секундах.</p>
+      <div class="meta">
+        <span class="chip">⏱ 45–60 минут</span>
+        <span class="chip">🔧 сборка №1</span>
+        <span class="chip">📝 отчёт и коммит</span>
+        <span class="chip">⏳ фиксируем боль</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>У меня один помощник. Он обходит столики по очереди: у первого спросил, дождался ответа, записал, пошёл к следующему.</p>
+        <p>Отчёт получается точный. Вот только заказ я принимаю, пока он ходит. Сегодня соберём этого помощника и посчитаем его время.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Три вопроса из прошлых дней. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Чем аргумент <code class="inl">params</code> отличается от <code class="inl">json=</code>? <details><summary>Показать ответ</summary><p><code class="inl">params</code> кладёт данные в адрес после <code class="inl">?</code>. <code class="inl">json=</code> кладёт их в тело запроса и сам ставит <code class="inl">Content-Type: application/json</code>.</p></details></li>
+        <li>Почему <code class="inl">r.json()</code> падает на ответе <code>404</code> от httpbin? <details><summary>Показать ответ</summary><p>Тело пустое, разбирать нечего. Это не ошибка сети, а код <code class="inl">404</code> с нулевой длиной: <code class="inl">Response.json()</code> ждёт JSON, а получает пустоту.</p></details></li>
+        <li>Что из папки проекта не попадёт в git? <details><summary>Показать ответ</summary><p>Всё, что перечислено в <code class="inl">.gitignore</code>: <code class="inl">.venv/</code>, <code class="inl">__pycache__/</code>, <code class="inl">.env</code>. Проверить можно командой <code class="inl">git status</code>.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="what">
+      <div class="kicker">Сборка</div>
+      <h2 class="h2"><span class="badge">🔧</span>Что собираем</h2>
+      <p>У каждого проекта в README есть ссылки. Часть из них ломается: сайт переехал, документация удалена, домен умер. Руками проверять десять ссылок лень, сто — невозможно. Значит, нужен скрипт.</p>
+      <p>Вход — текстовый файл со списком адресов. Выход — таблица на экране, таблица в файле и коммит в git. Всё остальное — то, что ты уже умеешь из дней 1–4.</p>
+
+      <div class="term">
+        <div class="term__word">Сканер ссылок</div>
+        <p>Программа, которая проходит по списку адресов, отправляет запрос на каждый и записывает результат: код, время, размер. Сканер не «открывает страницы» — он проверяет, что на них отвечает сервер.</p>
+        <p class="term__example">Пришёл в библиотеку со списком книг и отмечаешь: эта есть, эту списали, на эту очередь.</p>
+      </div>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Часть</th><th>Что делает</th><th>Из какого дня</th></tr></thead>
+          <tbody>
+            <tr><td>Список</td><td>читает <code>urls.txt</code></td><td>день 2 — файлы и <code>Path</code></td></tr>
+            <tr><td>Запросы</td><td><code>requests.get</code> с таймаутом</td><td>день 4 — клиент</td></tr>
+            <tr><td>Замер</td><td><code>time.perf_counter</code></td><td>день 4 — замер</td></tr>
+            <tr><td>Отчёт</td><td>markdown-таблица в <code>notes/</code></td><td>день 3 — ответы и заголовки</td></tr>
+            <tr><td>История</td><td><code>git add</code> и коммит</td><td>день 2 — git</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="input">
+      <div class="kicker">Вход</div>
+      <h2 class="h2"><span class="badge">📄</span>Список ссылок</h2>
+      <p>Создай <code class="inl">polka/urls.txt</code>: один адрес на строку. Пустые строки и пробелы по краям скрипт потом отбросит сам.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">urls.txt</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">https://fastapi.tiangolo.com/
+https://www.python.org/
+https://example.com/
+https://api.github.com/zen
+https://httpbin.org/status/418
+https://httpbin.org/status/404
+https://api.github.com/nope
+https://httpbin.org/json
+https://docs.python.org/3/
+https://github.com/</code></pre>
+      </div>
+
+      <p>Чтение — одна строка с <code class="inl">Path</code>: список строк, без пустых элементов. Проверь, пока файл маленький:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from pathlib import Path
+
+urls = [line.strip() for line in Path("urls.txt").read_text().splitlines() if line.strip()]
+print(len(urls), "ссылок")
+print(urls[0])</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">10 ссылок
+https://fastapi.tiangolo.com/</code></pre>
+      </div>
+
+      <div class="note">
+        <div class="callout__title">💡 Зачем отдельный файл, а не список в коде</div>
+        <p>Список ссылок меняется чаще кода. В отдельном файле его можно дополнить без правки скрипта и без риска сломать логику. Заодно это удобный способ проверить сканер на своих данных: подменил файл — получил другой отчёт.</p>
+      </div>
+    </section>
+
+    <section class="section" id="build">
+      <div class="kicker">Каркас</div>
+      <h2 class="h2"><span class="badge">🧱</span>Собираем сканер</h2>
+      <p>Три вещи, которые должен уметь скрипт: пройти по списку, замерить каждый запрос, записать всё в файл. Собери <code class="inl">polka/scan.py</code> целиком — каждую строку ты уже видел по отдельности.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">scan.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import time
+from pathlib import Path
+
+import requests
+
+HERE = Path(__file__).parent
+urls = [line.strip() for line in (HERE / "urls.txt").read_text().splitlines() if line.strip()]
+
+rows = []
+start_all = time.perf_counter()
+
+print(f"{'URL':<32} {'код':>4} {'время':>7} {'размер':>8}")
+for url in urls:
+    start = time.perf_counter()
+    response = requests.get(url, timeout=5)
+    elapsed = time.perf_counter() - start
+    size = len(response.content)
+    rows.append((url, response.status_code, elapsed, size))
+    print(f"{url:<32} {response.status_code:>4} {elapsed:>6.2f}с {size:>7} Б")
+
+total = time.perf_counter() - start_all
+print(f"\nвсего: {total:.2f} с на {len(rows)} ссылок")</code></pre>
+      </div>
+
+      <p>Запускай из папки проекта: <code class="inl">python scan.py</code>. Вот что вышло на этой машине.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">URL                               код   время   размер
+https://fastapi.tiangolo.com/     200   0.40с  155765 Б
+https://www.python.org/           200   0.30с   52933 Б
+https://example.com/              200   0.28с     577 Б
+https://api.github.com/zen        200   0.34с      39 Б
+https://httpbin.org/status/418    418   0.69с     135 Б
+https://httpbin.org/status/404    404   0.58с       0 Б
+https://api.github.com/nope       404   0.33с     106 Б
+https://httpbin.org/json          200   0.59с     429 Б
+https://docs.python.org/3/        200   0.30с   19632 Б
+https://github.com/               200   0.66с  537798 Б
+
+всего: 4.47 с на 10 ссылок</code></pre>
+      </div>
+
+      <p>Сканер отработал: десять строк, ни одного падения. Что читать в таблице:</p>
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Колонка</th><th>Смысл</th><th>На что смотреть</th></tr></thead>
+          <tbody>
+            <tr><td><b>URL</b></td><td>что проверяли</td><td>порядок — как в <code>urls.txt</code></td></tr>
+            <tr><td><b>код</b></td><td>ответ сервера</td><td><code>2xx</code> — живая, <code>4xx</code> — проблема с адресом</td></tr>
+            <tr><td><b>время</b></td><td>сколько ждали</td><td>доли секунды, а на медленных сайтах — секунды</td></tr>
+            <tr><td><b>размер</b></td><td>байт в теле</td><td>у <code>404</code> от httpbin — <code>0</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Сложи времена из колонки — получишь ровно <b>4.47</b>. Запросы идут один за другим, поэтому общее время — сумма, а не «самый долгий». Итог печатается уже потому, что это главная цифра отчёта.</p>
+
+      <div class="term">
+        <div class="term__word">Синхронный цикл</div>
+        <p>Цикл, в котором каждая итерация ждёт завершения предыдущей. Пока текущий запрос не вернул ответ, следующий не начнётся — даже если он короче и сервер его ждёт.</p>
+        <p class="term__example">Один повар на кухне: пока не дожарил первое блюдо, второе не начнёт.</p>
+      </div>
+    </section>
+
+    <section class="section" id="report">
+      <div class="kicker">Отчёт</div>
+      <h2 class="h2"><span class="badge">📝</span>Отчёт в markdown</h2>
+      <p>Таблица на экране исчезнет вместе с терминалом. Поэтому результат пишем в файл <code class="inl">notes/scan-report.md</code>. Формат — markdown: та же таблица, только текстом, её видно на GitHub и удобно сравнивать между запусками.</p>
+
+      <div class="term">
+        <div class="term__word">Markdown</div>
+        <p>Текстовый формат разметки: заголовки с <code class="inl">#</code>, таблицы с <code class="inl">|</code>, списки с <code class="inl">-</code>. Читается глазами в редакторе и рендерится в HTML на GitHub и в README.</p>
+        <p class="term__example">Отчёт в <code>notes/</code> — обычный текст, который удобно приложить к задаче или скопировать в чат.</p>
+      </div>
+
+      <p>Допиши в <code class="inl">scan.py</code> запись отчёта в конце: собери строки таблицы и сохрани их рядом с проектом.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">scan.py · продолжение</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">report = HERE / "notes" / "scan-report.md"
+lines = ["# Сканер ссылок: отчёт", "",
+         "| URL | статус | время, с | размер, Б |",
+         "| --- | --- | --- | --- |"]
+for url, status, elapsed, size in rows:
+    lines.append(f"| {url} | {status} | {elapsed:.2f} | {size} |")
+report.write_text("\n".join(lines) + "\n")
+print(f"отчёт: {report.relative_to(HERE)}")</code></pre>
+      </div>
+
+      <p>После запуска в консоли появится строка <code class="inl">отчёт: notes/scan-report.md</code>, а в файле — это:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">notes/scan-report.md</span><span class="codecard__badge">markdown</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text"># Сканер ссылок: отчёт
+
+| URL | статус | время, с | размер, Б |
+| --- | --- | --- | --- |
+| https://fastapi.tiangolo.com/ | 200 | 0.40 | 155765 |
+| https://www.python.org/ | 200 | 0.30 | 52933 |
+| https://example.com/ | 200 | 0.28 | 577 |
+| https://api.github.com/zen | 200 | 0.34 | 39 |
+| https://httpbin.org/status/418 | 418 | 0.69 | 135 |
+| https://httpbin.org/status/404 | 404 | 0.58 | 0 |
+| https://api.github.com/nope | 404 | 0.33 | 106 |
+| https://httpbin.org/json | 200 | 0.59 | 429 |
+| https://docs.python.org/3/ | 200 | 0.30 | 19632 |
+| https://github.com/ | 200 | 0.66 | 537798 |</code></pre>
+      </div>
+
+      <p>Такой отчёт можно приложить к задаче, положить в README или сравнить два запуска: если время выросло, что-то изменилось на стороне сервера или сети.</p>
+    </section>
+
+    <section class="section" id="commit">
+      <div class="kicker">История</div>
+      <h2 class="h2"><span class="badge">🐙</span>Коммит</h2>
+      <p>Сборка закончена, когда результат зафиксирован в git. Проверь, что видит git, добавь файлы и закоммить.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">git status --short
+git add probe.py scan.py urls.txt notes/
+git commit -m "Сборка №1: сканер ссылок"</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">?? notes/probe-report.md
+?? notes/scan-report.md
+?? probe.py
+?? scan.py
+?? urls.txt
+[main 206326c] Сборка №1: сканер ссылок
+ 5 files changed, 106 insertions(+)
+ create mode 100644 notes/probe-report.md
+ create mode 100644 notes/scan-report.md
+ create mode 100644 probe.py
+ create mode 100644 scan.py
+ create mode 100644 urls.txt</code></pre>
+      </div>
+
+      <p>В коммит попали все пять новых файлов: скрипты <code class="inl">probe.py</code> и <code class="inl">scan.py</code>, список <code class="inl">urls.txt</code> и два отчёта в <code class="inl">notes/</code>. Хеш у тебя будет свой: он зависит от содержимого и времени.</p>
+
+      <div class="tip">
+        <div class="callout__title">🔍 Коммит — это точка сравнения</div>
+        <p>Завтра придёт быстрая версия сканера. Без коммита сравнивать было бы не с чем: <code class="inl">git diff</code> покажет, что именно изменилось. Коммить рабочий результат до улучшений, а не после.</p>
+      </div>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Руками</div>
+      <h2 class="h2"><span class="badge">🧪</span>Лаборатория: сломай свой сканер</h2>
+      <p>Хороший инструмент проверяют на плохих данных. Добавь в конец <code class="inl">urls.txt</code> ссылку на сервер, которого нет, и запусти сканер ещё раз.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">echo "http://127.0.0.1:9/" &gt;&gt; urls.txt
+python scan.py</code></pre>
+      </div>
+
+      <p>Первые десять строк напечатаются, а потом скрипт упадёт:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · хвост</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">https://github.com/               200   0.58с  537543 Б
+Traceback (most recent call last):
+  ...
+requests.exceptions.ConnectionError: HTTPConnectionPool(host='127.0.0.1', port=9): Max retries exceeded with url: / (Caused by NewConnectionError("HTTPConnection(host='127.0.0.1', port=9): Failed to establish a new connection: [Errno 61] Connection refused"))</code></pre>
+      </div>
+
+      <p>Отчёт за этот запуск не записался целиком: одна плохая ссылка обрушила весь проход. Сканер работает правильно только на хороших данных — а хорошими они не всегда будут.</p>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Это и есть задача дня</div>
+        <p>Задача внизу — научить сканер переживать такую ссылку: записать ошибку в строку отчёта и пойти дальше. Пока не читай решение, попробуй сам.</p>
+      </div>
+    </section>
+
+    <section class="section" id="pain">
+      <div class="kicker">Боль</div>
+      <h2 class="h2"><span class="badge">⏳</span>Считаем боль в секундах</h2>
+      <p>4.47 секунды на десять ссылок — терпимо. Но наши ссылки отвечали за десятую долю секунды. Настоящие сайты отвечают медленнее: база данных, генерация страницы, загрузка.</p>
+      <p>Проверим сканер на ссылках, которые отвечают за секунду. Подменим <code class="inl">urls.txt</code> на десять адресов <code class="inl">httpbin.org/delay/1</code> и запустим тот же скрипт без единой правки.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">URL                               код   время   размер
+https://httpbin.org/delay/1?i=1   200   1.71с     342 Б
+https://httpbin.org/delay/1?i=2   200   1.58с     342 Б
+https://httpbin.org/delay/1?i=3   200   1.58с     342 Б
+https://httpbin.org/delay/1?i=4   200   1.70с     342 Б
+https://httpbin.org/delay/1?i=5   200   1.58с     342 Б
+https://httpbin.org/delay/1?i=6   200   1.69с     342 Б
+https://httpbin.org/delay/1?i=7   200   1.70с     342 Б
+https://httpbin.org/delay/1?i=8   200   1.59с     342 Б
+https://httpbin.org/delay/1?i=9   200   1.59с     342 Б
+https://httpbin.org/delay/1?i=10  200   1.59с     344 Б
+
+всего: 16.31 с на 10 ссылок</code></pre>
+      </div>
+
+      <p>Шестнадцать секунд. Каждая ссылка «стоит» одну секунду сна на сервере, но вместе с дорогой получается около 1.6 с. Арифметика простая: 10 × 1.6 = 16. Сходится.</p>
+
+      <p>Верни исходный <code class="inl">urls.txt</code> из десяти обычных ссылок — дальше задача снова идёт по нему. Чтобы не переписывать список руками, сохрани медленный вариант отдельно: <code class="inl">mv urls.txt urls-slow.txt</code> и держи два файла.</p>
+
+      <p>Вот где боль. Десять ссылок по секунде ожидания — это минимум десять секунд. Сто ссылок — минимум сто. Тысяча — почти двадцать минут, и всё это время программа не делает ничего полезного.</p>
+
+      <div class="analogy">
+        <div class="analogy__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+        <div>
+          <div class="analogy__label">Аналогия</div>
+          <p>Ты отправил помощника в десять магазинов. Он ходит по одному: дошёл, спросил, дождался, записал, пошёл дальше. В магазине его держат секунду — и всё это время уходит.</p>
+          <p>Магазины при этом не связаны: они готовы принимать всех одновременно. Но помощник один и ходит по очереди. Это не его глупость — его так запрограммировали.</p>
+        </div>
+      </div>
+
+      <p>Пока сканер ждёт ответа, поток стоит в <code class="inl">requests.get</code>: процессор простаивает, сервер отвечает, а между этим — пустые секунды ожидания. Время уходит не на работу, а на ожидание.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Вопрос на сегодня</div>
+        <p>Можно ли проверить десять ссылок быстрее, чем за 16 секунд, не переписывая весь сканер? Можно. Но для этого нужно, чтобы ожидания шли не по очереди. Как — завтра.</p>
+      </div>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что ломает сканер</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ FileNotFoundError: No such file or directory</div>
+          <div class="error-card__row"><b>Причина:</b> скрипт запущен не из папки <code class="inl">polka</code>, и <code class="inl">urls.txt</code> ищется не там.</div>
+          <div class="error-card__row"><b>Лечение:</b> <code class="inl">Path(__file__).parent</code> в <code class="inl">HERE</code> и все пути — от <code class="inl">HERE</code>, а не от текущей папки.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ requests.exceptions.ConnectionError</div>
+          <div class="error-card__row"><b>Причина:</b> одна мёртвая ссылка в списке. Без <code class="inl">try/except</code> падает весь проход, отчёт не пишется.</div>
+          <div class="error-card__row"><b>Лечение:</b> ловить <code class="inl">requests.RequestException</code> вокруг одного запроса и записывать ошибку строкой отчёта.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ HTTPError на ссылке из списка</div>
+          <div class="error-card__row"><b>Причина:</b> в сканер добавили <code class="inl">raise_for_status()</code> — и любой <code>404</code> теперь исключение, а не строка таблицы.</div>
+          <div class="error-card__row"><b>Лечение:</b> сканер проверяет ссылки, а не требует успеха. Код читаем из <code class="inl">status_code</code>, решение принимает человек.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ В отчёте 0 байт у рабочей ссылки</div>
+          <div class="error-card__row"><b>Причина:</b> сработал <code class="inl">404</code> с пустым телом — так httpbin и ведёт себя. Размер тела ничего не говорит о сети.</div>
+          <div class="error-card__row"><b>Лечение:</b> смотреть на пару «код + размер», а не на один размер. Ноль байт бывает и у честного ответа.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 25 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Укрепи сканер.</b> Доработай <code class="inl">scan.py</code> так, чтобы отчёт был полезнее и проходил на любом списке ссылок.</p>
+        <ul class="criteria">
+          <li>Каждый запрос обёрнут в <code class="inl">try/except requests.RequestException</code>: ошибка не роняет скан, а записывается строкой с типом исключения.</li>
+          <li>В отчёте первая колонка — тип ошибки вместо кода, если запрос не дошёл; размер <code class="inl">0</code>.</li>
+          <li>Строки в отчёте отсортированы по убыванию времени: медленные ссылки сверху.</li>
+          <li>В конце отчёта итоговая строка: суммарное время, число ссылок, число сетевых ошибок.</li>
+          <li>Сканер по-прежнему запускается из папки проекта без аргументов.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>10 живых ссылок + 1 мёртвая</td><td>Скан доходит до конца, в отчёте 11 строк, ошибок сети — 1</td></tr>
+              <tr><td>В отчёте медленные сверху</td><td>Первая строка — с наибольшим временем</td></tr>
+              <tr><td>Пустой <code>urls.txt</code></td><td>Скан не падает, отчёт с итогом «ссылок 0»</td></tr>
+              <tr><td>Повторный запуск</td><td>Отчёт перезаписывается, а не дублируется</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">scan.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">import time
+from pathlib import Path
+
+import requests
+
+HERE = Path(__file__).parent
+urls = [line.strip() for line in (HERE / "urls.txt").read_text().splitlines() if line.strip()]
+
+rows = []
+errors = 0
+start_all = time.perf_counter()
+
+for url in urls:
+    start = time.perf_counter()
+    try:
+        response = requests.get(url, timeout=5)
+        elapsed = time.perf_counter() - start
+        status = str(response.status_code)
+        size = len(response.content)
+    except requests.RequestException as exc:
+        elapsed = time.perf_counter() - start
+        status = type(exc).__name__
+        size = 0
+        errors += 1
+    rows.append({"url": url, "status": status, "time": elapsed, "size": size})
+    print(f"{status:<22} {elapsed:>6.2f} с {size:>8} Б  {url}")
+
+total = time.perf_counter() - start_all
+print(f"\nвсего: {total:.2f} с, ссылок {len(rows)}, ошибок сети {errors}")
+
+report = HERE / "notes" / "scan-report.md"
+lines = ["# Сканер ссылок: отчёт", "",
+         "| URL | статус | время, с | размер, Б |",
+         "| --- | --- | --- | --- |"]
+for row in sorted(rows, key=lambda r: r["time"], reverse=True):
+    lines.append(f"| {row['url']} | {row['status']} | {row['time']:.2f} | {row['size']} |")
+lines += ["", f"Итого: {total:.2f} с, ссылок {len(rows)}, ошибок сети {errors}."]
+report.write_text("\n".join(lines) + "\n")
+print(f"отчёт: {report.relative_to(HERE)}")</code></pre>
+          </div>
+          <p>Запуск на тех же десяти ссылках плюс одна мёртвая:</p>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text">200                      0.35 с   155765 Б  https://fastapi.tiangolo.com/
+200                      0.30 с    52933 Б  https://www.python.org/
+200                      0.28 с      577 Б  https://example.com/
+200                      0.34 с       19 Б  https://api.github.com/zen
+418                      0.59 с      135 Б  https://httpbin.org/status/418
+404                      0.70 с        0 Б  https://httpbin.org/status/404
+404                      0.33 с      106 Б  https://api.github.com/nope
+200                      0.59 с      429 Б  https://httpbin.org/json
+200                      0.29 с    19632 Б  https://docs.python.org/3/
+200                      0.77 с   537753 Б  https://github.com/
+ConnectionError          0.00 с        0 Б  http://127.0.0.1:9/
+
+всего: 4.55 с, ссылок 11, ошибок сети 1
+отчёт: notes/scan-report.md</code></pre>
+          </div>
+          <p>Отчёт получился отсортированным по времени, с итогом в конце:</p>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">notes/scan-report.md</span><span class="codecard__badge">markdown</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text">| URL | статус | время, с | размер, Б |
+| --- | --- | --- | --- |
+| https://github.com/ | 200 | 0.77 | 537753 |
+| https://httpbin.org/status/404 | 404 | 0.70 | 0 |
+| https://httpbin.org/json | 200 | 0.59 | 429 |
+| https://httpbin.org/status/418 | 418 | 0.59 | 135 |
+| https://fastapi.tiangolo.com/ | 200 | 0.35 | 155765 |
+| https://api.github.com/zen | 200 | 0.34 | 19 |
+| https://api.github.com/nope | 404 | 0.33 | 106 |
+| https://www.python.org/ | 200 | 0.30 | 52933 |
+| https://docs.python.org/3/ | 200 | 0.29 | 19632 |
+| https://example.com/ | 200 | 0.28 | 577 |
+| http://127.0.0.1:9/ | ConnectionError | 0.00 | 0 |
+
+Итого: 4.55 с, ссылок 11, ошибок сети 1.</code></pre>
+          </div>
+          <p>Обрати внимание: сканер стал устойчивее, но <b>быстрее не стал</b>. 4.55 с на 11 ссылок — та же синхронная очередь. Укрепили надёжность, не скорость.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 4 минуты · перескажи сборку</div>
+      <p>Закрой код и по памяти перечисли пять частей сканера и что делает каждая. Потом назови три команды, которыми ты фиксируешь результат в git.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>Части: <code class="inl">urls.txt</code> (вход), чтение через <code class="inl">Path</code>, цикл с <code class="inl">requests.get</code> и замером, markdown-отчёт в <code class="inl">notes/</code>, коммит. Git: <code class="inl">git status --short</code>, <code class="inl">git add</code>, <code class="inl">git commit -m "..."</code>.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>Сканер ссылок = список + запросы с таймаутом + замер + отчёт + коммит.</li>
+        <li>Десять ссылок на этой машине: <b>4.47 с</b> на быстрых и <b>16.31 с</b> на медленных.</li>
+        <li>Время скана — сумма времён запросов, а не самый долгий запрос.</li>
+        <li>Одна мёртвая ссылка без <code class="inl">try/except</code> рушит весь проход.</li>
+        <li>Коммить рабочий результат до улучшений: будет с чем сравнивать.</li>
+        <li>Синхронный цикл ждёт каждый запрос — отсюда все секунды.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 6</div>
+        <p>Сканер готов, отчёт в git, числа записаны. Осталась одна проблема: он ждёт каждого ответа и не начинает следующий, пока не получил предыдущий.</p>
+        <p>Завтра разберём механику, которая позволяет ждать несколько ответов сразу, не заводя десять помощников. Приходи со своим сканером и с цифрой 16.31 — будем её менять.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 5 · «Сборка №1: сканер ссылок»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

@@ -1,0 +1,681 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 60. Реализация — Не жди</title>
+<meta name="description" content="Капстоун «Кладовая»: структура проекта app/tests/alembic, настройки и миграции, модели User/Item и схемы Pydantic, зависимости get_session/get_current_user, первые ручки POST /items и GET /items, лаборатория — скелет и живой curl, задача — CRUD с правами и тест-кейсы.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-60.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="День 60. Реализация — Не жди">
+<meta property="og:description" content="Капстоун «Кладовая»: структура проекта app/tests/alembic, настройки и миграции, модели User/Item и схемы Pydantic, зависимости get_session/get_current_user, первые ручки POST /items и GET /items, лаборатория — скелет и живой curl, задача — CRUD с правами и тест-кейсы.">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-60.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="День 60. Реализация — Не жди">
+<meta name="twitter:description" content="Капстоун «Кладовая»: структура проекта app/tests/alembic, настройки и миграции, модели User/Item и схемы Pydantic, зависимости get_session/get_current_user, первые ручки POST /items и GET /items, лаборатория — скелет и живой curl, задача — CRUD с правами и тест-кейсы.">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="day-60" data-part="8">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">⌨️</span>
+      <span class="brand__title">Не жди<small>День 60 · реализация</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>60</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 60 · Часть VIII. Капстоун</div>
+      <h1>Реализация</h1>
+      <p class="dayhead__lead">Спека лежит в <code class="inl">docs/</code>, и её пора превращать в работающий сервис: папки, настройки, миграция, модели, схемы, зависимости и первые ручки. К концу дня у тебя будет живой uvicorn, таблицы в Postgres и curl, который получает <code class="inl">201</code> на создание вещи.</p>
+      <p class="dayhead__lead"><b>Это проектный день.</b> Каркас и первые ручки — вместе; остальной CRUD с проверкой прав ты допишешь сам по спеке из дня 59.</p>
+      <div class="meta">
+        <span class="chip">⏱ 35–40 минут · урок</span>
+        <span class="chip">🗂 структура</span>
+        <span class="chip">🧱 миграции</span>
+        <span class="chip">🧬 модели и схемы</span>
+        <span class="chip">🎯 задача: CRUD с правами</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Вчера мы нарисовали план кухни. Сегодня привозят плиту и шкафы: сначала ставят корпус, потом подключают воду, потом проверяют, что кран не течёт. Никто не начинает с супа.</p>
+        <p>С сервисом так же: сначала папки и настройки, потом база и миграция, потом одна ручка и живой ответ. Не пиши сразу все десять эндпоинтов — собери каркас, который отвечает, и расширяй его.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 4 минуты</div>
+      <p class="small">Три вопроса из дня 59. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Как выглядит тело ошибки, которое «Кладовая» обещает на все отказы? <details><summary>Показать ответ</summary><p><code class="inl">{"error": {"code", "message", "request_id"}}</code>: машинный код, человеческое сообщение и метка запроса для логов.</p></details></li>
+        <li>Почему на чужую вещь отвечаем <code class="inl">404</code>, а не <code class="inl">403</code>? <details><summary>Показать ответ</summary><p><code class="inl">403</code> подтвердил бы, что вещь существует, — это подсказка для перебора id. <code class="inl">404</code> неотличим от «нет такой».</p></details></li>
+        <li>Какие поля в ответе списка кроме самих записей? <details><summary>Показать ответ</summary><p><code class="inl">total</code>, <code class="inl">limit</code>, <code class="inl">offset</code>, <code class="inl">pages</code> — конверт пагинации.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="structure">
+      <div class="kicker">Каркас</div>
+      <h2 class="h2"><span class="badge">🗂️</span>Структура проекта: где что живёт</h2>
+      <p>Пока проект — три файла, всё в одном. Дальше он вырастет, и правило простое: у каждой вещи своё место. Настройки отдельно от кода, модели отдельно от маршрутов, миграции отдельно от приложения, тесты отдельно от всего.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Структура «Кладовой»</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">kladovaya/
+  app/
+    main.py        приложение FastAPI, подключение роутеров, /health
+    settings.py    конфиг из переменных окружения
+    db.py          engine, фабрика сессий, get_session, базовый класс
+    models.py      ORM-модели User и Item
+    schemas.py     Pydantic-схемы запросов и ответов
+    deps.py        get_current_user для обработчиков
+    security.py    хеш пароля, выпуск и проверка JWT
+    errors.py      middleware request_id и единый формат ошибок
+    routers/
+      auth.py      /auth/register, /auth/token, /auth/me
+      items.py     /items, /items/{id}, /items/export.csv
+      stats.py     /stats: сводка по своим запасам
+  alembic/
+    versions/      файлы миграций
+  docs/
+    spec.md        контракт из дня 59
+  tests/
+  tools/
+    check_spec.py  проверка контракта
+  .env             локальные секреты (в git не попадает)
+  alembic.ini</code></pre>
+      </div>
+
+      <p>Это схема раскладки: служебные <code class="inl">__init__.py</code> и файлы, которые генерирует Alembic, в неё не попали. Обрати внимание: <code class="inl">.env</code> лежит в корне, но в <code class="inl">.gitignore</code>; <code class="inl">alembic.ini</code> — рядом с приложением, чтобы команды миграций работали из корня.</p>
+
+      <div class="term">
+        <div class="term__word">Слой приложения</div>
+        <p>Часть кода с одной ответственностью: роутеры знают про HTTP, модели — про таблицы, схемы — про формат JSON, настройки — про окружение. Слои не обязаны быть «правильными», но их границы должны быть видны по папкам.</p>
+        <p class="term__example">Кухня: холодильник, плита и раковина стоят на своих местах. Можно переставить, но не в одну кучу.</p>
+      </div>
+
+      <div class="note">
+        <div class="callout__title">💡 Спорить не о чем</div>
+        <p>Это не единственная правильная раскладка. Правильная — та, по которой ты через месяц найдёшь <code class="inl">get_current_user</code> за десять секунд. Важно не число папок, а то, что настройки не лежат в обработчике, а SQL — в схеме.</p>
+      </div>
+
+      <p>Перед первой строкой кода закрой дверь для мусора: <code class="inl">.gitignore</code> с <code class="inl">.venv/</code>, <code class="inl">__pycache__/</code>, <code class="inl">.env</code>, <code class="inl">*.pyc</code> и <code class="inl">.pytest_cache/</code>. Затем один коммит «каркас проекта» — до того, как появятся таблицы и ручки. Так в истории будет видно, что именно ты добавил, а не одна гигантская свалка в конце. Проверить просто: <code class="inl">git status</code> не должен показывать <code class="inl">.venv</code> и <code class="inl">.env</code>.</p>
+    </section>
+
+    <section class="section" id="settings">
+      <div class="kicker">Конфиг</div>
+      <h2 class="h2"><span class="badge">⚙️</span>Настройки: один вход, никаких секретов в коде</h2>
+      <p>Строка подключения к базе, секрет JWT, максимальный размер страницы — всё это меняется между машинами и не должно быть зашито в исходники. В части VII ты уже настраивал <code class="inl">pydantic-settings</code>; для «Кладовой» принцип тот же, только имена свои.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/settings.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    database_url: str
+    jwt_secret: SecretStr
+    access_token_minutes: int = 30
+    items_page_max: int = 100
+    debug: bool = False
+
+
+settings = Settings()</code></pre>
+      </div>
+
+      <p>В <code class="inl">.env</code> — значения для твоей машины:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">.env (в git не коммитится)</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">DATABASE_URL=postgresql+asyncpg://postgres@127.0.0.1:5544/kladovaya
+JWT_SECRET=dev-secret-change-me</code></pre>
+      </div>
+
+      <p>Оба обязательны: без <code class="inl">DATABASE_URL</code> или <code class="inl">JWT_SECRET</code> приложение не стартует вовсе — падает на импорте с <code class="inl">ValidationError</code>, а не отвечает <code class="inl">500</code> на первом запросе. Остальные поля имеют дефолты и в <code class="inl">.env</code> не нужны. <code class="inl">SecretStr</code> держит секрет под замком: в <code class="inl">repr</code> и логах вместо ключа будет <code class="inl">SecretStr('**********')</code>.</p>
+    </section>
+
+    <section class="section" id="migrations">
+      <div class="kicker">База</div>
+      <h2 class="h2"><span class="badge">🧱</span>Миграции: таблицы появляются командой, а не магией</h2>
+      <p>Схема из <code class="inl">docs/spec.md</code> становится таблицами через Alembic. Модели описывают, какой схема должна быть; миграция — это шаг, который приводит базу к нужному виду. Одно без другого не работает: модель без миграции живёт только в коде.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal: миграция</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ alembic init alembic
+$ # в alembic/env.py: target_metadata = Base.metadata, url из settings
+$ alembic revision --autogenerate -m "users and items"
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.defaults
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.comments
+INFO  [alembic.autogenerate.compare.tables] Detected added table 'users'
+INFO  [alembic.autogenerate.compare.constraints] Detected added index 'ix_users_email' on '('email',)'
+INFO  [alembic.autogenerate.compare.tables] Detected added table 'items'
+INFO  [alembic.autogenerate.compare.constraints] Detected added index 'ix_items_category' on '('category',)'
+INFO  [alembic.autogenerate.compare.constraints] Detected added index 'ix_items_owner_id' on '('owner_id',)'
+Generating /private/tmp/capstone60/alembic/versions/99717966d241_users_and_items.py ...  done
+
+$ alembic upgrade head
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -&gt; 99717966d241, users and items</code></pre>
+      </div>
+
+      <p>Autogenerate — помощник, а не волшебник: он сравнивает модели с текущей базой и предлагает файл. Файл надо прочитать глазами: индексы, <code class="inl">unique</code>, <code class="inl">nullable</code>, <code class="inl">ondelete</code>. Проверка — прямо в psql:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод psql: \d items</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">                                       Table "public.items"
+   Column   |           Type           | Collation | Nullable |              Default
+------------+--------------------------+-----------+----------+-----------------------------------
+ id         | integer                  |           | not null | nextval('items_id_seq'::regclass)
+ owner_id   | integer                  |           | not null |
+ name       | character varying(120)   |           | not null |
+ category   | character varying(40)    |           | not null |
+ quantity   | numeric(10,3)            |           | not null |
+ unit       | character varying(20)    |           | not null |
+ expires_on | date                     |           |          |
+ created_at | timestamp with time zone |           | not null | now()
+ updated_at | timestamp with time zone |           | not null | now()
+Indexes:
+    "items_pkey" PRIMARY KEY, btree (id)
+    "ix_items_category" btree (category)
+    "ix_items_owner_id" btree (owner_id)
+Foreign-key constraints:
+    "items_owner_id_fkey" FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE</code></pre>
+      </div>
+
+      <p>Три вещи, за которые отвечает эта таблица. <code class="inl">owner_id</code> — не просто число, а внешний ключ: база не даст создать вещь у несуществующего пользователя. <code class="inl">quantity numeric(10,3)</code> — не <code class="inl">float</code>: 0.1 + 0.2 в деньгах и граммах не должны превращаться в 0.30000000000000004. <code class="inl">expires_on date</code> — без времени: срок годности не зависит от часового пояса.</p>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Отдельный шаг деплоя</div>
+        <p><code class="inl">alembic upgrade head</code> — команда перед стартом приложения, а не внутри <code class="inl">lifespan</code>. Иначе каждый воркер при старте полезет мигрировать, и два процесса устроят гонку за одну и ту же таблицу.</p>
+      </div>
+
+      <p>Проверь миграцию в обе стороны, пока таблица пустая: <code class="inl">alembic downgrade -1</code>, затем снова <code class="inl">upgrade head</code>. Если <code class="inl">downgrade</code> падает, значит, в миграции что-то не предусмотрено — например, удаление таблицы забыто или внешний ключ не даёт её удалить. Это дешевле поймать сейчас, чем на боевой базе, когда откат понадобится срочно.</p>
+    </section>
+
+    <section class="section" id="models">
+      <div class="kicker">Данные</div>
+      <h2 class="h2"><span class="badge">🧬</span>Модели и схемы: два разных «Item»</h2>
+      <p>Слово «модель» в FastAPI-проекте означает две разные вещи, и их легко перепутать. ORM-модель описывает таблицу: колонки, типы, связи. Pydantic-схема описывает JSON: что приходит в запросе и что уходит в ответе. У них общее имя и разные задачи.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/models.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from datetime import date, datetime
+from decimal import Decimal
+
+from sqlalchemy import Date, DateTime, ForeignKey, Numeric, String, func
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db import Base
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    is_active: Mapped[bool] = mapped_column(default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Item(Base):
+    __tablename__ = "items"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    category: Mapped[str] = mapped_column(String(40), index=True)
+    quantity: Mapped[Decimal] = mapped_column(Numeric(10, 3))
+    unit: Mapped[str] = mapped_column(String(20))
+    expires_on: Mapped[date | None] = mapped_column(Date)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )</code></pre>
+      </div>
+
+      <p>Схемы — контракт из дня 59, записанный типами. <code class="inl">ItemCreate</code> — то, что клиент вправе прислать; <code class="inl">ItemRead</code> — то, что уходит наружу; <code class="inl">ItemPage</code> — конверт пагинации.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/schemas.py · фрагмент</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from typing import Literal
+
+Category = Literal["крупы", "молочное", "овощи", "бытовое", "другое"]
+Unit = Literal["шт", "кг", "г", "л", "мл"]
+
+
+class ItemCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=120)
+    category: Category
+    quantity: Decimal = Field(gt=0, le=Decimal("1000000"))
+    unit: Unit
+    expires_on: date | None = None
+
+
+class ItemRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    category: Category
+    quantity: Decimal
+    unit: Unit
+    expires_on: date | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ItemPage(BaseModel):
+    items: list[ItemRead]
+    total: int
+    limit: int
+    offset: int
+    pages: int</code></pre>
+      </div>
+
+      <p><code class="inl">extra="forbid"</code> — намеренная строгость: лишнее поле в теле даёт <code class="inl">422</code>, а не тихо игнорируется. <code class="inl">Category</code> и <code class="inl">Unit</code> — <code class="inl">Literal</code>: набор категорий и единиц зафиксирован в контракте, и <code class="inl">category="rocket"</code> или <code class="inl">unit="tonna"</code> получают <code class="inl">422</code> ещё на входе. <code class="inl">from_attributes=True</code> позволяет FastAPI собрать схему прямо из ORM-объекта, без ручного <code class="inl">dict()</code>. А <code class="inl">owner_id</code> в <code class="inl">ItemCreate</code> нет и быть не должно — владельца сервер берёт из токена.</p>
+
+      <div class="term">
+        <div class="term__word">ORM-модель и Pydantic-схема</div>
+        <p>Модель — про хранение: таблица, колонки, ограничения. Схема — про обмен: поля JSON, типы, валидация. Одна и та же сущность описывается дважды, потому что у базы и у API разные правила.</p>
+        <p class="term__example">Паспорт и анкета: данные одни, но в паспорте печать и серия, а в анкете — только поля, которые просят.</p>
+      </div>
+    </section>
+
+    <section class="section" id="deps">
+      <div class="kicker">Зависимости</div>
+      <h2 class="h2"><span class="badge">🔌</span>Сессия и пользователь: два Depends на каждый запрос</h2>
+      <p>Два вопроса задаёт почти каждый обработчик: «какая сессия базы?» и «кто пришёл?». Ответы оформляются зависимостями один раз и переиспользуются. Сессию отдаёт <code class="inl">get_session</code>, пользователя — <code class="inl">get_current_user</code> из части VI.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/db.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from collections.abc import AsyncIterator
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.orm import DeclarativeBase
+
+from app.settings import settings
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+engine = create_async_engine(settings.database_url, echo=False)
+SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
+
+
+async def get_session() -&gt; AsyncIterator[AsyncSession]:
+    async with SessionLocal() as session:
+        yield session</code></pre>
+      </div>
+
+      <p>Сессия открывается на время запроса и закрывается после ответа — <code class="inl">yield</code> в зависимости делает это автоматически. <code class="inl">expire_on_commit=False</code> — важная мелочь: после <code class="inl">commit()</code> объект не пытается лениво перечитать поля из уже закрытой транзакции, и Pydantic-схема собирается без сюрпризов.</p>
+
+      <p><code class="inl">get_current_user</code> — из дня 49: <code class="inl">OAuth2PasswordBearer</code> достаёт Bearer-токен, проверяет подпись и срок, находит пользователя и отклоняет неактивного. В «Кладовой» его роль та же, но теперь он нужен почти каждой ручке. Кто не пришёл с токеном, получает ответ ещё до обработчика:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal: GET /items без токена</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ curl -s -i http://127.0.0.1:8001/items
+HTTP/1.1 401 Unauthorized
+www-authenticate: Bearer
+content-type: application/json
+
+{"detail":"Not authenticated"}</code></pre>
+      </div>
+
+      <p>Заголовок <code class="inl">WWW-Authenticate: Bearer</code> подсказывает клиенту схему. Обрати внимание: обработчика тут ещё не было — отказ случился на зависимости. И тело пока не в едином формате из дня 59, а дефолтное для FastAPI <code class="inl">{"detail"}</code>: это долг каркаса, который завтра на ревью вскроется и будет закрыт обработчиком <code class="inl">HTTPException</code>.</p>
+    </section>
+
+    <section class="section" id="endpoints">
+      <div class="kicker">Ручки</div>
+      <h2 class="h2"><span class="badge">🛠️</span>Первые ручки: список и создание</h2>
+      <p>Начинаем с двух: <code class="inl">GET /items</code> и <code class="inl">POST /items</code>. Список показывает конверт пагинации и фильтруется по владельцу, создание берёт <code class="inl">owner_id</code> из токена и возвращает <code class="inl">201</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/routers/items.py · список</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@router.get("", response_model=ItemPage)
+async def list_items(
+    limit: int = Query(default=20, ge=1, le=settings.items_page_max),
+    offset: int = Query(default=0, ge=0),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -&gt; ItemPage:
+    conditions = [Item.owner_id == user.id]
+    total = await session.scalar(select(func.count()).select_from(Item).where(*conditions))
+    rows = await session.scalars(
+        select(Item).where(*conditions).order_by(Item.id).limit(limit).offset(offset)
+    )
+    return ItemPage(
+        items=[ItemRead.model_validate(row) for row in rows],
+        total=total or 0,
+        limit=limit,
+        offset=offset,
+        pages=ceil((total or 0) / limit) if total else 0,
+    )</code></pre>
+      </div>
+
+      <p>Здесь два запроса, и это нормально: один считает <code class="inl">total</code>, второй достаёт страницу. Фильтр <code class="inl">owner_id == user.id</code> стоит в SQL, а не в Python: чужие строки не должны даже попадать в память. Сортировка <code class="inl">by(Item.id)</code> обязательна — без неё порядок строк в Postgres не гарантирован, и пагинация начнёт «терять» записи между страницами. Потолок <code class="inl">le=settings.items_page_max</code> взят из конфига: подняв <code class="inl">ITEMS_PAGE_MAX</code> в <code class="inl">.env</code>, ты меняешь границу без правки кода.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/routers/items.py · создание</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@router.post("", status_code=status.HTTP_201_CREATED, response_model=ItemRead)
+async def create_item(
+    payload: ItemCreate,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -&gt; Item:
+    item = Item(owner_id=user.id, **payload.model_dump())
+    session.add(item)
+    await session.commit()
+    await session.refresh(item)
+    return item</code></pre>
+      </div>
+
+      <p>Три строки с базой делают три разные вещи. <code class="inl">add</code> кладёт объект в сессию. <code class="inl">commit</code> отправляет <code class="inl">INSERT</code> и фиксирует транзакцию. <code class="inl">refresh</code> подтягивает значения, которые посчитала база: <code class="inl">id</code>, <code class="inl">created_at</code>, <code class="inl">updated_at</code>. Без <code class="inl">refresh</code> в ответе может не быть id, и клиент не поймёт, что создал.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal: живой ответ</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">$ curl -s -X POST http://127.0.0.1:8001/items \
+    -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+    -d '{"name":"Гречка","category":"крупы","quantity":"1.5","unit":"кг","expires_on":"2027-06-01"}'
+{"id":1,"name":"Гречка","category":"крупы","quantity":"1.500","unit":"кг","expires_on":"2027-06-01","created_at":"2026-12-05T21:05:32.430512Z","updated_at":"2026-12-05T21:05:32.430512Z"}
+
+$ curl -s -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:8001/items?limit=1"
+{"items":[{"id":1,"name":"Гречка","category":"крупы","quantity":"1.500","unit":"кг","expires_on":"2027-06-01","created_at":"2026-12-05T21:05:32.430512Z","updated_at":"2026-12-05T21:05:32.430512Z"}],"total":2,"limit":1,"offset":0,"pages":2}</code></pre>
+      </div>
+
+      <p>Обрати внимание на два места. <code class="inl">quantity</code> пришла числом <code class="inl">1.5</code>, а ушла строкой <code class="inl">"1.500"</code> — <code class="inl">Decimal</code> в JSON сериализуется строкой, чтобы не терять точность. И <code class="inl">expires_on</code> — просто дата без времени и пояса, ровно как в схеме.</p>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Руками</div>
+      <h2 class="h2"><span class="badge">🧪</span>Лаборатория: подними каркас и получи первый ответ</h2>
+      <p>Собери проект по шагам. Цель лаборатории — не все десять ручек, а работающий каркас: сервер стартует, <code class="inl">/health</code> отвечает, <code class="inl">GET /items</code> отдаёт настоящий конверт из базы.</p>
+
+      <ol>
+        <li>Создай проект и виртуальное окружение:
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-bash">$ mkdir kladovaya &amp;&amp; cd kladovaya
+$ python3 -m venv .venv &amp;&amp; source .venv/bin/activate
+$ pip install fastapi "uvicorn[standard]" httpx sqlalchemy[asyncio] \
+    asyncpg alembic "psycopg[binary]" pydantic-settings \
+    "pwdlib[argon2]" pyjwt "email-validator" python-multipart</code></pre>
+          </div>
+        </li>
+        <li>Создай <code class="inl">app/</code> с файлами из этой страницы: <code class="inl">settings.py</code>, <code class="inl">db.py</code>, <code class="inl">models.py</code>, <code class="inl">schemas.py</code> и <code class="inl">.env</code> с двумя обязательными переменными. Auth-модули перенеси из части VI — сегодня их не переписываем.</li>
+        <li>Подними Postgres и примени миграцию: <code class="inl">alembic upgrade head</code>. Проверь <code class="inl">\d items</code>.</li>
+        <li>Добавь <code class="inl">app/main.py</code> и один роутер:
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/main.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">from fastapi import FastAPI
+
+from app.errors import install_error_handlers
+from app.routers import auth, items
+
+app = FastAPI(title="Кладовая", version="0.1.0")
+install_error_handlers(app)
+app.include_router(auth.router)
+app.include_router(items.router)
+
+
+@app.get("/health")
+async def health() -&gt; dict:
+    return {"status": "ok"}</code></pre>
+          </div>
+        </li>
+        <li>Запусти сервер и проверь health:
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Terminal: uvicorn</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-bash">$ uvicorn app.main:app --reload --port 8001
+INFO:     Will watch for changes in these directories: ['/private/tmp/capstone60']
+INFO:     Uvicorn running on http://127.0.0.1:8001 (Press CTRL+C to quit)
+INFO:     Started reloader process [61201] using WatchFiles
+INFO:     Started server process [61218]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+
+$ curl -s http://127.0.0.1:8001/health
+{"status":"ok"}</code></pre>
+          </div>
+        </li>
+        <li>Получи токен своими auth-ручками и вызови список:
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-bash">$ curl -s -X POST http://127.0.0.1:8001/auth/register \
+    -H 'Content-Type: application/json' \
+    -d '{"email":"anna@example.com","password":"correct-horse-1"}'
+{"id":1,"email":"anna@example.com","is_active":true,"created_at":"2026-12-05T21:05:32.318612Z"}
+
+$ TOKEN=$(curl -s -X POST http://127.0.0.1:8001/auth/token \
+    -d 'username=anna@example.com&amp;password=correct-horse-1' | python -c \
+    'import json,sys; print(json.load(sys.stdin)["access_token"])')
+
+$ curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8001/items
+{"items":[],"total":0,"limit":20,"offset":0,"pages":0}</code></pre>
+          </div>
+        </li>
+      </ol>
+
+      <p>Пустой список с нулями — уже победа: сервер жив, миграция применена, зависимость токена работает, SQL дошёл до таблицы. Следующий шаг — создать первую вещь и увидеть её в списке. Это и есть переход к задаче.</p>
+
+      <p>Прежде чем идти дальше, прочитай ответ внимательно: <code class="inl">limit</code> и <code class="inl">offset</code> в нём — эхо твоего запроса, <code class="inl">total</code> и <code class="inl">pages</code> — посчитанные значения. Если <code class="inl">total</code> равен нулю, а в таблице уже есть строки, ищи ошибку в условии <code class="inl">where</code>: скорее всего, оно отсекает не только чужие записи. Если же <code class="inl">pages</code> получилось отрицательным или дробным — проверь деление и <code class="inl">ceil</code>.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Если порт 8000 занят</div>
+        <p>Возьми другой: <code class="inl">uvicorn app.main:app --reload --port 8001</code>. Главное — во всех curl подставляй тот же порт. В примерах этой страницы выводы сняты на порту 8001: на моей машине 8000 был занят другим контейнером.</p>
+      </div>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что чаще всего ломается на первом дне кода</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ Забыл миграцию</div>
+          <div class="error-card__row"><b>Причина:</b> модель <code class="inl">Item</code> есть, таблицы в базе нет — обработчик падает на первом же запросе. Сервер при этом стартует нормально.</div>
+          <div class="error-card__row"><b>Лечение:</b> сначала <code class="inl">alembic upgrade head</code>, потом curl. Реальный текст ошибки: <code class="inl">asyncpg.exceptions.UndefinedTableError: relation "items" does not exist</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Код ответа не тот, что в спеке</div>
+          <div class="error-card__row"><b>Причина:</b> создание отдаёт <code class="inl">200</code>, удаление — <code class="inl">200</code> с телом. Клиент, написанный по контракту, ломается.</div>
+          <div class="error-card__row"><b>Лечение:</b> <code class="inl">status_code=201</code> на создание, <code class="inl">204</code> на удаление без тела; тест-кейс на каждый код.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Валидация «на глаз»</div>
+          <div class="error-card__row"><b>Причина:</b> количество проверяют <code class="inl">if quantity &lt; 0</code> в обработчике, а пустое имя и лишние поля проходят. Половина отказов приходит не в том формате.</div>
+          <div class="error-card__row"><b>Лечение:</b> ограничения в Pydantic-схеме: <code class="inl">Field(gt=0)</code>, <code class="inl">min_length</code>, <code class="inl">extra="forbid"</code> — тогда <code class="inl">422</code> формирует фреймворк.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Забыл commit или refresh</div>
+          <div class="error-card__row"><b>Причина:</b> объект добавили, но не зафиксировали — после ответа транзакция откатилась; или вернули объект без <code class="inl">refresh</code>, и в JSON нет <code class="inl">id</code> и дат.</div>
+          <div class="error-card__row"><b>Лечение:</b> <code class="inl">add</code> → <code class="inl">commit</code> → <code class="inl">refresh</code>; проверить ответом, что в нём есть id.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">60–90 минут · «Кладовая»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Доведи <code class="inl">items</code> до контракта.</b> В лаборатории были список и создание. Теперь читай спеку из дня 59 и реализуй остальное: чтение одной вещи, частичное изменение, удаление, фильтры списка, сводку <code class="inl">/stats</code> и выгрузку <code class="inl">/items/export.csv</code>. Права — как в спеке: свои только свои, чужой id → <code class="inl">404</code>.</p>
+        <ul class="criteria">
+          <li><code class="inl">GET /items/{id}</code> возвращает <code class="inl">ItemRead</code> своего запаса; несуществующий и чужой id — одинаковый <code class="inl">404</code> с <code class="inl">error.code=item_not_found</code>.</li>
+          <li><code class="inl">PATCH /items/{id}</code> меняет только переданные поля, отвечает <code class="inl">200</code>, чужой id — <code class="inl">404</code>, пустое имя или <code class="inl">quantity=0</code> — <code class="inl">422</code>.</li>
+          <li><code class="inl">DELETE /items/{id}</code> отвечает <code class="inl">204</code> без тела; повтор того же запроса — <code class="inl">404</code> (состояние то же, ответ другой — так и записано в контракте).</li>
+          <li>Список фильтруется по <code class="inl">category</code>, подстроке <code class="inl">q</code> в имени и <code class="inl">expiring_in</code> (дней до срока): фильтры комбинируются, <code class="inl">total</code> считает отфильтрованное.</li>
+          <li><code class="inl">GET /stats</code> отдаёт сводку только по своим запасам: <code class="inl">total_items</code>, <code class="inl">by_category</code>, <code class="inl">expiring_7d</code>, <code class="inl">expired</code>; чужие записи не считаются.</li>
+          <li><code class="inl">GET /items/export.csv</code> отдаёт <code class="inl">text/csv</code> с заголовком <code class="inl">id,name,category,quantity,unit,expires_on</code> и только своими строками.</li>
+          <li><code class="inl">limit</code> больше 100 или <code class="inl">offset</code> меньше 0 → <code class="inl">422</code> с <code class="inl">validation_error</code>.</li>
+          <li>Владелец всегда из токена: <code class="inl">owner_id=user.id</code>, поля <code class="inl">owner_id</code> в теле нет, лишнее поле → <code class="inl">422</code>.</li>
+          <li>Все ответы-ошибки в формате <code class="inl">{"error": {"code", "message", "request_id"}}</code>; на <code class="inl">401</code> есть <code class="inl">WWW-Authenticate: Bearer</code>.</li>
+          <li>Smoke-проверка curl проходит по всем кодам: <code class="inl">201</code>, <code class="inl">200</code>, <code class="inl">204</code>, <code class="inl">401</code>, <code class="inl">404</code>, <code class="inl">422</code>.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>POST /items с корректным телом и токеном</td><td><code>201</code>, в ответе id и даты</td></tr>
+              <tr><td>POST /items с quantity=0</td><td><code>422</code>, в сообщении поле quantity</td></tr>
+              <tr><td>POST /items с лишним полем owner_id</td><td><code>422</code>, <code>validation_error</code></td></tr>
+              <tr><td>GET /items/{id} своей вещи</td><td><code>200</code>, данные совпадают</td></tr>
+              <tr><td>GET /items/{id} чужой вещи</td><td><code>404</code>, как для несуществующей</td></tr>
+              <tr><td>GET /items/{id} с id=999999</td><td><code>404</code>, тот же формат</td></tr>
+              <tr><td>PATCH /items/{id} своей вещи</td><td><code>200</code>, изменённое поле новое, <code>updated_at</code> больше</td></tr>
+              <tr><td>PATCH чужой вещи</td><td><code>404</code>, данные не изменились</td></tr>
+              <tr><td>DELETE своей вещи</td><td><code>204</code>, тела нет</td></tr>
+              <tr><td>Повторный DELETE той же вещи</td><td><code>404</code></td></tr>
+              <tr><td>GET /items?category=крупы</td><td><code>200</code>, только свои крупы</td></tr>
+              <tr><td>GET /items?expiring_in=7</td><td><code>200</code>, только сроки в ближайшие 7 дней</td></tr>
+              <tr><td>GET /items?limit=500</td><td><code>422</code>, <code>validation_error</code></td></tr>
+              <tr><td>GET /stats при своих запасах и чужих в базе</td><td><code>200</code>, суммы только по своим</td></tr>
+              <tr><td>GET /items/export.csv</td><td><code>200</code>, <code>text/csv</code>, первая строка — заголовок</td></tr>
+              <tr><td>любой защищённый запрос без токена</td><td><code>401</code>, <code>unauthorized</code>, <code>WWW-Authenticate</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p><b>Проверка руками:</b></p>
+        <div class="codecard">
+          <div class="codecard__bar"><span class="codecard__name">Terminal: smoke после задачи</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+          <pre><code class="lang-bash">$ curl -s -o /dev/null -w 'без токена: %{http_code}\n' http://127.0.0.1:8001/items
+без токена: 401
+
+$ curl -s -o /dev/null -w 'чужой id: %{http_code}\n' \
+    -H "Authorization: Bearer $TOKEN_B" http://127.0.0.1:8001/items/1
+чужой id: 404
+
+$ curl -s -o /dev/null -w 'удаление: %{http_code}\n' \
+    -X DELETE -H "Authorization: Bearer $TOKEN_A" http://127.0.0.1:8001/items/2
+удаление: 204
+
+$ curl -s -o /dev/null -w 'повтор: %{http_code}\n' \
+    -X DELETE -H "Authorization: Bearer $TOKEN_A" http://127.0.0.1:8001/items/2
+повтор: 404
+
+$ curl -s -w '\nHTTP %{http_code}\n' \
+    -H "Authorization: Bearer $TOKEN_A" http://127.0.0.1:8001/stats
+{"total_items":2,"by_category":{"крупы":1,"молочное":1},"expiring_7d":1,"expired":0}
+HTTP 200
+
+$ curl -s -H "Authorization: Bearer $TOKEN_A" http://127.0.0.1:8001/items/export.csv
+id,name,category,quantity,unit,expires_on
+1,Гречка,крупы,1.500,кг,2027-06-01</code></pre>
+        </div>
+        <p><b>Подсказки:</b></p>
+        <ul>
+          <li>Одна общая функция «найти свою вещь или <code class="inl">404</code>» сэкономит три одинаковых проверки в трёх обработчиках.</li>
+          <li><code class="inl">PATCH</code> удобнее делать схемой, где все поля необязательны: <code class="inl">ItemUpdate</code> с <code class="inl">None</code>-дефолтами, а обновлять только <code class="inl">exclude_unset=True</code>.</li>
+          <li><code class="inl">expiring_in</code> — это «сколько дней осталось», а не «сколько дней прошло»: сравнивай <code class="inl">expires_on</code> с <code class="inl">date.today() + timedelta(days=n)</code> и не забудь отсечь уже просроченное.</li>
+          <li>Если <code class="inl">total</code> не сходится с числом элементов, проверь, что фильтр попал и в <code class="inl">count</code>, и в <code class="inl">select</code> — самая частая ошибка пагинации.</li>
+        </ul>
+        <details class="solution">
+          <summary>Показать чек-лист проверки прав</summary>
+          <ul>
+            <li>Два пользователя, у каждого своя вещь. Список Анны не содержит вещь Бориса.</li>
+            <li>Борис читает, меняет и удаляет вещь Анны — все три ответа <code class="inl">404</code>, тело одинаковое.</li>
+            <li>После попыток чужих изменений вещь Анны не изменилась и не исчезла.</li>
+            <li>Вещь с чужим <code class="inl">owner_id</code> нельзя создать: поля в схеме нет.</li>
+            <li>После удаления повтор отвечает <code class="inl">404</code>, а список уменьшился на один.</li>
+          </ul>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 4 минуты · что вернётся и почему</div>
+      <p>Определи код и объясни: (1) <code class="inl">POST /items</code> без токена; (2) <code class="inl">POST /items</code> с телом без <code class="inl">name</code>; (3) <code class="inl">GET /items/7</code>, где 7 — чужая вещь; (4) <code class="inl">DELETE</code> своей вещи второй раз; (5) <code class="inl">GET /items?limit=1000</code>.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>(1) <code class="inl">401</code> — отказ на зависимости, до обработчика; (2) <code class="inl">422</code> — схема не пропустит, <code class="inl">Field(min_length=1)</code>; (3) <code class="inl">404</code> — чужое неотличимо от несуществующего; (4) <code class="inl">404</code> — вещи уже нет, контракт разрешает разные ответы при идемпотентном состоянии; (5) <code class="inl">422</code> — <code class="inl">limit</code> ограничен 100.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>Папки отражают слои: настройки, модели, схемы, маршруты, миграции, тесты — у каждого своё место.</li>
+        <li>Конфиг — из окружения; секрет не живёт в коде и не коммитится в <code class="inl">.env</code>.</li>
+        <li>Модели описывают таблицы, схемы — JSON; <code class="inl">owner_id</code> есть в модели, но не в схеме создания.</li>
+        <li>Миграция — отдельная команда; таблица без миграции = <code class="inl">relation does not exist</code> в первом же запросе.</li>
+        <li><code class="inl">get_session</code> даёт одну сессию на запрос, <code class="inl">get_current_user</code> — пользователя из токена.</li>
+        <li>Создание: <code class="inl">add → commit → refresh</code>; иначе в ответе нет id.</li>
+        <li>Права проверяются на каждой ручке: свой <code class="inl">owner_id</code> из токена, чужой объект — <code class="inl">404</code>.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 61</div>
+        <p>Сервис жив: создаёт, отдаёт, прячет чужое. Но работает он пока потому, что ты проверил руками. Один неверный коммит — и всё, что ты не проверил, тихо снова сломается.</p>
+        <p>Завтра — «Тесты и ревью»: pytest-набор для «Кладовой», фикстуры, права и отказы, линтеры и чек-лист ревью. К концу дня 61 твой API будет доказывать контракт сам, без curl в терминале.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 60 · «Реализация»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

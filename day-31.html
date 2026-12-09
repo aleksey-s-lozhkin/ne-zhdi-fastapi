@@ -1,0 +1,588 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 31. Связи и N+1 — Не жди</title>
+<meta name="description" content="Теги в «Полке»: таблица tags, связующая link_tags и relationship(secondary=...). Ленивая загрузка, реальный N+1 с замером запросов, лечение selectinload за два запроса, дисциплина lazy=raise/selectin и сериализация тегов в list[str].">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-31.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="День 31. Связи и N+1 — Не жди">
+<meta property="og:description" content="Теги в «Полке»: таблица tags, связующая link_tags и relationship(secondary=...). Ленивая загрузка, реальный N+1 с замером запросов, лечение selectinload за два запроса, дисциплина lazy=raise/selectin и сериализация тегов в list[str].">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-31.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="День 31. Связи и N+1 — Не жди">
+<meta name="twitter:description" content="Теги в «Полке»: таблица tags, связующая link_tags и relationship(secondary=...). Ленивая загрузка, реальный N+1 с замером запросов, лечение selectinload за два запроса, дисциплина lazy=raise/selectin и сериализация тегов в list[str].">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="day-31" data-part="4">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 31 · связи и N+1</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>31</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 31 · Часть IV. Данные</div>
+      <h1>Связи и N+1</h1>
+      <p class="dayhead__lead">У ссылки есть теги: одна ссылка — много тегов, один тег — много ссылок. Хранить это в одной таблице нельзя, в двух — можно, но за связью нужно следить. Сегодня добавим <code class="inl">TagRow</code> и <code class="inl">link_tags</code>, поймаем на живой базе <b>N+1</b>, измерим запросы и вылечим их <code class="inl">selectinload</code>.</p>
+      <div class="meta">
+        <span class="chip">⏱ 35–40 минут · урок</span>
+        <span class="chip">🔗 many-to-many</span>
+        <span class="chip">📊 замер запросов</span>
+        <span class="chip">⚡ selectinload</span>
+        <span class="chip">🎯 задача: теги в «Полке»</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Теги — это стикеры. Наклеить на коробку можно сколько угодно, а один стикер «python» красуется на десятке коробок. Заводим журнал: в нём пары «коробка — стикер». В базе это три таблицы, а в SQLAlchemy — одна коллекция <code class="inl">link.tags</code>, которая читается как простой список.</p>
+        <p>Беда приходит, когда курьер бегает за каждым стикером отдельно: сначала список коробок, потом запрос на стикеры первой, второй, третьей… На сто коробок — сто один запрос. Это и есть <b>N+1</b>.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <ol>
+        <li>Зачем <code class="inl">LinkRow</code> и <code class="inl">LinkRead</code> — разные классы? <details><summary>Показать ответ</summary><p>Один описывает строку таблицы, второй — контракт ответа. У них разная частота изменений и разный набор полей.</p></details></li>
+        <li>Что делает <code class="inl">response_model</code> на эндпоинте? <details><summary>Показать ответ</summary><p>Проверяет и фильтрует ответ по Pydantic-схеме: клиент видит только поля контракта.</p></details></li>
+        <li>Чем <code class="inl">AsyncSession</code> отличается от обычной сессии? <details><summary>Показать ответ</summary><p>Обе — «единица работы», но у асинхронной все операции идут через <code class="inl">await</code>, а ленивая загрузка связей из коробки недоступна.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="m2m">
+      <div class="kicker">Схема</div>
+      <h2 class="h2"><span class="badge">🔗</span>Многие ко многим: три таблицы, одна коллекция</h2>
+      <p>Связь «ссылка — тег» не помещается в колонку: список строк в реляционной таблице не хранят. Вместо этого появляется третья таблица-журнал: в каждой строке пара идентификаторов. У пары нет смысла повторяться, поэтому первичный ключ — составной из двух колонок. А <code class="inl">ON DELETE CASCADE</code> убирает пары, когда исчезает ссылка или тег.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal · psql</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">psql -h 127.0.0.1 -p 5544 -U postgres -d polka31 -c '\d tags' -c '\d link_tags'</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">                                   Table "public.tags"
+ Column |         Type          | Collation | Nullable |             Default
+--------+-----------------------+-----------+----------+----------------------------------
+ id     | integer               |           | not null | nextval('tags_id_seq'::regclass)
+ name   | character varying(50) |           | not null |
+Indexes:
+    "tags_pkey" PRIMARY KEY, btree (id)
+    "tags_name_key" UNIQUE CONSTRAINT, btree (name)
+
+              Table "public.link_tags"
+ Column  |  Type   | Collation | Nullable | Default
+---------+---------+-----------+----------+---------
+ link_id | integer |           | not null |
+ tag_id  | integer |           | not null |
+Indexes:
+    "link_tags_pkey" PRIMARY KEY, btree (link_id, tag_id)
+Foreign-key constraints:
+    "link_tags_link_id_fkey" FOREIGN KEY (link_id) REFERENCES links(id) ON DELETE CASCADE
+    "link_tags_tag_id_fkey" FOREIGN KEY (tag_id) REFERENCES tags(id) ON DELETE CASCADE</code></pre>
+      </div>
+
+      <p>В коде третья таблица — не класс, а <code class="inl">Table</code>: у неё нет своих полей, кроме двух ссылок, поэтому отдельный ORM-класс не нужен. А коллекция описывается через <code class="inl">relationship(secondary=link_tags)</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/orm.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from sqlalchemy import Column, ForeignKey, Table
+
+link_tags = Table(
+    "link_tags",
+    Base.metadata,
+    Column("link_id", ForeignKey("links.id", ondelete="CASCADE"), primary_key=True),
+    Column("tag_id", ForeignKey("tags.id", ondelete="CASCADE"), primary_key=True),
+)
+
+
+class LinkRow(Base):
+    __tablename__ = "links"
+    # ... колонки из дня 30 ...
+
+    tags: Mapped[list["TagRow"]] = relationship(
+        secondary=link_tags,
+        back_populates="links",
+        lazy="select",
+        order_by="TagRow.name",
+    )
+
+
+class TagRow(Base):
+    __tablename__ = "tags"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(50), unique=True)
+
+    links: Mapped[list[LinkRow]] = relationship(
+        secondary=link_tags,
+        back_populates="tags",
+    )</code></pre>
+      </div>
+
+      <p><code class="inl">back_populates</code> связывает две стороны: изменение <code class="inl">link.tags</code> видно со стороны <code class="inl">tag.links</code>. <code class="inl">order_by</code> в связи задаёт порядок тегов — без него база вправе вернуть их как угодно, и мы ещё увидим, почему это важно.</p>
+
+      <p>Можно было бы хранить теги прямо в <code class="inl">links</code> — строкой через запятую, массивом или <code class="inl">JSONB</code>. Postgres это позволяет, и для «просто показать» хватит. Ломается всё, когда теги начинают работать: «все ссылки с тегом python», «сколько тегов у каждой ссылки», «переименуй тег во всех местах». С массивом каждый такой запрос становится перебором или отдельным индексом, с журналом — обычным join. Нормализация здесь не про красоту, а про то, какие вопросы к данным будут задавать.</p>
+    </section>
+
+    <section class="section" id="n-plus-one">
+      <div class="kicker">Проблема</div>
+      <h2 class="h2"><span class="badge">📊</span>Ленивая загрузка: 1 + N запросов</h2>
+      <p>По умолчанию <code class="inl">lazy="select"</code>: коллекция не загружается вместе со строкой. Она подтягивается в момент первого обращения — отдельным <code class="inl">SELECT</code>. На одной ссылке это незаметно. На списке начинается беда: один запрос за ссылками и по запросу на каждую.</p>
+      <p>Проверим на синхронной сессии, где ленивая загрузка разрешена, и посчитаем запросы через событие <code class="inl">before_cursor_execute</code>. В базе пять ссылок:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">measure_sync_n1.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">statements: list[str] = []
+
+
+@event.listens_for(engine, "before_cursor_execute")
+def before_cursor_execute(conn, cursor, statement, parameters, context, executemany):
+    statements.append(statement)
+
+
+with Session(engine) as session:
+    rows = session.scalars(select(LinkRow).order_by(LinkRow.id)).all()
+    for row in rows:
+        _ = [tag.name for tag in row.tags]
+    print("N+1:", len(statements), "запрос(ов)")</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">N+1 (ленивая загрузка tags): 6 запрос(ов)
+  1. SELECT links.id, links.url, links.title, links.description, links.is_public, links.created_at FROM links ORDER
+  2. SELECT tags.id, tags.name FROM tags, link_tags WHERE %(param_1)s::INTEGER = link_tags.link_id AND tags.id = li
+  3. SELECT tags.id, tags.name FROM tags, link_tags WHERE %(param_1)s::INTEGER = link_tags.link_id AND tags.id = li
+  4. SELECT tags.id, tags.name FROM tags, link_tags WHERE %(param_1)s::INTEGER = link_tags.link_id AND tags.id = li
+  5. SELECT tags.id, tags.name FROM tags, link_tags WHERE %(param_1)s::INTEGER = link_tags.link_id AND tags.id = li
+  6. SELECT tags.id, tags.name FROM tags, link_tags WHERE %(param_1)s::INTEGER = link_tags.link_id AND tags.id = li</code></pre>
+      </div>
+
+      <p>Пять ссылок — шесть запросов: <b>1 + N</b>. На сотне ссылок будет сто один. Время растёт линейно, но не потому, что база медленная: каждый лишний запрос — это сетевой круг, разбор SQL, план и ожидание. Локально пять строк отработают за миллисекунды, поэтому N+1 не видно на глаз — только по счётчику или логу SQL.</p>
+
+      <figure class="art">
+        <img src="assets/maps/n-plus-one.svg" alt="Схема N+1: слева ленивая загрузка делает один запрос за списком и по запросу на каждую ссылку — 1 + N; справа selectinload загружает связи одним запросом — всего 2; внизу сравнение цены и способа лечения" width="1000" height="720" loading="lazy">
+        <figcaption>Слева — 1 + N запросов, справа — два. Результат одинаковый, цена разная. Симптом: список отвечает медленно, а SQL в логе растёт вместе с числом строк.</figcaption>
+      </figure>
+
+      <p>В асинхронном коде эта же ленивость не работает: <code class="inl">AsyncSession</code> не может внезапно сходить в базу во время обращения к атрибуту — для этого пришлось бы сделать <code class="inl">await</code> из обычного выражения. SQLAlchemy честно падает:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · async, обращение к lazy-связи</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">получено строк: 5 | запросов пока: 1
+MissingGreenlet -&gt; greenlet_spawn has not been called; can't call await_() here.
+Was IO attempted in an unexpected place?</code></pre>
+      </div>
+
+      <p>Ошибка выглядит страшно, но говорит ровно одно: «из этого места нельзя сходить в базу». И это подарок. В синхронном коде N+1 живёт тихо и накапливается годами; в асинхронном он превращается в <code class="inl">500</code> на первом же запросе. Дальше — вопрос дисциплины: явно говорить, что загружать.</p>
+
+      <p>Заодно важная мысль: N+1 — это не только про <code class="inl">relationship</code>. Любой цикл, внутри которого идёт запрос, даёт ту же картину: список заказов, и для каждого — отдельный <code class="inl">select</code> покупателя. Симптом один: число запросов в логе растёт вместе с числом строк. Лечение тоже одно: собрать идентификаторы и сходить за данными один раз.</p>
+    </section>
+
+    <section class="section" id="selectinload">
+      <div class="kicker">Лечение</div>
+      <h2 class="h2"><span class="badge">⚡</span>selectinload: два запроса вместо N+1</h2>
+      <p><code class="inl">selectinload</code> меняет стратегию: сначала основной запрос, затем один дополнительный <code class="inl">SELECT</code> для связей всех найденных строк — с <code class="inl">WHERE link_id IN (...)</code>. Итого два запроса, и их число не зависит от количества ссылок.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/repo.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from sqlalchemy.orm import selectinload
+
+
+class LinkRepo:
+    # ...
+
+    async def get(self, link_id: int) -&gt; LinkRow | None:
+        return await self.session.scalar(
+            select(LinkRow)
+            .options(selectinload(LinkRow.tags))
+            .where(LinkRow.id == link_id)
+        )
+
+    async def all(self, limit: int = 10, offset: int = 0) -&gt; list[LinkRow]:
+        result = await self.session.scalars(
+            select(LinkRow)
+            .options(selectinload(LinkRow.tags))
+            .order_by(LinkRow.id)
+            .limit(limit)
+            .offset(offset)
+        )
+        return list(result)</code></pre>
+      </div>
+
+      <p>Замер на том же наборе данных — и в синхронной, и в асинхронной сессии:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">selectinload: 2 запрос(ов)
+  1. SELECT links.id, links.url, links.title, links.description, links.is_public, links.created_at FROM links ORDER
+  2. SELECT link_tags.link_id, tags.id, tags.name FROM link_tags JOIN tags ON tags.id = link_tags.tag_id WHERE link
+
+selectinload: 2 запрос(ов)
+  1 Про asyncio -&gt; ['async', 'python']
+  2 FastAPI за час -&gt; ['fastapi', 'python']
+  3 SQL с нуля -&gt; ['sql']
+  4 Деплой без боли -&gt; ['devops', 'python']
+  5 Что почитать -&gt; ['books']</code></pre>
+      </div>
+
+      <p>Обрати внимание: запросов по-прежнему два на любой размер списка. Это и есть главное свойство лечения — <b>N не участвует</b>. Второй запрос делает join журнала с тегами и приносит имена одним пакетом.</p>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Одна забытая подгрузка — и снова 500</div>
+        <p>В лаборатории это случилось всерьёз: <code class="inl">all</code> получил <code class="inl">selectinload</code>, а <code class="inl">get</code> остался на <code class="inl">session.get</code>. Список работал, а <code class="inl">GET /links/1</code> падал с тем самым <code class="inl">MissingGreenlet</code>: ответ полез за <code class="inl">tags</code> в сессию. Правило: связь, попавшая в схему ответа, подгружается в <b>каждом</b> методе репозитория, который эти строки отдаёт.</p>
+      </div>
+    </section>
+
+    <section class="section" id="discipline">
+      <div class="kicker">Дисциплина</div>
+      <h2 class="h2"><span class="badge">🧭</span>lazy="raise" и lazy="selectin"</h2>
+      <p>Полагаться на память разработчика — плохая стратегия. Стратегию загрузки можно зафиксировать в самом маппинге. Два варианта, оба лучше, чем молчаливый <code class="inl">lazy="select"</code> в асинхронном проекте.</p>
+      <p><b>lazy="raise"</b> запрещает неявную загрузку. Обращение к связи без явного <code class="inl">selectinload</code> падает сразу и понятно:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · lazy="raise"</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">InvalidRequestError -&gt; 'LinkRow.tags' is not available due to lazy='raise'</code></pre>
+      </div>
+
+      <p>Это самый громкий режим: N+1 становится невозможен случайно — только осознанно, с явным <code class="inl">options(...)</code>. Цена — нельзя забыть подгрузку ни в одном эндпоинте, иначе <code class="inl">500</code>.</p>
+      <p><b>lazy="selectin"</b> наоборот, делает загрузку автоматической: связь подтягивается вторым запросом всегда, без <code class="inl">options</code> в запросе.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · lazy="selectin"</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">lazy='selectin': 2 запрос(ов)
+[['async', 'python'], ['fastapi', 'python'], ['sql']]</code></pre>
+      </div>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Режим</th><th>Что будет без options</th><th>Когда выбирать</th></tr></thead>
+          <tbody>
+            <tr><td><code>lazy="select"</code></td><td>N+1 в sync, <code>MissingGreenlet</code> в async</td><td>не оставлять в async-проекте</td></tr>
+            <tr><td><code>lazy="raise"</code></td><td><code>InvalidRequestError</code> — сразу видно</td><td>строгая дисциплина, явные загрузки</td></tr>
+            <tr><td><code>lazy="selectin"</code></td><td>2 запроса автоматически</td><td>связь нужна почти везде</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Есть и четвёртая стратегия — <code class="inl">joinedload</code>: связь приходит через <code class="inl">LEFT JOIN</code> в том же запросе. Для одиночных ссылок и связей «много к одному» это отлично, а вот для коллекций с <code class="inl">limit/offset</code> опасно: строки размножаются из-за join, и лимит начинает считать не ссылки, а пары «ссылка — тег». <code class="inl">selectinload</code> лишён этого недостатка — он всегда два отдельных запроса.</p>
+
+      <p>В «Полке» удобно выбрать <code class="inl">lazy="raise"</code>: запросов немного, все места известны, и любая забытая подгрузка падает в тестах, а не на проде. <code class="inl">lazy="selectin"</code> удобнее, когда связь нужна в каждом ответе и хочется меньше церемоний.</p>
+    </section>
+
+    <section class="section" id="contract">
+      <div class="kicker">Контракт</div>
+      <h2 class="h2"><span class="badge">📤</span>Теги в ответе: из TagRow в list[str]</h2>
+      <p><code class="inl">LinkRead.tags</code> по контракту — список строк. А в <code class="inl">LinkRow.tags</code> лежат объекты <code class="inl">TagRow</code>. Превращение делает валидатор схемы: он срабатывает до проверки типов и переписывает список объектов в список имён.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/models.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from pydantic import field_validator
+
+
+class LinkRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    # ... остальные поля ...
+
+    tags: list[str]
+
+    @field_validator("tags", mode="before")
+    @classmethod
+    def from_tag_rows(cls, value):
+        if value and not isinstance(value[0], str):
+            return [tag.name for tag in value]
+        return value</code></pre>
+      </div>
+
+      <p><code class="inl">mode="before"</code> — ключевая деталь: валидатор получает исходное значение, ещё не приведённое к <code class="inl">list[str]</code>. Проверка <code class="inl">isinstance(value[0], str)</code> делает функцию безопасной для обоих входов: и для ORM-объектов, и для готовых строк (например, если схема собирается вручную).</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · GET /links</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">GET /links  -&gt;  200
+[{"id":1,"url":"https://example.com/asyncio","title":"Про asyncio","description":null,"tags":["async","python"],"is_public":true,"created_at":"2026-12-01T18:43:32.892141Z"},
+ {"id":2,"url":"https://example.com/fastapi","title":"FastAPI за час","description":null,"tags":["fastapi","python"],"is_public":true,"created_at":"2026-12-01T18:43:32.892141Z"},
+ {"id":3,"url":"https://example.com/sql","title":"SQL с нуля","description":null,"tags":["sql"],"is_public":false,"created_at":"2026-12-01T18:43:32.892141Z"},
+ {"id":4,"url":"https://example.com/ops","title":"Деплой без боли","description":null,"tags":["devops","python"],"is_public":false,"created_at":"2026-12-01T18:43:32.892141Z"},
+ {"id":5,"url":"https://example.com/read","title":"Что почитать","description":null,"tags":["books"],"is_public":true,"created_at":"2026-12-01T18:43:32.892141Z"}]</code></pre>
+      </div>
+
+      <p>Создание ссылки с тегами — это ещё и создание тегов. Репозиторий ищет тег по имени и переиспользует существующий: один и тот же «python» не должен появляться дважды (в таблице <code class="inl">tags</code> на <code class="inl">name</code> стоит уникальный индекс). Проверим:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · POST и psql</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">POST /links  -&gt;  201
+{"id":6,"url":"https://example.com/new","title":"Новая ссылка","description":null,"tags":["python","новое"],"is_public":false,"created_at":"2026-12-01T18:43:45.447672Z"}
+
+ id |  name
+----+---------
+  1 | async
+  2 | books
+  3 | devops
+  4 | fastapi
+  5 | python
+  6 | sql
+  7 | новое
+
+ link_id | tag_id
+---------+--------
+       6 |      5
+       6 |      7</code></pre>
+      </div>
+
+      <p>Видно, что «python» уже существовал (id 5) и не продублировался, а «новое» появилось один раз. Пара в журнале тоже одна на каждую связь.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Порядок тегов не гарантирован</div>
+        <p>До того как в связь добавили <code class="inl">order_by</code>, два прогона одного и того же запроса вернули разные порядки: в одном <code class="inl">["async","python"]</code>, в другом <code class="inl">["python","async"]</code>. JSON формально тот же, но тест на строку — уже нет. <code class="inl">order_by="TagRow.name"</code> в <code class="inl">relationship</code> делает вывод стабильным; альтернатива — сортировать имена в валидаторе.</p>
+      </div>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Лаборатория</div>
+      <h2 class="h2"><span class="badge">🧪</span>Померить самому</h2>
+      <p>Отдельная база, пять ссылок с тегами и два скрипта: один считает запросы в синхронной сессии, второй проверяет асинхронную. Версии на стенде: SQLAlchemy 2.1.9, asyncpg 0.32.0, psycopg 3.3.9, FastAPI 0.165.0, Pydantic 2.14.4, PostgreSQL 14.20, Python 3.15.2.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">createdb -h 127.0.0.1 -p 5544 -U postgres polka31
+python seed.py          # создаёт таблицы и пять ссылок с тегами
+python measure_sync_n1.py
+python measure_async_n1.py</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">seed.py · фрагмент</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">SEED = [
+    ("https://example.com/asyncio", "Про asyncio", ["python", "async"], True),
+    ("https://example.com/fastapi", "FastAPI за час", ["python", "fastapi"], True),
+    ("https://example.com/sql", "SQL с нуля", ["sql"], False),
+    ("https://example.com/ops", "Деплой без боли", ["devops", "python"], False),
+    ("https://example.com/read", "Что почитать", ["books"], True),
+]
+
+names = sorted({name for _, _, tags, _ in SEED for name in tags})
+tag_rows = {name: TagRow(name=name) for name in names}
+session.add_all(tag_rows.values())
+for url, title, tags, is_public in SEED:
+    session.add(LinkRow(url=url, title=title, is_public=is_public,
+                        tags=[tag_rows[name] for name in tags]))
+await session.commit()</code></pre>
+      </div>
+
+      <p><b>Что попробовать:</b> убери <code class="inl">selectinload</code> из <code class="inl">all</code> и посмотри на счётчик — снова <code class="inl">1 + N</code>; переключи маппинг на <code class="inl">lazy="raise"</code> и на <code class="inl">lazy="selectin"</code>, сравни поведение; поменяй количество ссылок в <code class="inl">SEED</code> и убедись, что при <code class="inl">selectinload</code> число запросов остаётся равным двум.</p>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 35 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Добавить теги в «Полку» — без N+1.</b> Контракт уже обещает <code class="inl">tags: list[str]</code>, но в базе их нет. Нужно довести хранение до контракта: две таблицы, связь, загрузка за два запроса и сериализация в имена.</p>
+        <ul class="criteria">
+          <li><code class="inl">app/orm.py</code>: <code class="inl">TagRow</code>, таблица <code class="inl">link_tags</code> с составным ключом и <code class="inl">ondelete="CASCADE"</code>, связь <code class="inl">LinkRow.tags</code> через <code class="inl">secondary</code>.</li>
+          <li>Стратегия загрузки зафиксирована в маппинге: <code class="inl">lazy="raise"</code> (или <code class="inl">lazy="selectin"</code>, если объяснишь выбор).</li>
+          <li><code class="inl">LinkRepo.all</code> и <code class="inl">LinkRepo.get</code> подгружают теги через <code class="inl">selectinload</code>; ни одного места, где <code class="inl">LinkRow</code> отдаётся наружу без подгрузки.</li>
+          <li><code class="inl">LinkRead.tags</code> сериализуется в <code class="inl">list[str]</code> через <code class="inl">field_validator(mode="before")</code>.</li>
+          <li><code class="inl">POST /links</code> создаёт отсутствующие теги и переиспользует существующие; повторный тег не ломает запрос.</li>
+          <li>Порядок тегов в ответе стабилен (order_by в связи или сортировка в валидаторе).</li>
+          <li>В отчёте — число запросов до и после: список ссылок и один <code class="inl">GET /links/{id}</code>. Приложи лог SQL.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Запрос</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td><code>GET /links</code> с тегами в базе</td><td><code>200</code>, у каждой ссылки массив имён, два запроса SQL</td></tr>
+              <tr><td><code>GET /links/1</code></td><td><code>200</code>, теги на месте, без <code>MissingGreenlet</code></td></tr>
+              <tr><td><code>POST /links</code> с <code>tags: ["python", "новое"]</code></td><td><code>201</code>, «python» переиспользован, «новое» создано</td></tr>
+              <tr><td>Повторный <code>POST</code> с тем же тегом</td><td>в <code>tags</code> одна запись, без <code>IntegrityError</code></td></tr>
+              <tr><td>Обращение к <code>row.tags</code> без подгрузки при <code>lazy="raise"</code></td><td><code>InvalidRequestError</code> — защита сработала</td></tr>
+              <tr><td>Замер на 5 и на 50 ссылках</td><td>запросов по-прежнему 2</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/orm.py · дополнения</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">link_tags = Table(
+    "link_tags",
+    Base.metadata,
+    Column("link_id", ForeignKey("links.id", ondelete="CASCADE"), primary_key=True),
+    Column("tag_id", ForeignKey("tags.id", ondelete="CASCADE"), primary_key=True),
+)
+
+# в LinkRow:
+tags: Mapped[list["TagRow"]] = relationship(
+    secondary=link_tags,
+    back_populates="links",
+    lazy="raise",
+    order_by="TagRow.name",
+)
+
+class TagRow(Base):
+    __tablename__ = "tags"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(50), unique=True)
+    links: Mapped[list[LinkRow]] = relationship(
+        secondary=link_tags, back_populates="tags",
+    )</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/repo.py · add с тегами</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">async def add(self, payload: LinkCreate) -&gt; LinkRow:
+    tag_rows = []
+    for name in payload.tags:
+        tag = await self.session.scalar(select(TagRow).where(TagRow.name == name))
+        if tag is None:
+            tag = TagRow(name=name)
+            self.session.add(tag)
+        tag_rows.append(tag)
+    row = LinkRow(
+        url=str(payload.url),
+        title=payload.title,
+        description=payload.description,
+        is_public=payload.is_public,
+        tags=tag_rows,
+    )
+    self.session.add(row)
+    await self.session.commit()
+    return await self.get(row.id)</code></pre>
+          </div>
+          <p>После <code class="inl">commit</code> строка возвращается через <code class="inl">get</code> — тот самый метод с <code class="inl">selectinload</code>: так в ответ попадают теги и <code class="inl">created_at</code>. Числа для отчёта: список из пяти ссылок — <b>2</b> запроса вместо <b>6</b>; одна ссылка — тоже <b>2</b>. В логе SQL видно оба: основной <code class="inl">SELECT links</code> и второй <code class="inl">SELECT ... FROM link_tags JOIN tags</code>.</p>
+        </details>
+      </div>
+    </div>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что идёт не так</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ Неявная ленивая загрузка в async</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">lazy="select"</code> и обращение к <code class="inl">row.tags</code> в ответе. Сессия не может сходить в базу без <code class="inl">await</code>, приходит <code class="inl">MissingGreenlet: greenlet_spawn has not been called</code>.</div>
+          <div class="error-card__row"><b>Лечение:</b> явный <code class="inl">selectinload</code> в каждом запросе, который отдаёт строки наружу. Или зафиксировать стратегию в маппинге: <code class="inl">lazy="raise"</code> / <code class="inl">lazy="selectin"</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Подгрузка только в одном методе</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">all</code> исправлен, <code class="inl">get</code> — нет. Список работает, <code class="inl">GET /links/1</code> падает: ответ полез за связью, которой нет в сессии.</div>
+          <div class="error-card__row"><b>Лечение:</b> связь, которая есть в контракте ответа, грузится во всех методах репозитория. Проверка — тест на каждый эндпоинт, а не только на список.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ N+1 не видно по времени</div>
+          <div class="error-card__row"><b>Причина:</b> пять локальных запросов отрабатывают за миллисекунды; на проде с сотней строк и сетевой задержкой список «внезапно» тормозит. В синхронном коде ошибок нет, поэтому проблему ищут в чужом месте.</div>
+          <div class="error-card__row"><b>Лечение:</b> считать запросы событием <code class="inl">before_cursor_execute</code> или включать <code class="inl">echo=True</code> на маленьком наборе. Два запроса — норма для списка со связью.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Порядок тегов плавает</div>
+          <div class="error-card__row"><b>Причина:</b> без <code class="inl">order_by</code> база возвращает связи в произвольном порядке: в одном прогоне <code class="inl">["async","python"]</code>, в другом <code class="inl">["python","async"]</code>. Тест на точную строку становится нестабильным.</div>
+          <div class="error-card__row"><b>Лечение:</b> <code class="inl">order_by="TagRow.name"</code> в связи или сортировка имён в валидаторе. Порядок — часть контракта, если клиент на него рассчитывает.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 5 минут · связи и запросы</div>
+      <ol>
+        <li>Сколько запросов сделает список из 50 ссылок с <code class="inl">selectinload</code>?</li>
+        <li>Сколько — без него, если код синхронный?</li>
+        <li>Какая ошибка придёт в async без подгрузки?</li>
+        <li>Что делает <code class="inl">secondary=link_tags</code>?</li>
+        <li>Зачем в <code class="inl">link_tags</code> составной первичный ключ?</li>
+        <li>Что произойдёт, если удалить ссылку с тегами?</li>
+        <li>Почему <code class="inl">mode="before"</code> важен в валидаторе тегов?</li>
+        <li>Чем <code class="inl">lazy="raise"</code> лучше и хуже <code class="inl">lazy="selectin"</code>?</li>
+      </ol>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>1 — два. 2 — 1 + 50 = 51. 3 — <code class="inl">MissingGreenlet</code>. 4 — указывает таблицу-журнал, через которую строится связь. 5 — одна пара «ссылка — тег» не может повториться; ключ это гарантирует. 6 — строки журнала удалятся по <code class="inl">ON DELETE CASCADE</code>, теги останутся (если на них больше никто не ссылается). 7 — валидатор получает исходные <code class="inl">TagRow</code>, ещё не приведённые к списку строк. 8 — <code class="inl">raise</code> громко ловит забытую подгрузку, но требует явных <code class="inl">options</code> везде; <code class="inl">selectin</code> удобнее, но грузит связь даже там, где она не нужна.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>Многие ко многим — три таблицы: две сущности и журнал пар с составным ключом.</li>
+        <li><code class="inl">relationship(secondary=...)</code> превращает журнал в коллекцию <code class="inl">link.tags</code>.</li>
+        <li>Ленивая загрузка даёт <b>1 + N</b> запросов: на пяти ссылках — шесть, на пятидесяти — пятьдесят один.</li>
+        <li>В async ленивая загрузка не работает: <code class="inl">MissingGreenlet</code> вместо тихого N+1.</li>
+        <li><code class="inl">selectinload</code> лечит: <b>2</b> запроса на любой размер списка.</li>
+        <li>Подгружать нужно в каждом методе, который отдаёт строки наружу, — <code class="inl">get</code> забывают чаще всего.</li>
+        <li><code class="inl">lazy="raise"</code> делает N+1 громким, <code class="inl">lazy="selectin"</code> — автоматическим; молчаливый <code class="inl">lazy="select"</code> в async оставлять нельзя.</li>
+        <li>Схема сериализует <code class="inl">TagRow</code> в <code class="inl">list[str]</code> валидатором <code class="inl">mode="before"</code>; порядок тегов задаётся явно.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 32</div>
+        <p>Связи на месте, запросы посчитаны. Но клиент пока умеет только «дай всё»: нет фильтра по тегу, поиска по названию и нормальной пагинации. А именно такие запросы чаще всего и превращаются в тормозящие.</p>
+        <p>Завтра — выборки: <code class="inl">where</code>, сортировки, <code class="inl">limit/offset</code> и индекс, который делает фильтр быстрым. И там же выяснится, что N+1 любит прятаться в фильтрах.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 31 · «Связи и N+1»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

@@ -1,0 +1,841 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 24. Сборка №3: Полка v1 — Не жди</title>
+<meta name="description" content="Собираем «Полку v1» по канону: app/main.py, models.py, repo.py, deps.py, routers/links.py и health.py. CRUD /links с tag/limit/offset, 404, 201, 204, response_model, первые проверки через fastapi.testclient.TestClient и коммит.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-24.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="День 24. Сборка №3: Полка v1 — Не жди">
+<meta property="og:description" content="Собираем «Полку v1» по канону: app/main.py, models.py, repo.py, deps.py, routers/links.py и health.py. CRUD /links с tag/limit/offset, 404, 201, 204, response_model, первые проверки через fastapi.testclient.TestClient и коммит.">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-24.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="День 24. Сборка №3: Полка v1 — Не жди">
+<meta name="twitter:description" content="Собираем «Полку v1» по канону: app/main.py, models.py, repo.py, deps.py, routers/links.py и health.py. CRUD /links с tag/limit/offset, 404, 201, 204, response_model, первые проверки через fastapi.testclient.TestClient и коммит.">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="day-24" data-part="3">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 24 · сборка №3</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>24</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 24 · Часть III. FastAPI с нуля</div>
+      <h1>Сборка №3: Полка v1</h1>
+      <p class="dayhead__lead">Новой теории сегодня нет. Схемы, ответы, ошибки, зависимости, роутеры и middleware уже написаны по отдельности — пора собрать из них работающий сервис. На выходе: «Полка v1» с полным CRUD <code class="inl">/links</code>, первые проверки через <code class="inl">TestClient</code>, живые запросы и коммит.</p>
+      <div class="meta">
+        <span class="chip">⏱ 45–60 минут</span>
+        <span class="chip">🔧 сборка №3</span>
+        <span class="chip">🧪 TestClient</span>
+        <span class="chip">📦 CRUD /links</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Детали выточены заранее: схема из дня 17, ответы и ошибки из дня 18, зависимости из дня 20, роутеры из дня 21, middleware из дня 23. Сегодня не надо ничего придумывать — надо собрать по чертежу.</p>
+        <p>Как с мебелью из коробки: инструкция прочитана, инструмент под рукой. Сборка проверяется не на глаз, а запросами — каждый узел должен ответить так, как обещает канон.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 4 минуты</div>
+      <p class="small">Три вопроса из дней 17–23. От них зависит, как ты разложишь файлы. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Чем <code class="inl">LinkCreate</code> отличается от <code class="inl">LinkRead</code>? <details><summary>Показать ответ</summary><p><code class="inl">LinkCreate</code> — то, что клиент присылает: без <code class="inl">id</code> и <code class="inl">created_at</code>. <code class="inl">LinkRead</code> — то, что сервер отдаёт: с <code class="inl">id</code>, <code class="inl">created_at</code> и <code class="inl">url</code> строкой. Разные схемы — разные стороны контракта.</p></details></li>
+        <li>Почему в <code class="inl">LinkUpdate</code> все поля необязательные? <details><summary>Показать ответ</summary><p><code class="inl">PATCH</code> присылает только то, что меняется. Все поля <code class="inl">None</code> по умолчанию, а <code class="inl">exclude_unset=True</code> отличает «не прислали» от «прислали null».</p></details></li>
+        <li>Зачем репозиторий один на приложение? <details><summary>Показать ответ</summary><p>Он хранит данные в памяти. Новый экземпляр на каждый запрос означал бы пустую «Полку» при каждом обращении. Один экземпляр создаётся при старте и отдаётся через <code class="inl">Depends</code>.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="plan">
+      <div class="kicker">Чертёж</div>
+      <h2 class="h2"><span class="badge">🗺️</span>Структура и слои</h2>
+      <p>Канон «Полки» фиксирован: часть IV будет опираться на эти имена. Ничего не переименовываем и не добавляем от себя — сегодня задача собрать, а не улучшить. В дне 22 мы примеряли версионирование через <code class="inl">/api/v1</code>; в сборке возвращаемся к канону — пути без версии. Версионирование вернём в части про прод. Полная структура к концу дня выглядит так:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">polka/ · дерево</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">polka/
+  app/
+    __init__.py
+    main.py            # создаёт app, подключает роутеры и middleware
+    models.py          # LinkCreate, LinkUpdate, LinkRead
+    repo.py            # LinkRepo: CRUD в памяти
+    deps.py            # get_repo, get_settings
+    settings.py        # Settings через pydantic-settings
+    middleware.py      # request-id, время, лог
+    routers/
+      __init__.py
+      links.py         # /links — CRUD
+      health.py        # /health
+  tests/
+    test_links.py      # первые проверки через TestClient
+  notes/  samples/  scan.py  scan_async.py  urls.txt
+  pyproject.toml  .gitignore  .env</code></pre>
+      </div>
+
+      <figure class="art">
+        <img src="assets/maps/palka-structure.svg" alt="Схема слоёв проекта «Полка»: main, routers, deps, repo, models и направления импортов" width="1000" height="720" loading="lazy">
+        <figcaption>Слои и направление зависимостей: слой знает только о том, что ниже. Репозиторий ничего не знает о роутерах.</figcaption>
+      </figure>
+
+      <p>Правило одно: <b>стрелки импортов идут сверху вниз</b>. <code class="inl">main.py</code> знает про роутеры, роутеры — про зависимости и схемы, репозиторий — только про схемы. Обратная стрелка означает, что слои перепутались.</p>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Файл</th><th>Ответственность</th><th>Что не должен делать</th></tr></thead>
+          <tbody>
+            <tr><td><code>models.py</code></td><td>Контракт: что принимаем и что отдаём</td><td>Не ходит в данные</td></tr>
+            <tr><td><code>repo.py</code></td><td>Хранение и выборки</td><td>Не поднимает <code>HTTPException</code></td></tr>
+            <tr><td><code>deps.py</code></td><td>Собирает зависимости</td><td>Не содержит бизнес-логики</td></tr>
+            <tr><td><code>routers/links.py</code></td><td>HTTP: коды, параметры, формы</td><td>Не лезет в словарь напрямую</td></tr>
+            <tr><td><code>main.py</code></td><td>Собирает приложение</td><td>Не хранит данные</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="models">
+      <div class="kicker">Контракт</div>
+      <h2 class="h2"><span class="badge">🧱</span>Схемы и репозиторий</h2>
+      <p>Начнём с <code class="inl">models.py</code>. Три схемы уже знакомы по дням 17–18; сегодня важен <code class="inl">LinkUpdate</code> — без него не будет <code class="inl">PATCH</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/models.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl
+
+
+class LinkCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    url: HttpUrl
+    title: str = Field(min_length=3, max_length=120)
+    description: str | None = Field(default=None, max_length=500)
+    tags: list[str] = Field(default_factory=list)
+    is_public: bool = False
+
+
+class LinkUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    url: HttpUrl | None = None
+    title: str | None = Field(default=None, min_length=3, max_length=120)
+    description: str | None = Field(default=None, max_length=500)
+    tags: list[str] | None = None
+    is_public: bool | None = None
+
+
+class LinkRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    url: str
+    title: str
+    description: str | None
+    tags: list[str]
+    is_public: bool
+    created_at: datetime</code></pre>
+      </div>
+
+      <p>Внутри репозитория живёт не схема, а запись <code class="inl">Link</code> — датакласс с теми же полями. Это разделение полезно: <code class="inl">LinkRead</code> можно менять под клиента, не ломая хранилище. Наружу запись превращается через <code class="inl">LinkRead.model_validate(link)</code> благодаря <code class="inl">from_attributes=True</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/repo.py · LinkRepo</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from dataclasses import dataclass
+from datetime import datetime, timezone
+
+from .models import LinkCreate, LinkUpdate
+
+
+@dataclass
+class Link:
+    id: int
+    url: str
+    title: str
+    description: str | None
+    tags: list[str]
+    is_public: bool
+    created_at: datetime
+
+
+class LinkRepo:
+    def __init__(self) -&gt; None:
+        self._items: dict[int, Link] = {}
+        self._next_id = 1
+
+    def seed(self, count: int) -&gt; None:
+        seeds = [
+            ("https://fastapi.tiangolo.com/", "FastAPI", ["docs"]),
+            ("https://www.python.org/", "Python", ["docs"]),
+            ("https://docs.python.org/3/", "Документация Python", ["python", "docs"]),
+        ]
+        for url, title, tags in seeds[:count]:
+            self.add(LinkCreate(url=url, title=title, tags=tags, is_public=True))
+
+    def all(self, tag: str | None = None, limit: int = 10, offset: int = 0) -&gt; list[Link]:
+        items = list(self._items.values())
+        if tag is not None:
+            items = [link for link in items if tag in link.tags]
+        return items[offset : offset + limit]
+
+    def get(self, link_id: int) -&gt; Link | None:
+        return self._items.get(link_id)
+
+    def add(self, payload: LinkCreate) -&gt; Link:
+        link = Link(
+            id=self._next_id,
+            url=str(payload.url),
+            title=payload.title,
+            description=payload.description,
+            tags=list(payload.tags),
+            is_public=payload.is_public,
+            created_at=datetime.now(timezone.utc),
+        )
+        self._items[link.id] = link
+        self._next_id += 1
+        return link
+
+    def update(self, link_id: int, patch: LinkUpdate) -&gt; Link | None:
+        link = self._items.get(link_id)
+        if link is None:
+            return None
+        data = link.__dict__ | patch.model_dump(exclude_unset=True, mode="json")
+        data["url"] = str(data["url"])
+        updated = Link(**data)
+        self._items[link_id] = updated
+        return updated
+
+    def delete(self, link_id: int) -&gt; bool:
+        return self._items.pop(link_id, None) is not None</code></pre>
+      </div>
+
+      <p>Методы названы фиксированно: <code class="inl">all</code>, <code class="inl">get</code>, <code class="inl">add</code>, <code class="inl">update</code>, <code class="inl">delete</code>. Репозиторий не знает, что такое <code class="inl">HTTPException</code> и код <code class="inl">404</code>: он умеет вернуть <code class="inl">None</code> или <code class="inl">False</code>. Превращать это в HTTP-ответ — работа роутера.</p>
+    </section>
+
+    <section class="section" id="deps">
+      <div class="kicker">Связка</div>
+      <h2 class="h2"><span class="badge">🔌</span>Один репозиторий на приложение</h2>
+      <p>Данные живут в памяти, значит, экземпляр репозитория должен быть один. Создаём его в <code class="inl">lifespan</code> при старте и кладём в <code class="inl">app.state</code>. Зависимость <code class="inl">get_repo</code> достаёт его оттуда — одинаковый для всех запросов.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py · lifespan и app/deps.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@asynccontextmanager
+async def lifespan(app: FastAPI):
+    cfg = get_settings()
+    app.state.repo = LinkRepo()
+    if cfg.debug:
+        print(f"[lifespan] {cfg.app_name}: старт")
+        app.state.repo.seed(cfg.links_seed)
+    yield
+    print(f"[lifespan] {cfg.app_name}: остановка")
+
+
+# app/deps.py
+@lru_cache
+def get_settings() -&gt; Settings:
+    return Settings()
+
+
+def get_repo(request: Request) -&gt; LinkRepo:
+    return request.app.state.repo</code></pre>
+      </div>
+
+      <p>Почему не глобальная переменная? <code class="inl">lifespan</code> даёт точку старта и остановки: здесь открывают пул соединений и закрывают его. В части IV репозиторий станет SQLAlchemy-сессией, и место для неё готово.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 В тестах репозиторий подменяется</div>
+        <p>Один экземпляр — хорошо для приложения и плохо для тестов: проверки влияют друг на друга. Лечится <code class="inl">app.dependency_overrides[get_repo]</code> — в тесте подставляем свежий <code class="inl">LinkRepo()</code>, и каждый тест получает чистую «Полку».</p>
+      </div>
+    </section>
+
+    <section class="section" id="routers">
+      <div class="kicker">Эндпоинты</div>
+      <h2 class="h2"><span class="badge">🛣️</span>Роутер CRUD</h2>
+      <p><code class="inl">routers/links.py</code> — единственное место, где живут HTTP-коды и имена параметров. <code class="inl">health.py</code> — три строки, <code class="inl">links.py</code> — весь CRUD. Обрати внимание: <code class="inl">response_model</code> стоит у каждого маршрута, а <code class="inl">status_code</code> — только у создания и удаления.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/routers/links.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from fastapi import APIRouter, Depends, HTTPException, Query, Response
+
+from ..deps import get_repo
+from ..models import LinkCreate, LinkRead, LinkUpdate
+from ..repo import LinkRepo
+
+router = APIRouter(prefix="/links", tags=["links"])
+
+NOT_FOUND = {
+    "description": "Ссылки с таким id нет",
+    "content": {"application/json": {"example": {"detail": "Ссылка не найдена"}}},
+}
+
+
+@router.get(
+    "",
+    response_model=list[LinkRead],
+    summary="Список ссылок",
+    description="Отдаёт закладки постранично. Фильтр `tag` ищет точное совпадение тега в списке.",
+    response_description="Массив ссылок (может быть пустым)",
+    responses={422: {"description": "Некорректный limit или offset"}},
+)
+def list_links(
+    tag: str | None = Query(None, description="Тег для фильтра, точное совпадение"),
+    limit: int = Query(10, ge=1, le=100, description="Сколько ссылок вернуть"),
+    offset: int = Query(0, ge=0, description="Сколько пропустить"),
+    repo: LinkRepo = Depends(get_repo),
+) -&gt; list[LinkRead]:
+    return repo.all(tag=tag, limit=limit, offset=offset)
+
+
+@router.get(
+    "/{link_id}",
+    response_model=LinkRead,
+    summary="Ссылка по id",
+    description="Возвращает одну закладку. Если её нет — 404 с понятным `detail`.",
+    response_description="Объект закладки",
+    responses={404: NOT_FOUND, 422: {"description": "link_id не число"}},
+)
+def get_link(link_id: int, repo: LinkRepo = Depends(get_repo)) -&gt; LinkRead:
+    link = repo.get(link_id)
+    if link is None:
+        raise HTTPException(status_code=404, detail="Ссылка не найдена")
+    return link
+
+
+@router.post(
+    "",
+    response_model=LinkRead,
+    status_code=201,
+    summary="Добавить ссылку",
+    response_description="Созданная ссылка",
+    responses={422: {"description": "Тело не прошло валидацию"}},
+)
+def create_link(payload: LinkCreate, repo: LinkRepo = Depends(get_repo)) -&gt; LinkRead:
+    return repo.add(payload)
+
+
+@router.patch(
+    "/{link_id}",
+    response_model=LinkRead,
+    summary="Изменить ссылку",
+    description="Меняет только присланные поля, остальные остаются как были.",
+    response_description="Обновлённая закладка",
+    responses={404: NOT_FOUND, 422: {"description": "Тело или link_id не прошли проверку"}},
+)
+def update_link(
+    link_id: int, payload: LinkUpdate, repo: LinkRepo = Depends(get_repo)
+) -&gt; LinkRead:
+    link = repo.update(link_id, payload)
+    if link is None:
+        raise HTTPException(status_code=404, detail="Ссылка не найдена")
+    return link
+
+
+@router.delete("/{link_id}", status_code=204, summary="Удалить ссылку")
+def delete_link(link_id: int, repo: LinkRepo = Depends(get_repo)) -&gt; Response:
+    if not repo.delete(link_id):
+        raise HTTPException(status_code=404, detail="Ссылка не найдена")
+    return Response(status_code=204)</code></pre>
+      </div>
+
+      <p>Статические пути объявляются до параметрических — здесь пересечений нет, потому что поиска в «Полке» пока нет.</p>
+
+      <div class="table-wrap">
+        <table class="cases">
+          <thead><tr><th>Метод и путь</th><th>Успех</th><th>Ошибки</th></tr></thead>
+          <tbody>
+            <tr><td><code>GET /links</code></td><td><code>200</code>, список</td><td><code>422</code> при <code>limit&lt;1</code></td></tr>
+            <tr><td><code>GET /links/{id}</code></td><td><code>200</code></td><td><code>404</code>, <code>422</code></td></tr>
+            <tr><td><code>POST /links</code></td><td><code>201</code></td><td><code>422</code></td></tr>
+            <tr><td><code>PATCH /links/{id}</code></td><td><code>200</code></td><td><code>404</code>, <code>422</code></td></tr>
+            <tr><td><code>DELETE /links/{id}</code></td><td><code>204</code></td><td><code>404</code></td></tr>
+            <tr><td><code>PUT /links</code></td><td>—</td><td><code>405</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="assembly">
+      <div class="kicker">Сборка</div>
+      <h2 class="h2"><span class="badge">🏗️</span>main.py: всё вместе</h2>
+      <p>Сборка занимает двадцать строк: создать приложение, подключить CORS и middleware из дня 23, зарегистрировать роутеры, добавить обработчики ошибок. Всё остальное уже сделано в своих файлах.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from contextlib import asynccontextmanager
+
+from fastapi import APIRouter, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from .deps import get_settings
+from .middleware import RequestContextMiddleware
+from .repo import LinkRepo
+from .routers import health, links
+
+tags_metadata = [
+    {"name": "links", "description": "Закладки: список, одна ссылка, создание."},
+    {"name": "service", "description": "Служебные эндпоинты: живость и версия."},
+]
+
+HTTP_CODES = {404: "not_found", 405: "method_not_allowed", 409: "conflict"}
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    cfg = get_settings()
+    app.state.repo = LinkRepo()
+    if cfg.debug:
+        print(f"[lifespan] {cfg.app_name}: старт")
+        app.state.repo.seed(cfg.links_seed)
+    yield
+    print(f"[lifespan] {cfg.app_name}: остановка")
+
+
+settings = get_settings()
+
+app = FastAPI(
+    title=settings.app_name,
+    description="**Полка** — каталог закладок.",
+    version=settings.version,
+    contact={"name": "Команда Полки", "url": "https://example.com/polka"},
+    license_info={"name": "MIT"},
+    openapi_tags=tags_metadata,
+    lifespan=lifespan,
+)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_error(request: Request, exc: StarletteHTTPException):
+    return JSONResponse(status_code=exc.status_code, content={"error": {
+        "code": HTTP_CODES.get(exc.status_code, "http_error"),
+        "message": str(exc.detail),
+        "request_id": getattr(request.state, "request_id", None),
+    }})
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    fields = [{"loc": ".".join(map(str, e["loc"])), "msg": e["msg"]} for e in exc.errors()]
+    return JSONResponse(status_code=422, content={"error": {
+        "code": "validation_error",
+        "message": "Проверь поля запроса",
+        "fields": fields,
+        "request_id": getattr(request.state, "request_id", None),
+    }})
+
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PATCH", "DELETE"],
+    allow_headers=["Content-Type", "X-Request-ID"],
+    expose_headers=["X-Request-ID", "X-Process-Time"],
+)
+app.add_middleware(RequestContextMiddleware)
+
+api_v1 = APIRouter(prefix="/api/v1")
+api_v1.include_router(health.router)
+api_v1.include_router(links.router)
+app.include_router(api_v1)
+app.include_router(links.router, include_in_schema=False)
+app.include_router(health.router, include_in_schema=False)</code></pre>
+      </div>
+
+      <p>Порядок <code class="inl">add_middleware</code> важен: <code class="inl">RequestContextMiddleware</code> добавлен вторым, значит, он снаружи и увидит в том числе preflight-ответы CORS. Обработчики ошибок — код из дня 23, они дописываются в этот же файл.</p>
+    </section>
+
+    <section class="section" id="tests">
+      <div class="kicker">Проверки</div>
+      <h2 class="h2"><span class="badge">🧪</span>TestClient: первые тесты</h2>
+      <p>Pytest будет в части VII, а проверить сборку надо сейчас. <code class="inl">TestClient</code> из <code class="inl">fastapi.testclient</code> шлёт запросы приложению напрямую, без сети и без uvicorn: быстро и можно запускать в цикле.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">tests/test_links.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from fastapi.testclient import TestClient
+
+from app.deps import get_repo
+from app.main import app
+from app.repo import LinkRepo
+
+
+def make_client() -&gt; TestClient:
+    repo = LinkRepo()
+    app.dependency_overrides[get_repo] = lambda: repo
+    return TestClient(app)
+
+
+def test_create_link() -&gt; None:
+    client = make_client()
+    response = client.post("/links", json={
+        "url": "https://fastapi.tiangolo.com/",
+        "title": "FastAPI",
+        "tags": ["python", "api"],
+        "is_public": True,
+    })
+    assert response.status_code == 201
+    body = response.json()
+    assert body["id"] == 1
+    assert body["description"] is None
+    assert "created_at" in body
+
+
+def test_delete() -&gt; None:
+    client = make_client()
+    created = client.post("/links", json={
+        "url": "https://example.com/", "title": "Ссылка",
+    }).json()
+    deleted = client.delete(f"/links/{created['id']}")
+    assert deleted.status_code == 204
+    assert deleted.content == b""
+    assert client.get(f"/links/{created['id']}").status_code == 404
+
+
+def test_health() -&gt; None:
+    client = make_client()
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
+def test_get_and_404() -&gt; None:
+    client = make_client()
+    created = client.post("/links", json={"url": "https://example.com/", "title": "Ссылка"}).json()
+    assert client.get(f"/links/{created['id']}").status_code == 200
+    assert client.get("/links/9999").status_code == 404
+
+
+def test_list_filter_and_pagination() -&gt; None:
+    client = make_client()
+    client.post("/links", json={"url": "https://www.python.org", "title": "Python", "tags":["docs"]})
+    client.post("/links", json={"url": "https://example.com/", "title": "Ссылка 1", "tags":["docs"]})
+    client.post("/links", json={"url": "https://example.com/2", "title": "Третья"})
+    docs = client.get("/links?tag=docs").json()
+    assert len(docs) == 2
+    page = client.get("/links?limit=1&amp;offset=1").json()
+    assert page[0]["title"] == "Ссылка 1"
+
+
+def test_patch_changes_only_sent_fields() -&gt; None:
+    client = make_client()
+    created = client.post("/links", json={"url": "https://example.com/", "title": "Ссылка"}).json()
+    patch = client.patch(f"/links/{created['id']}", json={"title": "Новая"})
+    assert patch.status_code == 200
+    assert patch.json()["title"] == "Новая"
+    assert patch.json()["url"] == "https://example.com/"
+
+
+def test_validation_errors() -&gt; None:
+    client = make_client()
+    response = client.post("/links", json={"url": "not-a-url", "title": "x"})
+    assert response.status_code == 422
+    body = response.json()
+    assert body["error"]["code"] == "validation_error"
+    assert body["error"]["fields"]
+    assert body["error"]["request_id"]
+
+
+def test_method_not_allowed() -&gt; None:
+    client = make_client()
+    response = client.put("/links")
+    assert response.status_code == 405
+    assert response.json()["error"]["code"] == "method_not_allowed"</code></pre>
+      </div>
+
+      <p>Полный файл — восемь проверок: health, создание, чтение и <code class="inl">404</code>, список с фильтром и пагинацией, частичное обновление, удаление, ошибки валидации и <code class="inl">405</code>. Запускается как обычный скрипт из папки <code class="inl">polka/</code>:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">python -m pytest -q</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · pytest</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">........                                                                 [100%]
+=============================== warnings summary ===============================
+.venv/lib/python3.15/site-packages/fastapi/testclient.py:1
+  /…/polka/.venv/lib/python3.15/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+8 passed, 1 warning in 0.13s</code></pre>
+      </div>
+
+      <p>Отдельно — сам HTTP-ответ: <code class="inl">TestClient</code> отдаёт его как обычный <code class="inl">httpx.Response</code>, с заголовками middleware. Вот реальный ответ на тот же POST из теста:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · HTTP-ответ TestClient</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">HTTP/1.1 201 Created
+content-length: 167
+content-type: application/json
+vary: Origin
+x-request-id: 829a5504
+x-process-time: 0.0034
+
+{"id":1,"url":"https://fastapi.tiangolo.com/","title":"FastAPI","description":null,"tags":["python","api"],"is_public":true,"created_at":"2026-12-05T23:14:29.091375Z"}</code></pre>
+      </div>
+
+      <p>Команда запускается из корня <code class="inl">polka/</code>: pytest сам добавляет его в путь, поэтому пакет <code class="inl">app</code> находится. Одно предупреждение — <code class="inl">StarletteDeprecationWarning</code> про <code class="inl">httpx2</code>; это предупреждение библиотеки, проверки от него не падают.</p>
+    </section>
+
+    <section class="section" id="curl">
+      <div class="kicker">Живьём</div>
+      <h2 class="h2"><span class="badge">🌐</span>Те же сценарии через curl</h2>
+      <p>TestClient — это проверки в коде. Но сервис должен работать и по-настоящему: запусти uvicorn и повтори сценарии. Ниже — настоящие ответы этой сборки.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">python -m uvicorn app.main:app --reload
+curl -s -X POST http://127.0.0.1:8000/links -H 'Content-Type: application/json' \
+  -d '{"url":"https://fastapi.tiangolo.com/","title":"FastAPI","tags":["python","api"],"is_public":true}'</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">HTTP/1.1 201 Created
+x-request-id: ab9f9136
+x-process-time: 0.0028
+
+{"id":1,"url":"https://fastapi.tiangolo.com/","title":"FastAPI","description":null,"tags":["python","api"],"is_public":true,"created_at":"2026-12-01T18:29:24.466180Z"}</code></pre>
+      </div>
+
+      <p>Дальше — список с фильтром, частичное обновление, удаление и повторное удаление:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод (сокращённо)</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">GET /api/v1/links?tag=docs&limit=1
+[{"id":1,"url":"https://fastapi.tiangolo.com/","title":"FastAPI",
+"description":null,"tags":["docs"],"is_public":true,
+"created_at":"2026-12-05T22:41:12.104331Z"}]
+
+PATCH /api/v1/links/4  {"title":"FastAPI docs","is_public":false}
+200 OK  {"id":4,...,"title":"FastAPI docs","is_public":false}
+
+DELETE /api/v1/links/4
+204 No Content   (тела нет)
+
+DELETE /api/v1/links/4 ещё раз
+404 Not Found
+{"error":{"code":"not_found","message":"Ссылка не найдена","request_id":"fd8ec2bf"}}
+
+POST /api/v1/links с телом {"url":"не-ссылка","title":""}
+422 Unprocessable Content
+{"error":{"code":"validation_error","message":"Проверь поля запроса","fields":[
+{"loc":"body.url","msg":"Input should be a valid URL, relative URL without a base"},
+{"loc":"body.title","msg":"String should have at least 3 characters"}],"request_id":"fd724538"}}</code></pre>
+      </div>
+
+      <div class="term">
+        <div class="term__word">Сборка</div>
+        <p>Готовая версия проекта, в которой детали из разных дней соединены по чертежу и проверены. У сборки есть отчёт: что сделано, что проверено, чем отличается от предыдущей версии.</p>
+        <p class="term__example">Сборка №1 — сканер, сборка №2 — асинхронный сканер, сборка №3 — сервер «Полка».</p>
+      </div>
+
+      <p>Отчёт «что собрано» — не список файлов, а таблица «что умеет»: эндпоинт, код успеха, чем проверено.</p>
+    </section>
+
+    <section class="section" id="commit">
+      <div class="kicker">История</div>
+      <h2 class="h2"><span class="badge">🐙</span>Коммит</h2>
+      <p>Сборка считается собранной, когда её состояние зафиксировано. Перед коммитом проверь, что <code class="inl">.env</code> и <code class="inl">__pycache__</code> не попали в git: они должны быть перечислены в <code class="inl">.gitignore</code> ещё с дня 2.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">git status --short
+git add -A
+git commit -m "Сборка №3: Полка v1 — CRUD /links, роутеры, middleware"
+git log --oneline</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">$ git status --short
+ M app/main.py
+ D app/links.py
+?? .env.example
+?? app/deps.py
+?? app/middleware.py
+?? app/models.py
+?? app/repo.py
+?? app/routers/
+?? app/settings.py
+?? tests/
+
+[main 37bc913] Сборка №3: Полка v1 — CRUD /links, роутеры, middleware
+ 12 files changed, 401 insertions(+), 50 deletions(-)
+ create mode 100644 .env.example
+ create mode 100644 app/deps.py
+ create mode 100644 app/middleware.py
+ create mode 100644 app/models.py
+ create mode 100644 app/repo.py
+ create mode 100644 app/routers/__init__.py
+ create mode 100644 app/routers/health.py
+ create mode 100644 app/routers/links.py
+ create mode 100644 app/settings.py
+ create mode 100644 tests/test_links.py
+ delete mode 100644 app/links.py
+
+$ git log --oneline
+37bc913 Сборка №3: Полка v1 — CRUD /links, роутеры, middleware
+51efd26 День 16: маршруты /links и параметры</code></pre>
+      </div>
+
+      <p>Двенадцать файлов, четыреста одна строка добавлений и пятьдесят удалений — и ни одной <code class="inl">.env</code> в коммите. Это видно по <code class="inl">git check-ignore -v .env</code>: строке <code class="inl">.gitignore:4</code>.</p>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что ломается на сборке</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ ModuleNotFoundError: No module named 'app'</div>
+          <div class="error-card__row"><b>Причина:</b> скрипт запущен из другой папки или из <code class="inl">tests/</code>, а Python не видит пакет <code class="inl">app</code>.</div>
+          <div class="error-card__row"><b>Лечение:</b> запускай из корня <code class="inl">polka/</code> и добавляй <code class="inl">PYTHONPATH=.</code> для тестов; uvicorn тоже запускай из корня.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Каждый запрос — чистая «Полка»</div>
+          <div class="error-card__row"><b>Причина:</b> в тесте override возвращает новый <code class="inl">LinkRepo()</code> на каждый вызов зависимости: <code class="inl">lambda: LinkRepo()</code>. POST создаёт ссылку, DELETE её уже не видит.</div>
+          <div class="error-card__row"><b>Лечение:</b> создать репозиторий один раз и вернуть его из lambda: <code class="inl">repo = LinkRepo(); lambda: repo</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ 422 на поле, которого нет в схеме</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">LinkCreate</code> и <code class="inl">LinkUpdate</code> объявлены с <code class="inl">extra="forbid"</code>. Лишнее поле — ошибка, а не тихий проигрыш.</div>
+          <div class="error-card__row"><b>Лечение:</b> убрать лишнее поле из тела или добавить его в схему. Так контракт защищает от опечаток.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ 204 с телом</div>
+          <div class="error-card__row"><b>Причина:</b> обработчик удаления возвращает словарь, а не <code class="inl">Response(status_code=204)</code>. FastAPI попытается отправить тело, хотя <code class="inl">204</code> тела не имеет.</div>
+          <div class="error-card__row"><b>Лечение:</b> возвращать <code class="inl">Response(status_code=204)</code> и ничего не писать в тело.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">35 минут · собрать и проверить</span>
+      </div>
+      <div class="task__body">
+        <p><b>Собери «Полку v1» целиком.</b> Создавай по файлу и после каждого запускай приложение — так видно, что именно сломалось. Порядок: <code class="inl">models.py</code> → <code class="inl">repo.py</code> → <code class="inl">deps.py</code> → <code class="inl">routers/health.py</code> → <code class="inl">routers/links.py</code> → <code class="inl">main.py</code>.</p>
+        <ul class="criteria">
+          <li>Все файлы по канону на месте, имена эндпоинтов и схем не изменены.</li>
+          <li><code class="inl">GET /links</code> поддерживает <code class="inl">tag</code>, <code class="inl">limit</code>, <code class="inl">offset</code>; ответ проходит через <code class="inl">response_model=list[LinkRead]</code>.</li>
+          <li><code class="inl">POST</code> отдаёт <code class="inl">201</code>, <code class="inl">DELETE</code> — <code class="inl">204</code> с пустым телом, несуществующий id — <code class="inl">404</code> в едином формате ошибки.</li>
+          <li><code class="inl">tests/test_links.py</code>: восемь проверок, включая пагинацию, PATCH и 422; запускается из корня командой <code class="inl">python -m pytest -q</code>.</li>
+          <li>Живой прогон uvicorn: создание, список, PATCH, DELETE и повторный DELETE записаны в <code class="inl">notes/build-03.md</code>.</li>
+          <li>Коммит «Сборка №3»; <code class="inl">git status</code> чистый, <code class="inl">.env</code> не в индексе.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>POST с корректным телом</td><td><code>201</code>, <code>id</code>, <code>created_at</code>, поля из схемы</td></tr>
+              <tr><td>POST с лишним полем</td><td><code>422</code>, <code>fields[0].loc = body.&lt;поле&gt;</code></td></tr>
+              <tr><td>GET /links?tag=python</td><td>Только ссылки с тегом, остальные отфильтрованы</td></tr>
+              <tr><td>GET /links?limit=0</td><td><code>422</code>: предел <code>ge=1</code></td></tr>
+              <tr><td>PATCH только с title</td><td>Меняется title, остальные поля прежние</td></tr>
+              <tr><td>DELETE, затем GET</td><td><code>204</code>, потом <code>404</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <p>Код всех файлов — в разделах выше. Если что-то не сходится, сверься со слоями: <code class="inl">models</code> не импортирует <code class="inl">repo</code>, <code class="inl">repo</code> не импортирует <code class="inl">routers</code>, <code class="inl">routers</code> не создают репозиторий сами.</p>
+          <p>Отчёт в <code class="inl">notes/build-03.md</code> — таблица: эндпоинт, код успеха, код ошибки, чем проверено (curl или TestClient). Этой таблицей ты будешь пользоваться завтра на ревью.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 3 минуты · коды сборки</div>
+      <p>По памяти: что вернёт <code class="inl">POST</code> при успехе? что <code class="inl">DELETE</code>? что придёт на несуществующий id? какой код у лишнего поля в теле? что отвечает <code class="inl">PUT</code> на <code class="inl">/links</code>?</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p><code class="inl">201</code>, <code class="inl">204</code> без тела, <code class="inl">404</code> с <code class="inl">error.code = not_found</code>, <code class="inl">422</code> с <code class="inl">fields</code>, <code class="inl">405</code> с <code class="inl">method_not_allowed</code>.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>Сборка — соединение готовых деталей по канону, без новых идей и переименований.</li>
+        <li>Слои идут сверху вниз: <code class="inl">main</code> → <code class="inl">routers</code> → <code class="inl">deps</code> → <code class="inl">repo</code> → <code class="inl">models</code>.</li>
+        <li>Один <code class="inl">LinkRepo</code> создаётся в <code class="inl">lifespan</code>, отдаётся через <code class="inl">Depends(get_repo)</code>, в тестах подменяется override.</li>
+        <li>Коды: <code class="inl">201</code> создано, <code class="inl">204</code> удалено, <code class="inl">404</code> нет, <code class="inl">422</code> валидация, <code class="inl">405</code> не тот метод.</li>
+        <li><code class="inl">TestClient</code> проверяет приложение без сети; здесь pytest только запускает проверки, подробно — в части VII.</li>
+        <li>Сборка закончена, когда есть отчёт, тесты и коммит с чистым <code class="inl">git status</code>.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 25</div>
+        <p>«Полка» работает: восемь проверок зелёные, curl отвечает как обещано, коммит на месте. Но работающий код — не то же самое, что хороший код.</p>
+        <p>Завтра — петля №2, без нового кода. Ревью по чек-листу: слои, имена, коды, валидация, <code class="inl">async/def</code>, плюс план рефакторинга и ретро части III. Приходи с открытым <code class="inl">notes/build-03.md</code>.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 24 · «Сборка №3: Полка v1»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

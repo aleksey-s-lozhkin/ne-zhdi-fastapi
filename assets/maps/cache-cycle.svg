@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 720" width="1000" height="720" role="img" aria-labelledby="t d">
+  <title id="t">Кэш: попадание, промах, инвалидация и HTTP-кэш</title>
+  <desc id="d">Слева серверный кэш в Redis: GET /links сначала спрашивает ключ, при попадании отдаёт JSON из кэша, при промахе идёт в Postgres и записывает ответ в Redis с TTL. Запись через POST, PATCH и DELETE удаляет ключи links, поэтому следующий GET снова промах. Справа HTTP-кэш: сервер отдаёт ETag, клиент повторяет запрос с If-None-Match и получает 304 без тела.</desc>
+
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#3d2b1f"/>
+    </marker>
+    <marker id="arr-orange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#e3530f"/>
+    </marker>
+  </defs>
+
+  <!-- заголовок -->
+  <rect x="32" y="22" width="6" height="28" rx="3" fill="#e3530f"/>
+  <text x="52" y="45" font-family="Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#241d16">Кэш: попадание, промах, инвалидация</text>
+  <text x="52" y="72" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">GET /links кэшируется в Redis с TTL; запись сбрасывает ключи; браузер экономит трафик через ETag и 304</text>
+
+  <text x="24" y="106" font-family="Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#0f766e">Серверный кэш (Redis)</text>
+  <text x="684" y="106" font-family="Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#2563eb">HTTP-кэш (браузер)</text>
+
+  <!-- ==================== ряд 1 ==================== -->
+  <g>
+    <rect x="24" y="124" width="196" height="108" rx="12" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <text x="44" y="156" font-family="JetBrains Mono, Menlo, monospace" font-size="17" font-weight="700" fill="#241d16">GET /links</text>
+    <text x="44" y="182" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">?tag=python</text>
+    <text x="44" y="208" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">&amp;limit=10</text>
+  </g>
+
+  <path d="M 222 178 L 240 178" fill="none" stroke="#3d2b1f" stroke-width="2.6" marker-end="url(#arr)"/>
+
+  <g>
+    <rect x="244" y="124" width="196" height="108" rx="12" fill="#fdf0d5" stroke="#b45309" stroke-width="2"/>
+    <text x="264" y="156" font-family="JetBrains Mono, Menlo, monospace" font-size="17" font-weight="700" fill="#a33d0b">Redis: GET</text>
+    <text x="264" y="182" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">links:python:10</text>
+    <text x="264" y="208" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">есть такой ключ?</text>
+  </g>
+
+  <path d="M 442 178 L 460 178" fill="none" stroke="#15803d" stroke-width="2.6" marker-end="url(#arr)"/>
+
+  <g>
+    <rect x="464" y="124" width="196" height="108" rx="12" fill="#ddf3e4" stroke="#15803d" stroke-width="2"/>
+    <text x="484" y="156" font-family="Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#15803d">попадание</text>
+    <text x="484" y="182" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">ответ из кэша,</text>
+    <text x="484" y="208" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">SQL не нужен</text>
+  </g>
+
+  <!-- ==================== ряд 2 ==================== -->
+  <g>
+    <rect x="24" y="258" width="196" height="108" rx="12" fill="#ddf3e4" stroke="#15803d" stroke-width="2"/>
+    <text x="44" y="290" font-family="Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#15803d">ответ 200 + SET</text>
+    <text x="44" y="316" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">SET key 60</text>
+    <text x="44" y="342" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">JSON и TTL 60 с</text>
+  </g>
+
+  <g>
+    <rect x="244" y="258" width="196" height="108" rx="12" fill="#e0e9ff" stroke="#2563eb" stroke-width="2"/>
+    <text x="264" y="290" font-family="Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#2563eb">Postgres</text>
+    <text x="264" y="316" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">SELECT … FROM</text>
+    <text x="264" y="342" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">links + теги</text>
+  </g>
+
+  <g>
+    <rect x="464" y="258" width="196" height="108" rx="12" fill="#fde7d8" stroke="#e3530f" stroke-width="2"/>
+    <text x="484" y="290" font-family="Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#a33d0b">инвалидация</text>
+    <text x="484" y="316" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">POST · PATCH ·</text>
+    <text x="484" y="342" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">DELETE → DEL links:*</text>
+  </g>
+
+  <path d="M 342 234 L 342 254" fill="none" stroke="#3d2b1f" stroke-width="2.6" marker-end="url(#arr)"/>
+  <text x="354" y="252" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">промах</text>
+
+  <path d="M 242 312 L 224 312" fill="none" stroke="#3d2b1f" stroke-width="2.6" marker-end="url(#arr)"/>
+
+  <path d="M 540 256 V 246 H 430 V 234" fill="none" stroke="#e3530f" stroke-width="2.4" stroke-dasharray="7 5" marker-end="url(#arr-orange)"/>
+
+  <!-- ==================== вывод по серверному кэшу ==================== -->
+  <g>
+    <rect x="24" y="390" width="636" height="96" rx="14" fill="#fde7d8" stroke="#e3530f" stroke-width="2"/>
+    <text x="44" y="420" font-family="Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#a33d0b">кэш — копия, а не источник правды</text>
+    <text x="44" y="446" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">сначала SQL, потом SET — данные в кэше не новее базы</text>
+    <text x="44" y="470" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">TTL 60 с лишь страхует от забытого DEL</text>
+  </g>
+
+  <!-- ==================== HTTP-кэш ==================== -->
+  <g>
+    <rect x="684" y="124" width="292" height="92" rx="12" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <text x="704" y="152" font-family="Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#241d16">первый GET</text>
+    <text x="704" y="178" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">ETag: "a1b2"</text>
+    <text x="704" y="204" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">тело + метка версии</text>
+  </g>
+
+  <path d="M 830 218 L 830 236" fill="none" stroke="#2563eb" stroke-width="2.6" marker-end="url(#arr)"/>
+
+  <g>
+    <rect x="684" y="240" width="292" height="92" rx="12" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <text x="704" y="268" font-family="Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#241d16">повторный GET</text>
+    <text x="704" y="294" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">If-None-Match:</text>
+    <text x="704" y="316" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">"a1b2"</text>
+  </g>
+
+  <path d="M 830 334 L 830 352" fill="none" stroke="#2563eb" stroke-width="2.6" marker-end="url(#arr)"/>
+
+  <g>
+    <rect x="684" y="356" width="292" height="92" rx="12" fill="#ddf3e4" stroke="#15803d" stroke-width="2"/>
+    <text x="704" y="384" font-family="Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#15803d">304 Not Modified</text>
+    <text x="704" y="410" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">тела нет — браузер берёт</text>
+    <text x="704" y="432" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">свою копию</text>
+  </g>
+
+  <g>
+    <rect x="684" y="466" width="292" height="60" rx="12" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <text x="704" y="490" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">Cache-Control:</text>
+    <text x="704" y="514" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">public, max-age=60</text>
+  </g>
+
+  <!-- ==================== итог ==================== -->
+  <g>
+    <rect x="24" y="540" width="952" height="108" rx="16" fill="#d9f1ef" stroke="#0f766e" stroke-width="2"/>
+    <text x="44" y="574" font-family="Inter, Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#0f766e">кэш экономит SQL, но добавляет обязанность</text>
+    <text x="44" y="602" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">после POST/PATCH/DELETE — DEL ключей, иначе клиент увидит старое</text>
+    <text x="44" y="626" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">не кэшируем приватное и то, что меняется каждую секунду</text>
+  </g>
+</svg>

@@ -1,0 +1,596 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 3. HTTP руками — Не жди</title>
+<meta name="description" content="curl: методы, заголовки, параметры в URL, POST с JSON и редиректы. Отправляем запросы руками, читаем ответы httpbin и складываем шпаргалку в notes/curl.md.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-03.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="День 3. HTTP руками — Не жди">
+<meta property="og:description" content="curl: методы, заголовки, параметры в URL, POST с JSON и редиректы. Отправляем запросы руками, читаем ответы httpbin и складываем шпаргалку в notes/curl.md.">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-03.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="День 3. HTTP руками — Не жди">
+<meta name="twitter:description" content="curl: методы, заголовки, параметры в URL, POST с JSON и редиректы. Отправляем запросы руками, читаем ответы httpbin и складываем шпаргалку в notes/curl.md.">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="day-03" data-part="1">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 3 · curl и HTTP</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>3</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 3 · Часть I. Веб и инструменты</div>
+      <h1>HTTP руками</h1>
+      <p class="dayhead__lead">Браузер прячет от тебя почти всё: метод, заголовки, тело. Сегодня ты отправишь запросы сам — через <code class="inl">curl</code> — и увидишь обмен целиком. Это привычка, которая будет выручать каждый раз, когда «API не работает».</p>
+      <div class="meta">
+        <span class="chip">⏱ 35–40 минут · урок</span>
+        <span class="chip">🖐️ curl</span>
+        <span class="chip">🧪 httpbin</span>
+        <span class="chip">🎯 шпаргалка в notes</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Вчера ты построил кухню: папка, окружение, git. Сегодня учишься делать заказы вслух. <code class="inl">curl</code> — это я, диспетчер, который повторяет заказ слово в слово и приносит ответ обратно без украшений.</p>
+        <p>Браузер показывает тебе сайт, а не обмен. Нам нужен обмен: метод, путь, заголовки, тело, код. Когда сервер начнёт падать, ты будешь смотреть именно туда.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Два вопроса из дня 1 и один из дня 2. Сначала ответь, потом сверься.</p>
+      <ol>
+        <li>Идемпотентен ли <code class="inl">POST</code> и что это значит на практике? <details><summary>Показать ответ</summary><p>Он не идемпотентен: каждый вызов создаёт новое. Поэтому повтор после обрыва сети может создать дубль.</p></details></li>
+        <li>Чем <code class="inl">401</code> отличается от <code class="inl">403</code>? <details><summary>Показать ответ</summary><p><code>401</code> — «не знаю, кто ты», нужен токен или логин. <code>403</code> — «знаю, но нельзя». Разные починки.</p></details></li>
+        <li>Почему <code class="inl">ruff</code> не находится в новом терминале? <details><summary>Показать ответ</summary><p>Окружение <code class="inl">.venv</code> не активировано в этой сессии. Нужен <code class="inl">source .venv/bin/activate</code>.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="why">
+      <div class="kicker">Зачем</div>
+      <h2 class="h2"><span class="badge">🖐️</span>Браузер показывает сайт, а не запрос</h2>
+      <p>Адресную строку браузера можно заполнить только <code class="inl">GET</code>-запросом без своего тела. Заголовки он подставит сам, редиректы пройдёт молча, а ошибку спрячет за красивой страницей. Для разработки этого мало.</p>
+
+      <div class="term">
+        <div class="term__word">curl</div>
+        <p>Клиент командной строки: отправляет HTTP-запрос и печатает ответ в терминал. Есть на macOS и Linux, на Windows 10+ тоже. Флаги управляют методом, заголовками, телом и тем, что показать.</p>
+        <p class="term__example">curl — как диспетчер, который повторяет твой заказ дословно и приносит ответ без комментариев.</p>
+      </div>
+
+      <p>У curl три сильных стороны. Команду можно скопировать в задачу, в документацию, в скрипт — она повторяема. Видно всё: статус, заголовки, тело. И она не притворяется браузером, поэтому показывает именно тот обмен, который происходит.</p>
+
+      <div class="term">
+        <div class="term__word">httpbin</div>
+        <p>Публичный сервис-эхо: принимает запрос и возвращает его же в JSON — метод, URL, заголовки, тело. Идеален для тренировки: ответ показывает, что сервер реально получил.</p>
+        <p class="term__example">httpbin — это зеркало для HTTP: посмотрел в ответ — увидел свой запрос.</p>
+      </div>
+
+      <div class="note">
+        <div class="callout__title">💡 Запасной аэродром</div>
+        <p>Если <code class="inl">httpbin.org</code> недоступен, у него есть двойник <code class="inl">httpbingo.org</code> с теми же адресами. Синтаксис команд не меняется — замени только домен.</p>
+      </div>
+    </section>
+
+    <section class="section" id="echo">
+      <div class="kicker">Эхо</div>
+      <h2 class="h2"><span class="badge">📡</span>Один запрос и его отражение</h2>
+      <p>Самый полезный адрес httpbin — <code class="inl">/anything</code>: он принимает любой метод и возвращает всё, что получил. Запусти в терминале:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -s https://httpbin.org/anything</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">json</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-json">{
+  "args": {},
+  "headers": {
+    "Accept": "*/*",
+    "Host": "httpbin.org",
+    "User-Agent": "curl/8.7.1"
+  },
+  "method": "GET",
+  "origin": "151.245.112.29",
+  "url": "https://httpbin.org/anything",
+  "data": "",
+  "files": {},
+  "form": {},
+  "json": null
+}</code></pre>
+      </div>
+
+      <p>Читай ответ как отчёт: <code class="inl">method</code> — <code class="inl">GET</code>, <code class="inl">url</code> — наш адрес, <code class="inl">args</code> — пусто, <code class="inl">data</code> — пусто, <code class="inl">json</code> — <code class="inl">null</code>. Сервер говорит: «я получил ровно это». Ничего не произошло, и это самый честный способ увидеть HTTP.</p>
+
+      <div class="term">
+        <div class="term__word">Флаг (опция)</div>
+        <p>Переключатель поведения команды: <code class="inl">-s</code>, <code class="inl">-i</code>, <code class="inl">-o</code>, <code class="inl">-w</code>. Многие флаги принимают значение сразу за собой: <code class="inl">-o /dev/null</code>.</p>
+        <p class="term__example">Без <code class="inl">-s</code> curl рисует прогресс-бар; с ним — только тело ответа.</p>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Флаг</th><th>Что делает</th><th>Зачем</th></tr></thead>
+          <tbody>
+            <tr><td><code>-s</code></td><td>тихий режим</td><td>убрать прогресс-бар, оставить тело</td></tr>
+            <tr><td><code>-i</code></td><td>показать статус и заголовки</td><td>посмотреть код и <code>Content-Type</code></td></tr>
+            <tr><td><code>-o</code></td><td>записать тело в файл</td><td><code>-o /dev/null</code> — выбросить тело</td></tr>
+            <tr><td><code>-w</code></td><td>напечатать шаблон</td><td><code>%{http_code}</code>, <code>%{time_total}</code></td></tr>
+            <tr><td><code>-v</code></td><td>весь обмен подробно</td><td>увидеть, что ушло на сервер</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="query">
+      <div class="kicker">Вход</div>
+      <h2 class="h2"><span class="badge">🧾</span>Параметры, заголовки и что реально ушло</h2>
+      <p>Параметры запроса дописываются в путь после <code class="inl">?</code> и разделяются <code class="inl">&amp;</code>: <code class="inl">?limit=3&amp;tag=python</code>. Это <b>query string</b> — часть URL, а не тело. Сервер читает её и часто кладёт в <code class="inl">args</code>.</p>
+
+      <div class="term">
+        <div class="term__word">Query string (строка запроса)</div>
+        <p>Пары «ключ=значение» после <code class="inl">?</code> в адресе. Удобны для фильтров и пагинации: <code class="inl">?limit=3&amp;tag=python</code>. Значения приходят строками — даже числа.</p>
+        <p class="term__example">В «Полке» так будет выглядеть «дай первые три ссылки с тегом python».</p>
+      </div>
+
+      <p>В терминале URL с <code class="inl">&amp;</code> бери в кавычки. Без них zsh воспримет <code class="inl">&amp;</code> как служебный символ и запустит вторую команду — увидишь ошибку, которую мы разберём в граблях.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -s "https://httpbin.org/anything?limit=3&amp;tag=python"</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">json</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-json">{
+  "args": {
+    "limit": "3",
+    "tag": "python"
+  },
+  "headers": {
+    "Accept": "*/*",
+    "Host": "httpbin.org",
+    "User-Agent": "curl/8.7.1"
+  },
+  "method": "GET",
+  "origin": "151.245.112.29",
+  "url": "https://httpbin.org/anything?limit=3&amp;tag=python",
+  "data": "",
+  "files": {},
+  "form": {},
+  "json": null
+}</code></pre>
+      </div>
+
+      <p>Обрати внимание: <code class="inl">"limit": "3"</code> — строка, а не число. URL не знает типов, всё в нём текст. Превращать его в число будет уже код сервера — на дне 15 этим займётся FastAPI.</p>
+
+      <p>Свои заголовки добавляются флагом <code class="inl">-H</code>. Если нужен и статус с заголовками ответа, добавь <code class="inl">-i</code> — и увидишь первые строки обмена, которые браузер показывает только в панели разработчика.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -si https://httpbin.org/headers -H 'X-Client: polka'</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">HTTP/2 200 
+access-control-allow-credentials: true
+access-control-allow-origin: *
+access-control-expose-headers: Retry-After, RateLimit, RateLimit-Policy, WWW-Authenticate
+content-length: 127
+content-type: application/json
+x-content-type-options: nosniff
+date: Tue, 01 Dec 2026 17:22:47 GMT
+
+{
+  "headers": {
+    "Accept": "*/*",
+    "Host": "httpbin.org",
+    "User-Agent": "curl/8.7.1",
+    "X-Client": "polka"
+  }
+}</code></pre>
+      </div>
+
+      <p>Строка <code class="inl">HTTP/2 200</code> — статус. Дальше заголовки ответа, среди них <code class="inl">content-type: application/json</code>. Наш <code class="inl">X-Client: polka</code> доехал и попал в эхо. Заголовок <code class="inl">Accept: */*</code> curl добавил сам — «готов принять что угодно».</p>
+
+      <p>Если нужно увидеть сам запрос, а не только ответ, добавляй <code class="inl">-v</code>. Строки, начинающиеся с <code class="inl">&gt;</code>, — то, что ушло на сервер:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -sv -o /dev/null https://httpbin.org/headers -H 'X-Client: polka'</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод (фрагмент)</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">&gt; GET /headers HTTP/2
+&gt; Host: httpbin.org
+&gt; User-Agent: curl/8.7.1
+&gt; Accept: */*
+&gt; X-Client: polka
+&gt; </code></pre>
+      </div>
+
+      <p>Вот те четыре части запроса из дня 1: метод <code class="inl">GET</code>, путь <code class="inl">/headers</code>, версия <code class="inl">HTTP/2</code> и заголовки. Тело у <code class="inl">GET</code> отсутствует — так и должно быть. <code class="inl">-o /dev/null</code> здесь, чтобы не читать тело ответа: нас интересовал обмен.</p>
+    </section>
+
+    <section class="section" id="post">
+      <div class="kicker">Данные</div>
+      <h2 class="h2"><span class="badge">📦</span>Метод и тело: POST с JSON</h2>
+      <p>У <code class="inl">GET</code> тела нет. Если нужно отправить данные — сменяем метод флагом <code class="inl">-X POST</code> и кладём тело в <code class="inl">-d</code>. Для JSON обязателен заголовок <code class="inl">Content-Type: application/json</code>: без него сервер решит, что получил форму.</p>
+
+      <div class="term">
+        <div class="term__word">Content-Type</div>
+        <p>Заголовок, который объясняет формат тела. <code class="inl">application/json</code> — JSON, <code class="inl">application/x-www-form-urlencoded</code> — форма, <code class="inl">text/html</code> — HTML.</p>
+        <p class="term__example">Без <code class="inl">Content-Type</code> тело — коробка без этикетки: сервер угадывает, и часто неправильно.</p>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -s -X POST https://httpbin.org/post \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"Полка","url":"https://fastapi.tiangolo.com/"}'</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">json</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-json">{
+  "args": {},
+  "headers": {
+    "Accept": "*/*",
+    "Content-Length": "60",
+    "Content-Type": "application/json",
+    "Host": "httpbin.org",
+    "User-Agent": "curl/8.7.1"
+  },
+  "method": "POST",
+  "origin": "151.245.112.29",
+  "url": "https://httpbin.org/post",
+  "data": "{\"title\":\"Полка\",\"url\":\"https://fastapi.tiangolo.com/\"}",
+  "files": {},
+  "form": {},
+  "json": {
+    "title": "Полка",
+    "url": "https://fastapi.tiangolo.com/"
+  }
+}</code></pre>
+      </div>
+
+      <p>Что здесь произошло. <code class="inl">method</code> стал <code class="inl">POST</code>. Появились два заголовка, которых curl не добавлял сам: <code class="inl">Content-Type: application/json</code> — от нас, и <code class="inl">Content-Length: 60</code> — curl посчитал длину тела. <code class="inl">data</code> содержит сырой текст, а <code class="inl">json</code> — тот же текст, разобранный в структуру.</p>
+
+      <p>А теперь отправь то же самое без <code class="inl">Content-Type</code> — и посмотри, как сервер передумает:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -s -X POST https://httpbin.org/post -d 'title=Полка&amp;is_public=true'</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод (фрагмент)</span><span class="codecard__badge">json</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-json">"headers": {
+  "Accept": "*/*",
+  "Content-Length": "31",
+  "Content-Type": "application/x-www-form-urlencoded",
+  "Host": "httpbin.org",
+  "User-Agent": "curl/8.7.1"
+},
+"form": {
+  "is_public": "true",
+  "title": "Полка"
+},
+"json": null</code></pre>
+      </div>
+
+      <p>С <code class="inl">-d</code> без явного заголовка curl ставит <code class="inl">application/x-www-form-urlencoded</code> — так браузеры отправляют обычные HTML-формы. Данные попали в <code class="inl">form</code>, а <code class="inl">json</code> остался <code class="inl">null</code>. Это самая частая причина «сервер не видит мой JSON».</p>
+
+      <div class="quiz" data-answer="c">
+        <p class="quiz__q">Ты отправил JSON через <code class="inl">-d</code>, но сервер вернул <code class="inl">json: null</code> и заполнил <code class="inl">form</code>. Чего не хватает?</p>
+        <div class="quiz__opts">
+          <button class="quiz__opt" type="button" data-opt="a" data-letter="A">Флага <code>-L</code></button>
+          <button class="quiz__opt" type="button" data-opt="b" data-letter="B">Метода <code>PUT</code></button>
+          <button class="quiz__opt" type="button" data-opt="c" data-letter="C">Заголовка <code>Content-Type: application/json</code></button>
+          <button class="quiz__opt" type="button" data-opt="d" data-letter="D">Параметра в URL</button>
+        </div>
+        <p class="quiz__why" hidden>Без <code class="inl">Content-Type</code> сервер разбирает тело как форму. Заголовок сообщает формат — и <code class="inl">json</code> перестаёт быть <code class="inl">null</code>.</p>
+      </div>
+    </section>
+
+    <section class="section" id="redirect">
+      <div class="kicker">Перенаправления</div>
+      <h2 class="h2"><span class="badge">↪️</span>Редиректы: что скрывает <code class="inl">-L</code></h2>
+      <p>Иногда сервер отвечает не данными, а «сходи по другому адресу». Код <code class="inl">3xx</code> и заголовок <code class="inl">location</code> — это редирект. Браузер идёт по нему молча; curl по умолчанию останавливается и показывает сам редирект.</p>
+
+      <div class="term">
+        <div class="term__word">Редирект</div>
+        <p>Ответ с кодом <code class="inl">3xx</code> и заголовком <code class="inl">Location</code>: «ресурс теперь здесь». <code class="inl">301</code> — переехал навсегда, <code class="inl">302</code> — временно, <code class="inl">307</code> — временно с сохранением метода.</p>
+        <p class="term__example">Редирект — как записка на старой квартире: «я переехал, вот новый адрес».</p>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -si https://httpbin.org/redirect/1 | head -n 10</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">HTTP/2 302 
+access-control-allow-credentials: true
+access-control-allow-origin: *
+access-control-expose-headers: Retry-After, RateLimit, RateLimit-Policy, WWW-Authenticate
+content-length: 215
+content-type: text/html; charset=utf-8
+location: /get
+x-content-type-options: nosniff
+date: Tue, 01 Dec 2026 17:27:24 GMT</code></pre>
+      </div>
+
+      <p>Код <code class="inl">302</code>, в заголовке <code class="inl">location: /get</code> — настоящий адрес. Тело здесь HTML со ссылкой, но читать его не нужно: клиент смотрит на <code class="inl">Location</code>. Проверим, что будет с <code class="inl">-L</code> и без него:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -s -o /dev/null -w 'status=%{http_code} redirect_url=%{redirect_url}\n' https://httpbin.org/redirect/1
+curl -sL -o /dev/null -w 'status=%{http_code} redirects=%{num_redirects}\n' https://httpbin.org/redirect/1</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">status=302 redirect_url=https://httpbin.org/get
+status=200 redirects=1</code></pre>
+      </div>
+
+      <p>Без <code class="inl">-L</code> ты видишь первый ответ — <code class="inl">302</code>. С <code class="inl">-L</code> curl идёт по цепочке и показывает конечный — <code class="inl">200</code>, один переход. Именно поэтому проверка ссылок «кодом» без <code class="inl">-L</code> врёт: живая страница может отвечать <code class="inl">301</code>.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Замер заодно</div>
+        <p>Цепочка с редиректом на этой машине заняла <code class="inl">0,89</code> секунды, одиночный запрос к httpbin — около <code class="inl">0,5</code>. Сеть — не бесплатная: на дне 4 замерим, во что обходится десяток таких запросов по очереди.</p>
+      </div>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Руками</div>
+      <h2 class="h2"><span class="badge">🧪</span>Лаборатория: POST и четыре образца</h2>
+      <p>Задача лаборатории — отправить POST с JSON, прочитать ответ и сохранить четыре разных обмена в <code class="inl">samples/</code>. Работаем в папке проекта из дня 2.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">cd ~/Documents/polka
+source .venv/bin/activate
+
+curl -si -X POST https://httpbin.org/post \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"Полка","url":"https://fastapi.tiangolo.com/"}' \
+  &gt; samples/post-json.txt</code></pre>
+      </div>
+
+      <p>Теперь открой файл любым способом — например, <code class="inl">cat</code>. Внутри тот же ответ, что ты видел выше, но с заголовками: важно, что <code class="inl">Content-Type: application/json</code> и <code class="inl">Content-Length</code> сохранились как часть обмена.</p>
+
+      <p>Добавь ещё три образца: заголовки, редирект и параметры в URL.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -si https://httpbin.org/headers -H 'X-Client: polka' &gt; samples/headers.txt
+curl -si https://httpbin.org/redirect/1 &gt; samples/redirect.txt
+curl -si "https://httpbin.org/anything?limit=3&amp;tag=python" &gt; samples/anything-params.txt
+
+grep -H '^HTTP' samples/*.txt</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">samples/anything-params.txt:HTTP/2 200 
+samples/created.txt:HTTP/2 201 
+samples/headers.txt:HTTP/2 200 
+samples/not-found.txt:HTTP/2 404 
+samples/ok.txt:HTTP/2 200 
+samples/post-json.txt:HTTP/2 200 
+samples/redirect.txt:HTTP/2 302 
+samples/unauthorized.txt:HTTP/2 401 </code></pre>
+      </div>
+
+      <p>Восемь файлов — восемь разных обменов: успех, создание, ошибки клиента и редирект. Это не коллекция ради коллекции: на дне 4 ты будешь сверять с ними ответы Python-клиента, а на дне 5 эти образцы станут эталоном для отчёта сканера; настоящие тесты — в части VII.</p>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что значит «не работает»</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ 405 Method Not Allowed</div>
+          <div class="error-card__row"><b>Причина:</b> адрес существует, а метод для него не разрешён. Например, <code class="inl">curl -X DELETE https://httpbin.org/get</code> вернёт <code class="inl">405</code>.</div>
+          <div class="error-card__row"><b>Лечение:</b> сверь метод с документацией. <code class="inl">404</code> — нет адреса, <code class="inl">405</code> — нет метода.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ form заполнен, json: null</div>
+          <div class="error-card__row"><b>Причина:</b> забыт <code class="inl">Content-Type: application/json</code>. curl по умолчанию отправляет тело как форму.</div>
+          <div class="error-card__row"><b>Лечение:</b> добавь <code class="inl">-H 'Content-Type: application/json'</code> и проверь <code class="inl">json</code> в ответе.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ zsh: no matches found</div>
+          <div class="error-card__row"><b>Причина:</b> URL с <code class="inl">&amp;</code> не взят в кавычки — оболочка пытается разобрать его как шаблон и ищет файлы.</div>
+          <div class="error-card__row"><b>Лечение:</b> бери URL целиком в кавычки: <code class="inl">"https://httpbin.org/anything?limit=3&amp;tag=python"</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Везде 302 вместо 200</div>
+          <div class="error-card__row"><b>Причина:</b> не передан <code class="inl">-L</code>. curl остановился на первом редиректе.</div>
+          <div class="error-card__row"><b>Лечение:</b> добавь <code class="inl">-L</code> и проверь <code class="inl">num_redirects</code>: цепочка может быть длиннее одного шага.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ curl: (7) Failed to connect</div>
+          <div class="error-card__row"><b>Причина:</b> до сервера не достучались: локальный процесс не запущен или порт другой.</div>
+          <div class="error-card__row"><b>Лечение:</b> проверь порт и запущенный процесс. На дне 15 это станет нормой для <code class="inl">127.0.0.1:8000</code>.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 15 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Шпаргалка и четыре образца.</b> Руками ты уже отправил POST. Теперь закрепи: положи в <code class="inl">notes/curl.md</code> шпаргалку с восемью командами и флагами, а в <code class="inl">samples/</code> — четыре примера ответов. Это будет твоя первая документация в проекте.</p>
+        <p>Шпаргалка нужна не «на будущее», а на дне 4: будешь сверять ответ <code class="inl">requests</code> с тем, что видел в curl. Образцы ответов — те же эталоны.</p>
+        <ul class="criteria">
+          <li><code class="inl">notes/curl.md</code> создан и содержит таблицу флагов: <code class="inl">-s</code>, <code class="inl">-i</code>, <code class="inl">-o</code>, <code class="inl">-w</code>, <code class="inl">-X</code>, <code class="inl">-H</code>, <code class="inl">-d</code>, <code class="inl">-L</code>, <code class="inl">-v</code>.</li>
+          <li>В шпаргалке — не меньше восьми команд с реальными URL, включая POST с JSON и редирект.</li>
+          <li>В <code class="inl">samples/</code> четыре новых файла с заголовками (<code class="inl">curl -si</code>): <code class="inl">post-json.txt</code>, <code class="inl">headers.txt</code>, <code class="inl">redirect.txt</code>, <code class="inl">anything-params.txt</code>.</li>
+          <li>Команда <code class="inl">grep -H '^HTTP' samples/*.txt</code> показывает все восемь кодов, включая <code class="inl">302</code>.</li>
+          <li>Изменения закоммичены: <code class="inl">git status --short</code> пуст, <code class="inl">git log --oneline</code> содержит третий коммит.</li>
+        </ul>
+        <p>Проверка по файлам:</p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Проверка</th><th>Ожидание</th><th>Если не так</th></tr></thead>
+            <tbody>
+              <tr><td><code>ls samples</code></td><td>восемь <code>.txt</code> и <code>README.md</code></td><td>не все сохранены</td></tr>
+              <tr><td><code>grep -c '^HTTP' samples/post-json.txt</code></td><td><code>1</code></td><td>сохранял без <code>-i</code></td></tr>
+              <tr><td><code>grep '^HTTP' samples/redirect.txt</code></td><td><code>HTTP/2 302</code></td><td>забыл, что редирект не идёт дальше</td></tr>
+              <tr><td><code>git status --short</code></td><td>пусто</td><td>забыл <code>git add</code> и коммит</td></tr>
+              <tr><td><code>git log --oneline</code></td><td>три строки</td><td>коммит дня 3 отсутствует</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-bash">cd ~/Documents/polka
+source .venv/bin/activate
+
+cat &gt; notes/curl.md &lt;&lt;'EOF'
+# curl: шпаргалка
+
+| Флаг | Что делает |
+|---|---|
+| -s | тихий режим, без прогресс-бара |
+| -i | показать статус и заголовки ответа |
+| -o /dev/null | выбросить тело |
+| -w '%{http_code}' | напечатать только код |
+| -X POST | сменить метод |
+| -H 'Имя: значение' | добавить заголовок |
+| -d '...' | тело запроса |
+| -L | идти по редиректам |
+| -v | показать весь обмен |
+EOF
+
+curl -si -X POST https://httpbin.org/post -H 'Content-Type: application/json' -d '{"title":"Полка"}' &gt; samples/post-json.txt
+curl -si https://httpbin.org/headers -H 'X-Client: polka' &gt; samples/headers.txt
+curl -si https://httpbin.org/redirect/1 &gt; samples/redirect.txt
+curl -si "https://httpbin.org/anything?limit=3&amp;tag=python" &gt; samples/anything-params.txt
+
+git add .
+git commit -m "День 3: шпаргалка curl и примеры ответов"
+git log --oneline</code></pre>
+          </div>
+          <p>Реальный вывод коммита:</p>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text">[main edab149] День 3: шпаргалка curl и примеры ответов
+ 5 files changed, 46 insertions(+)
+ create mode 100644 notes/curl.md
+ create mode 100644 samples/anything-params.txt
+ create mode 100644 samples/headers.txt
+ create mode 100644 samples/post-json.txt
+ create mode 100644 samples/redirect.txt
+edab149 День 3: шпаргалка curl и примеры ответов
+8ed8862 День 2: примеры ответов в samples
+beb9c70 Первый коммит: структура проекта</code></pre>
+          </div>
+          <p>Порядок коммитов у тебя будет свой, а хеши — другие. Важно, что история читается: структура, образцы, шпаргалка.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 3 минуты · методы и флаги</div>
+      <p>По описанию назови команду или флаг: показать заголовки ответа; выбросить тело и напечатать только код; сменить метод на <code class="inl">POST</code>; добавить заголовок; отправить тело; пройти по редиректам; увидеть, что реально ушло на сервер; отправить JSON так, чтобы сервер его разобрал.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p><code class="inl">-i</code>; <code class="inl">-o /dev/null -w '%{http_code}'</code>; <code class="inl">-X POST</code>; <code class="inl">-H 'Имя: значение'</code>; <code class="inl">-d '...'</code>; <code class="inl">-L</code>; <code class="inl">-v</code>; <code class="inl">-X POST -H 'Content-Type: application/json' -d '{...}'</code>.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li><code class="inl">curl</code> — повторяемый клиент HTTP: команду можно сохранить, вставить в скрипт и передать коллеге.</li>
+        <li><code class="inl">-s</code> убирает шум, <code class="inl">-i</code> показывает статус и заголовки, <code class="inl">-o</code> и <code class="inl">-w</code> управляют выводом, <code class="inl">-v</code> показывает обмен.</li>
+        <li>Параметры идут в URL после <code class="inl">?</code>; URL с <code class="inl">&amp;</code> — всегда в кавычках.</li>
+        <li>Данные отправляются через <code class="inl">-X POST -d</code>, формат задаётся заголовком <code class="inl">Content-Type</code>.</li>
+        <li>Без <code class="inl">Content-Type: application/json</code> сервер читает тело как форму.</li>
+        <li><code class="inl">3xx</code> — это редирект; <code class="inl">-L</code> проходит по нему, иначе видишь только первый шаг.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 4</div>
+        <p>Руками удобно проверять, но сервис не будет дёргать <code class="inl">curl</code>: ему нужен Python-клиент. Завтра возьмём <code class="inl">requests</code>, разберём параметры, таймауты и заголовки — и замерим, сколько секунд занимает десяток запросов по очереди.</p>
+        <p>Шпаргалка и восемь образцов ответов лягут в основу проекта. Дальше — только код.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 3 · «HTTP руками»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

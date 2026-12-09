@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 720" width="1000" height="720" role="img" aria-labelledby="t d">
+  <title id="t">SSE против WebSocket: один канал или два</title>
+  <desc id="d">Слева SSE: браузер открывает GET-запрос и держит ответ открытым, сервер шлёт события data, id, retry; при обрыве браузер сам переподключается с Last-Event-ID. Справа WebSocket: рукопожатие с Upgrade и 101, затем кадры в обе стороны, сервер рассылает события всем клиентам. Внизу таблица «когда что»: статусы и уведомления против чата и игр.</desc>
+
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#3d2b1f"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#2563eb"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#0f766e"/>
+    </marker>
+    <marker id="arr-orange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#e3530f"/>
+    </marker>
+  </defs>
+
+  <!-- заголовок -->
+  <rect x="32" y="22" width="6" height="28" rx="3" fill="#e3530f"/>
+  <text x="52" y="45" font-family="Inter, Helvetica, Arial, sans-serif" font-size="24" font-weight="700" fill="#241d16">SSE против WebSocket</text>
+  <text x="52" y="72" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">оба держат соединение открытым: SSE — один канал сервер → клиент, WebSocket — двусторонний</text>
+
+  <!-- ==================== SSE ==================== -->
+  <g>
+    <rect x="24" y="108" width="464" height="388" rx="16" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <circle cx="46" cy="131" r="13" fill="#0f766e"/>
+    <text x="46" y="137" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#fffdf7">1</text>
+    <text x="68" y="136" font-family="Inter, Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#241d16">SSE: сервер → клиент</text>
+    <text x="46" y="160" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">один канал поверх HTTP</text>
+
+    <text x="100" y="190" text-anchor="middle" font-family="JetBrains Mono, Menlo, monospace" font-size="16" font-weight="700" fill="#241d16">браузер</text>
+    <text x="400" y="190" text-anchor="middle" font-family="JetBrains Mono, Menlo, monospace" font-size="16" font-weight="700" fill="#241d16">FastAPI</text>
+    <path d="M 100 200 V 452" fill="none" stroke="#d8c9ad" stroke-width="1.8" stroke-dasharray="6 6"/>
+    <path d="M 400 200 V 452" fill="none" stroke="#d8c9ad" stroke-width="1.8" stroke-dasharray="6 6"/>
+
+    <path d="M 106 228 H 392" fill="none" stroke="#2563eb" stroke-width="2.4" marker-end="url(#arr-blue)"/>
+    <text x="112" y="220" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#2563eb">GET /links/7/preview</text>
+
+    <path d="M 394 260 H 108" fill="none" stroke="#0f766e" stroke-width="2.4" marker-end="url(#arr-teal)"/>
+    <text x="112" y="252" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#0f766e">200 · text/event-stream</text>
+
+    <path d="M 394 296 H 108" fill="none" stroke="#0f766e" stroke-width="2.4" marker-end="url(#arr-teal)"/>
+    <text x="112" y="288" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">data: pending</text>
+
+    <path d="M 394 328 H 108" fill="none" stroke="#0f766e" stroke-width="2.4" marker-end="url(#arr-teal)"/>
+    <text x="112" y="320" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">data: ready · id: 42</text>
+
+    <path d="M 394 360 H 108" fill="none" stroke="#0f766e" stroke-width="2.4" marker-end="url(#arr-teal)"/>
+    <text x="112" y="352" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#3d3328">retry: 3000</text>
+
+    <circle cx="100" cy="396" r="8" fill="#be123c"/>
+    <path d="M 96 392 L 104 400 M 104 392 L 96 400" fill="none" stroke="#fffdf7" stroke-width="2" stroke-linecap="round"/>
+    <text x="112" y="392" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#be123c">обрыв соединения</text>
+
+    <path d="M 106 428 H 392" fill="none" stroke="#e3530f" stroke-width="2.4" marker-end="url(#arr-orange)"/>
+    <text x="112" y="420" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#a33d0b">GET + Last-Event-ID: 42</text>
+
+    <text x="44" y="484" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">переподключение делает браузер сам</text>
+  </g>
+
+  <!-- ==================== WebSocket ==================== -->
+  <g>
+    <rect x="512" y="108" width="464" height="388" rx="16" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <circle cx="534" cy="131" r="13" fill="#2563eb"/>
+    <text x="534" y="137" text-anchor="middle" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#fffdf7">2</text>
+    <text x="556" y="136" font-family="Inter, Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#241d16">WebSocket: в обе стороны</text>
+    <text x="534" y="160" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">после рукопожатия — общий канал</text>
+
+    <rect x="532" y="176" width="424" height="76" rx="12" fill="#d9f1ef" stroke="#0f766e" stroke-width="2"/>
+    <text x="548" y="204" font-family="JetBrains Mono, Menlo, monospace" font-size="16" font-weight="700" fill="#0f766e">сервер: WS /ws/links</text>
+    <text x="548" y="228" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">broadcast всем клиентам</text>
+
+    <rect x="532" y="300" width="200" height="72" rx="12" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <text x="548" y="328" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#241d16">клиент A</text>
+    <text x="548" y="352" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">браузер</text>
+
+    <rect x="756" y="300" width="200" height="72" rx="12" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <text x="772" y="328" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#241d16">клиент B</text>
+    <text x="772" y="352" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">браузер</text>
+
+    <path d="M 620 256 V 292" fill="none" stroke="#0f766e" stroke-width="2.4" marker-end="url(#arr-teal)"/>
+    <path d="M 660 292 V 260" fill="none" stroke="#2563eb" stroke-width="2.4" marker-end="url(#arr-blue)"/>
+    <path d="M 840 256 V 292" fill="none" stroke="#0f766e" stroke-width="2.4" marker-end="url(#arr-teal)"/>
+    <path d="M 880 292 V 260" fill="none" stroke="#2563eb" stroke-width="2.4" marker-end="url(#arr-blue)"/>
+
+    <text x="548" y="400" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#2563eb">GET /ws/links + Upgrade</text>
+    <text x="548" y="424" font-family="JetBrains Mono, Menlo, monospace" font-size="16" fill="#2563eb">→ 101 Switching Protocols</text>
+    <text x="548" y="456" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#7a6a58">кадры в обе стороны, переподключение — свой код</text>
+  </g>
+
+  <!-- ==================== когда что ==================== -->
+  <g>
+    <rect x="24" y="516" width="952" height="180" rx="16" fill="#fffdf7" stroke="#d8c9ad" stroke-width="2"/>
+    <text x="44" y="550" font-family="Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#241d16">когда что</text>
+    <text x="270" y="550" font-family="Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#0f766e">SSE</text>
+    <text x="630" y="550" font-family="Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#2563eb">WebSocket</text>
+    <path d="M 44 562 H 956" fill="none" stroke="#e3d7c2" stroke-width="1.5"/>
+
+    <text x="44" y="590" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#3d3328">направление</text>
+    <text x="270" y="590" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">только сервер → клиент</text>
+    <text x="630" y="590" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">в обе стороны</text>
+
+    <text x="44" y="618" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#3d3328">формат</text>
+    <text x="270" y="618" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">текст: data, id, retry</text>
+    <text x="630" y="618" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">кадры: текст и бинарные</text>
+
+    <text x="44" y="646" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#3d3328">переподключение</text>
+    <text x="270" y="646" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">браузер сам (EventSource)</text>
+    <text x="630" y="646" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">свой код и heartbeat</text>
+
+    <text x="44" y="674" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#3d3328">когда брать</text>
+    <text x="270" y="674" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">статусы, прогресс, уведомления</text>
+    <text x="630" y="674" font-family="Inter, Helvetica, Arial, sans-serif" font-size="16" fill="#3d3328">чат, игры, совместная работа</text>
+  </g>
+</svg>

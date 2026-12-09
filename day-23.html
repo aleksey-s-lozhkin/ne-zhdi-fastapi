@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 23. Middleware и CORS — Не жди</title>
+<meta name="description" content="Middleware как луковица вокруг запроса: порядок выполнения, X-Request-ID, X-Process-Time и лог. CORS: preflight OPTIONS, явный список origin и классическая ошибка «*» вместе с allow_credentials. Единый формат ошибок через exception_handler.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-23.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="День 23. Middleware и CORS — Не жди">
+<meta property="og:description" content="Middleware как луковица вокруг запроса: порядок выполнения, X-Request-ID, X-Process-Time и лог. CORS: preflight OPTIONS, явный список origin и классическая ошибка «*» вместе с allow_credentials. Единый формат ошибок через exception_handler.">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-23.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="День 23. Middleware и CORS — Не жди">
+<meta name="twitter:description" content="Middleware как луковица вокруг запроса: порядок выполнения, X-Request-ID, X-Process-Time и лог. CORS: preflight OPTIONS, явный список origin и классическая ошибка «*» вместе с allow_credentials. Единый формат ошибок через exception_handler.">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="day-23" data-part="3">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 23 · middleware и CORS</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>23</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 23 · Часть III. FastAPI с нуля</div>
+      <h1>Middleware и CORS</h1>
+      <p class="dayhead__lead">Обработчик получает запрос уже разобранным, а ответ ещё не отправлен — между ними и uvicorn живёт слой middleware. Научим его ставить номер каждому запросу, замерять время и решать, пускать ли браузер с чужого сайта. И разберём ошибку в CORS, из-за которой туториалы в интернете работают не так, как обещают.</p>
+      <div class="meta">
+        <span class="chip">⏱ 30–35 минут · урок</span>
+        <span class="chip">🧅 луковица middleware</span>
+        <span class="chip">🌐 CORS и preflight</span>
+        <span class="chip">🐛 баг «*» + credentials</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Между залом и кухней у меня стоит метрдотель. Он не готовит, но встречает каждого гостя, записывает номер заказа, засекает время и решает, пускать ли человека без брони.</p>
+        <p>Middleware — это метрдотель FastAPI. Он видит каждый запрос до обработчика и каждый ответ после. Сегодня научим его вести журнал и проверять, с какого сайта пришёл гость.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 4 минуты</div>
+      <p class="small">Три вопроса из дней 15–22. Сегодня они станут кодом. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>В каком порядке FastAPI происходит: маршрутизация, зависимости, обработчик? <details><summary>Показать ответ</summary><p>Сначала uvicorn принимает запрос, FastAPI находит маршрут по методу и пути, затем решает зависимости, затем вызывает обработчик. Ответ собирается обратно тем же путём.</p></details></li>
+        <li>Что браузер отправляет перед <code class="inl">POST</code> с JSON на чужой домен? <details><summary>Показать ответ</summary><p>Предварительный <code class="inl">OPTIONS</code>-запрос — preflight. Браузер спрашивает, можно ли такому-то origin сделать такой-то метод с такими-то заголовками.</p></details></li>
+        <li>Почему <code class="inl">allow_origins=["*"]</code> вместе с <code class="inl">allow_credentials=True</code> считают ошибкой? <details><summary>Показать ответ</summary><p>Потому что <code class="inl">*</code> означает «любой сайт», а <code class="inl">credentials</code> — «вместе с куками». Браузер запрещает смешивать эти две вещи: иначе любой сайт читал бы ответы от имени пользователя.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="onion">
+      <div class="kicker">Механика</div>
+      <h2 class="h2"><span class="badge">🧅</span>Луковица вокруг запроса</h2>
+      <p>У FastAPI каждый запрос проходит через цепочку слоёв. Внешний слой — uvicorn, дальше middleware, потом маршрутизация, зависимости и обработчик. Ответ возвращается по тем же слоям в обратном порядке: обработчик отдал данные, их по очереди увидели все, кто был снаружи.</p>
+
+      <figure class="art">
+        <img src="assets/maps/request-path.svg" alt="Схема пути запроса через FastAPI: клиент, uvicorn, middleware, маршрутизация, зависимости, обработчик, response_model и ответ" width="1000" height="720" loading="lazy">
+        <figcaption>Middleware стоит между uvicorn и маршрутизатором. На пути туда он видит запрос, на пути обратно — ответ и может его дополнить.</figcaption>
+      </figure>
+
+      <div class="term">
+        <div class="term__word">Middleware</div>
+        <p>Слой-обёртка вокруг приложения. Получает запрос раньше обработчика, может менять запрос, ответ и заголовки, а может остановить запрос и ответить сам.</p>
+        <p class="term__example">Метрдотель: встречает гостя до кухни и провожает после. Кухня о нём не знает.</p>
+      </div>
+
+      <p>Самый короткий способ подключить слой — декоратор <code class="inl">@app.middleware("http")</code>. Внутри функция получает <code class="inl">request</code> и <code class="inl">call_next</code>: вызов <code class="inl">call_next(request)</code> означает «передать запрос внутрь луковицы».</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">два слоя, порядок важен</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python"># Регистрируем ПЕРВЫМ — этот слой окажется ближе к обработчику.
+@app.middleware("http")
+async def inner_layer(request: Request, call_next):
+    print("  inner → запрос пошёл дальше")
+    response = await call_next(request)
+    print("  inner ← ответ вернулся")
+    return response
+
+# Регистрируем ВТОРЫМ — этот слой окажется снаружи, ближе к uvicorn.
+@app.middleware("http")
+async def outer_layer(request: Request, call_next):
+    print("outer → запрос пошёл дальше")
+    response = await call_next(request)
+    print("outer ← ответ вернулся")
+    return response</code></pre>
+      </div>
+
+      <p>Запусти uvicorn и сделай один запрос к <code class="inl">/health</code>. В консоли сервера будет так:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод сервера</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">outer → запрос пошёл дальше
+  inner → запрос пошёл дальше
+  inner ← ответ вернулся
+outer ← ответ вернулся
+INFO:     127.0.0.1:63975 - "GET /health HTTP/1.1" 200 OK</code></pre>
+      </div>
+
+      <p>Ответ вернулся в обратном порядке, как и положено луковице. А вот с порядком регистрации легко ошибиться: слой, зарегистрированный <b>последним</b>, оказывается самым внешним. Код читается сверху вниз, а выполняется снизу вверх — потому что декоратор не «добавляет в конец списка», а оборачивает приложение целиком.</p>
+
+    </section>
+
+    <section class="section" id="telemetry">
+      <div class="kicker">Практика</div>
+      <h2 class="h2"><span class="badge">🧾</span>Номер запроса и время обработки</h2>
+      <p>Когда пользователь пишет «у меня ошибка», первым делом нужен способ найти этот запрос в логах. Для этого в ответ кладут идентификатор и просят приложить его к жалобе. Второй полезный заголовок — сколько времени заняла обработка: по нему видно, какие эндпоинты тормозят.</p>
+
+      <div class="term">
+        <div class="term__word">Request ID</div>
+        <p>Короткий идентификатор конкретного запроса. Сервер придумывает его сам или берёт из заголовка <code class="inl">X-Request-ID</code>, если клиент его прислал, — тогда цепочка из нескольких сервисов пишет один и тот же номер.</p>
+        <p class="term__example">Номер заказа в ресторане: по нему находят, кто готовил и что пошло не так.</p>
+      </div>
+
+      <p>Добавим слой, который делает всё сразу: выдаёт номер, замеряет время, ставит два заголовка и пишет строку в лог. Такой слой ставь последним — пусть он будет снаружи и видит в том числе ответы других middleware.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">middleware.py · телеметрия</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import logging
+import time
+import uuid
+
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.requests import Request
+
+log = logging.getLogger("polka")
+
+
+class RequestContextMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:8]
+        request.state.request_id = request_id
+        started = time.perf_counter()
+        response = await call_next(request)
+        elapsed = time.perf_counter() - started
+        response.headers["X-Request-ID"] = request_id
+        response.headers["X-Process-Time"] = f"{elapsed:.4f}"
+        log.info("%s %s → %s за %.4f с [%s]",
+                 request.method, request.url.path, response.status_code,
+                 elapsed, request_id)
+        return response</code></pre>
+      </div>
+
+      <p>Номер кладётся не только в заголовок ответа, но и в <code class="inl">request.state</code> — оттуда его достанет обработчик ошибок. Заголовок читается из запроса: если клиент уже придумал номер, сервер его уважает. А замер стоит вокруг <code class="inl">call_next</code>, поэтому включает время всех внутренних слоёв.</p>
+
+      <p>Проверим двумя запросами: <code class="inl">curl -s -i http://127.0.0.1:8121/health</code> и вторым, с готовым номером <code class="inl">-H 'X-Request-ID: demo-42'</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод (заголовки сокращены)</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">HTTP/1.1 200 OK
+content-type: application/json
+x-request-id: fd1d5861
+x-process-time: 0.0012
+
+{"status":"ok"}
+
+HTTP/1.1 200 OK
+x-request-id: demo-42
+x-process-time: 0.0007</code></pre>
+      </div>
+
+      <p>Номер <code class="inl">fd1d5861</code> сервер придумал сам, <code class="inl">demo-42</code> взял из запроса. Строки лога выглядят так — с тем же номером в квадратных скобках:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод сервера</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">INFO polka GET /health → 200 за 0.0012 с [fd1d5861]
+INFO polka GET /health → 200 за 0.0007 с [demo-42]
+INFO polka GET /links/99 → 404 за 0.0008 с [b8e2a329]
+INFO polka POST /links → 422 за 0.0011 с [00bb21d2]</code></pre>
+      </div>
+
+      <p>Теперь по номеру из жалобы можно найти строку и увидеть метод, путь, код и время. <code class="inl">404</code> и <code class="inl">422</code> тоже логируются: это нормальные ответы, они проходят через middleware как обычно.</p>
+
+    </section>
+
+    <section class="section" id="cors">
+      <div class="kicker">Браузер</div>
+      <h2 class="h2"><span class="badge">🌐</span>CORS: кто и откуда зовёт API</h2>
+      <p>Сервер может обрабатывать запросы с любого адреса — а браузер запрещает странице с одного сайта читать ответы другого, если сервер это не разрешил явно. Правило называется same-origin policy, разрешение — CORS.</p>
+
+      <div class="term">
+        <div class="term__word">Origin</div>
+        <p>Связка «схема + домен + порт»: <code class="inl">http://localhost:5173</code> и <code class="inl">https://localhost:5173</code> — разные origin, как и <code class="inl">http://localhost:5174</code>. Браузер передаёт его в заголовке <code class="inl">Origin</code>.</p>
+        <p class="term__example">Адрес прописки гостя: даже соседняя квартира — уже другой адрес.</p>
+      </div>
+
+      <div class="term">
+        <div class="term__word">Preflight</div>
+        <p>Предварительный <code class="inl">OPTIONS</code>-запрос, которым браузер спрашивает разрешение перед «непростым» запросом: <code class="inl">POST</code> с JSON, <code class="inl">PATCH</code>, свои заголовки. Сервер отвечает заголовками <code class="inl">Access-Control-Allow-*</code>, и только потом уходит настоящий запрос.</p>
+      </div>
+
+      <p>В FastAPI CORS включается одним middleware. Ключевое решение — список <code class="inl">allow_origins</code>: у фронтенда в разработке и в проде разные адреса, поэтому список живёт в настройках — поле <code class="inl">cors_origins</code> появилось в <code class="inl">Settings</code> в дне 21.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py · CORS</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from fastapi.middleware.cors import CORSMiddleware
+
+from .deps import get_settings
+
+settings = get_settings()
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins,    # явный список, без «*»
+    allow_credentials=True,                  # если нужны куки
+    allow_methods=["GET", "POST", "PATCH", "DELETE"],
+    allow_headers=["Content-Type", "X-Request-ID"],
+    expose_headers=["X-Request-ID", "X-Process-Time"],
+)</code></pre>
+      </div>
+
+      <p>Проверим preflight из терминала. Браузер сам добавил бы эти заголовки, мы делаем его работу руками:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -i -X OPTIONS http://127.0.0.1:8031/links \
+  -H 'Origin: http://localhost:5173' \
+  -H 'Access-Control-Request-Method: POST' \
+  -H 'Access-Control-Request-Headers: content-type'</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">HTTP/1.1 200 OK
+access-control-allow-methods: GET, POST, PATCH, DELETE
+access-control-max-age: 600
+access-control-allow-headers: Accept, Accept-Language, Content-Language, Content-Type, X-Request-ID
+access-control-allow-credentials: true
+access-control-allow-origin: http://localhost:5173
+
+OK</code></pre>
+      </div>
+
+      <p>Заголовок <code class="inl">access-control-allow-origin</code> повторяет origin, который спросили, — он в списке разрешённых. С чужого адреса сервер ответит <code class="inl">400 Bad Request</code> с телом <code class="inl">Disallowed CORS origin</code> и без заголовка allow-origin. Тот же <code class="inl">400</code> будет, если запросить заголовок, которого нет в <code class="inl">allow_headers</code>: в теле окажется <code class="inl">Disallowed CORS headers</code>.</p>
+    </section>
+
+    <section class="section" id="bug">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">🐛</span>Классическая ошибка: «*» плюс credentials</h2>
+      <p>В старых статьях CORS настраивали так: «разрешить всем и не забыть куки» — <code class="inl">allow_origins=["*"]</code> рядом с <code class="inl">allow_credentials=True</code>. Пара заголовков, которую получает браузер, недопустима по стандарту. Посмотрим, что уходит в ответ, если заголовки ставят руками:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">HTTP/1.1 200 OK
+access-control-allow-origin: *
+access-control-allow-credentials: true
+access-control-allow-methods: GET, POST
+access-control-allow-headers: Content-Type</code></pre>
+      </div>
+
+      <p>Именно эту пару браузер отвергает. Проверил в настоящем Chrome: страница с одного origin делает <code class="inl">fetch</code> с <code class="inl">credentials: "include"</code> к API, который так отвечает. Результат — <code class="inl">TypeError: Failed to fetch</code>, а в консоли:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Консоль Chrome</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">Access to fetch at 'http://127.0.0.1:8033/links' from origin 'http://127.0.0.1:8040'
+has been blocked by CORS policy: The value of the 'Access-Control-Allow-Origin'
+header in the response must not be the wildcard '*' when the request's
+credentials mode is 'include'.</code></pre>
+      </div>
+
+      <p>Коварство в том, что без куков тот же запрос проходит — с <code class="inl">credentials: "omit"</code> возвращается <code class="inl">200</code>. Баг всплывает позже, когда появляются авторизация и cookie.</p>
+
+      <div class="error-card">
+        <div class="error-card__title">❌ Почему браузер запрещает «*» вместе с credentials</div>
+        <div class="error-card__row"><b>Причина:</b> со звёздочкой сервер разрешает читать ответ любому сайту. Если при этом разрешены куки, любой чужой сайт получил бы доступ к данным пользователя. Стандарт прямо запрещает такую комбинацию.</div>
+        <div class="error-card__row"><b>Лечение:</b> явный список origin — <code class="inl">allow_origins=["http://localhost:5173"]</code>. В dev и prod список разный, поэтому он и живёт в настройках.</div>
+      </div>
+
+      <p>Современная Starlette подстраховывает: увидев <code class="inl">*</code> с <code class="inl">allow_credentials=True</code>, подставляет конкретный origin. Проверим:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод (allow_origins=["*"], allow_credentials=True)</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">HTTP/1.1 200 OK
+access-control-allow-origin: http://localhost:5173
+access-control-allow-credentials: true
+vary: Origin</code></pre>
+      </div>
+
+      <p>Браузер такой ответ пропустит. Но дыра не исчезла, а стала тише: я открыл страницу с чужого origin <code class="inl">http://127.0.0.1:8040</code> и сделал credentialed-запрос к API со звёздочкой — ответ пришёл, <code class="inl">200</code>. Любой сайт в интернете может так же. Правило короткое: со звёздочкой сервер не должен разрешать credentials, а если credentials нужны — только явный список origin.</p>
+    </section>
+
+    <section class="section" id="errors">
+      <div class="kicker">Контракт</div>
+      <h2 class="h2"><span class="badge">🧯</span>Единый формат ошибки</h2>
+      <p>Разные части FastAPI отвечают на ошибки по-разному: <code class="inl">HTTPException</code> отдаёт <code class="inl">{"detail": "..."}</code>, ошибка валидации — список <code class="inl">detail[0].loc</code>, необработанное исключение — HTML от uvicorn. Клиенту приходится разбирать три формата. Лечится глобальными обработчиками.</p>
+
+      <div class="term">
+        <div class="term__word">Обработчик исключений</div>
+        <p>Функция, привязанная к типу исключения через <code class="inl">@app.exception_handler(...)</code>. FastAPI вызывает её вместо стандартного ответа: перехватывает ошибку и превращает в твой JSON.</p>
+        <p class="term__example">Метрдотель, который на любое «блюдо закончилось» отвечает по одной и той же форме: код, причина, номер заказа.</p>
+      </div>
+
+      <p>Сделаем один формат для всех: <code class="inl">error.code</code> — машинный код, <code class="inl">error.message</code> — текст для человека, <code class="inl">error.request_id</code> — номер, по которому искать в логах. Для ошибок валидации добавим <code class="inl">fields</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py · обработчики</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from fastapi import Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+HTTP_CODES = {404: "not_found", 405: "method_not_allowed", 409: "conflict"}
+
+@app.exception_handler(StarletteHTTPException)
+async def http_error(request: Request, exc: StarletteHTTPException):
+    return JSONResponse(status_code=exc.status_code, content={"error": {
+        "code": HTTP_CODES.get(exc.status_code, "http_error"),
+        "message": str(exc.detail),
+        "request_id": getattr(request.state, "request_id", None),
+    }})
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    fields = [{"loc": ".".join(map(str, e["loc"])), "msg": e["msg"]} for e in exc.errors()]
+    return JSONResponse(status_code=422, content={"error": {
+        "code": "validation_error",
+        "message": "Проверь поля запроса",
+        "fields": fields,
+        "request_id": getattr(request.state, "request_id", None),
+    }})</code></pre>
+      </div>
+
+      <p>Третий обработчик — на <code class="inl">Exception</code> — ловит всё, что не предусмотрели. Он пишет трейсбек в лог, а клиенту отдаёт <code class="inl">500</code> без внутренних деталей. Вот как теперь выглядят ответы:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">GET /api/v1/links/99 → 404
+{"error":{"code":"not_found","message":"Ссылка не найдена","request_id":"fd8ec2bf"}}
+
+POST /api/v1/links с пустыми полями → 422
+{"error":{"code":"validation_error","message":"Проверь поля запроса","fields":[{"loc":"body.url","msg":"Input should be a valid URL, input is empty"},{"loc":"body.title","msg":"String should have at least 3 characters"}],"request_id":"c94aee84"}}</code></pre>
+      </div>
+
+      <p>Клиент разбирает один формат вместо трёх, и у каждой ошибки есть номер запроса. Помни: CORS ограничивает браузер, а не сервер — <code class="inl">curl</code> заголовок <code class="inl">Origin</code> игнорирует, настоящая защита — аутентификация.</p>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Руками</div>
+      <h2 class="h2"><span class="badge">🧪</span>Лаборатория: луковица под контролем</h2>
+      <p>Собери небольшое приложение с тремя слоями и проверь порядок сам. Запусти из папки с файлом <code class="inl">uvicorn main:app --reload --port 8121</code> и пройди шаги, записав результат в <code class="inl">notes/middleware.md</code>:</p>
+      <ol>
+        <li>Добавь два печатающих middleware, сделай запрос и запиши порядок строк. Поменяй декораторы местами — порядок станет обратным. Объясни почему.</li>
+        <li>Добавь <code class="inl">X-Request-ID</code> и <code class="inl">X-Process-Time</code>, проверь свой номер из запроса.</li>
+        <li>Включи CORS с явным списком, проверь preflight своего и чужого origin, затем обработчики <code class="inl">404</code>, <code class="inl">422</code>, <code class="inl">500</code>.</li>
+      </ol>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что читать в ошибках middleware</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ Порядок слоёв «не тот»</div>
+          <div class="error-card__row"><b>Причина:</b> кажется, что первый зарегистрированный middleware — внешний. На деле последний зарегистрированный оборачивает все предыдущие.</div>
+          <div class="error-card__row"><b>Лечение:</b> мысленно нарисуй луковицу и проверь печатью до и после <code class="inl">call_next</code>. Поменять порядок — значит поменять порядок декораторов.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ У ответа 500 нет заголовков</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">ServerErrorMiddleware</code> стоит выше пользовательских middleware и собирает ответ сам. Заголовки твоего слоя к нему не применяются.</div>
+          <div class="error-card__row"><b>Лечение:</b> не полагайся на заголовки для <code class="inl">500</code> — верни <code class="inl">request_id</code> в теле ошибки и ищи его в логе.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Забыл expose_headers</div>
+          <div class="error-card__row"><b>Причина:</b> браузер отдаёт JS только «простые» заголовки. <code class="inl">X-Request-ID</code> в ответе есть, но <code class="inl">response.headers.get()</code> его не видит.</div>
+          <div class="error-card__row"><b>Лечение:</b> перечисли свои заголовки в <code class="inl">expose_headers</code> — иначе фронтенд не сможет приложить номер к жалобе.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 35 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Наведи порядок на входе в «Полку».</b> Завтра — сборка №3. Создай в <code class="inl">polka/app/</code> файл <code class="inl">middleware.py</code>, подключи его в <code class="inl">main.py</code>, настрой CORS и обработчики ошибок.</p>
+        <ul class="criteria">
+          <li><code class="inl">RequestContextMiddleware</code>: выдаёт <code class="inl">X-Request-ID</code> (или берёт из запроса), кладёт номер в <code class="inl">request.state</code>, считает время и добавляет <code class="inl">X-Process-Time</code>.</li>
+          <li>Строка лога на каждый запрос: метод, путь, код, время, номер.</li>
+          <li><code class="inl">CORSMiddleware</code> с явным списком origin из <code class="inl">Settings</code>; <code class="inl">allow_credentials=True</code> без звёздочки.</li>
+          <li>Обработчики ошибок: <code class="inl">404</code>, <code class="inl">405</code>, <code class="inl">422</code>, <code class="inl">500</code> — единый формат <code class="inl">{"error": {...}}</code> с <code class="inl">request_id</code>.</li>
+          <li>Проверено: preflight <code class="inl">OPTIONS</code> проходит для своего origin и даёт <code class="inl">400</code> для чужого.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>Любой запрос без заголовка</td><td>В ответе новый <code>X-Request-ID</code> и <code>X-Process-Time</code></td></tr>
+              <tr><td>Запрос с <code>X-Request-ID: demo-42</code></td><td>В ответе ровно <code>demo-42</code></td></tr>
+              <tr><td>Preflight своего origin</td><td><code>200</code>, <code>Access-Control-Allow-Origin</code> равен origin</td></tr>
+              <tr><td>Preflight чужого origin</td><td><code>400</code>, тело <code>Disallowed CORS origin</code></td></tr>
+              <tr><td>Несуществующая ссылка</td><td><code>404</code>, <code>error.code = not_found</code>, номер в теле</td></tr>
+              <tr><td>Поле вне схемы в теле</td><td><code>422</code>, <code>error.fields[]</code> с <code>loc</code> и <code>msg</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <p>Файл <code class="inl">app/middleware.py</code> — класс <code class="inl">RequestContextMiddleware</code> из раздела «Номер запроса и время», только через <code class="inl">BaseHTTPMiddleware</code>: положи код из раздела в класс и подключи в <code class="inl">main.py</code> через <code class="inl">app.add_middleware(RequestContextMiddleware)</code> после CORS. Обработчики ошибок — код из раздела «Единый формат ошибки» в <code class="inl">main.py</code>.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 4 минуты · middleware по памяти</div>
+      <p>Закрой страницу и ответь: где код до <code class="inl">call_next</code> и после? какой middleware внешний — первый или последний зарегистрированный? почему <code class="inl">*</code> несовместим с credentials? чем <code class="inl">expose_headers</code> отличается от <code class="inl">allow_headers</code>?</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>До — виден запрос, после — готовый ответ; последний зарегистрированный снаружи; звёздочка разрешает читать ответ любому сайту, а credentials — с куками, браузер такую пару запрещает; <code class="inl">allow_headers</code> — что клиент может прислать, <code class="inl">expose_headers</code> — что JS может прочитать из ответа.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>Middleware — луковица: код до <code class="inl">call_next</code> на входе, после — на выходе; последний зарегистрированный слой внешний.</li>
+        <li><code class="inl">X-Request-ID</code> и <code class="inl">X-Process-Time</code> дают след в логах и способ найти конкретный запрос.</li>
+        <li>CORS разрешает браузеру читать ответ с другого origin; preflight <code class="inl">OPTIONS</code> спрашивает разрешение заранее.</li>
+        <li><code class="inl">allow_origins=["*"]</code> плюс <code class="inl">allow_credentials=True</code> — недопустимая пара; нужен явный список origin.</li>
+        <li>Единый формат ошибки через <code class="inl">exception_handler</code>: <code class="inl">code</code>, <code class="inl">message</code>, <code class="inl">request_id</code>, при валидации ещё <code class="inl">fields</code>.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 24</div>
+        <p>Вход в приложение приведён в порядок: у каждого запроса есть номер, у каждого ответа — время, у каждой ошибки — один формат. Пора собрать всё, что накопилось за девять дней.</p>
+        <p>Завтра — сборка №3, без новой теории: модели, репозиторий, зависимости, роутеры и middleware вместе. Первые проверки — через <code class="inl">TestClient</code>.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 23 · «Middleware и CORS»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

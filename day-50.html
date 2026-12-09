@@ -1,0 +1,594 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 50. Refresh и выход — Не жди</title>
+<meta name="description" content="Refresh-токены: опаковый случайный токен и sha256-хеш в БД, expires_at и revoked_at, ротация при обмене, /auth/refresh и /auth/logout, HttpOnly+Secure+SameSite cookie, access в памяти, CSRF и реальный сценарий 401 → refresh → 200.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-50.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="День 50. Refresh и выход — Не жди">
+<meta property="og:description" content="Refresh-токены: опаковый случайный токен и sha256-хеш в БД, expires_at и revoked_at, ротация при обмене, /auth/refresh и /auth/logout, HttpOnly+Secure+SameSite cookie, access в памяти, CSRF и реальный сценарий 401 → refresh → 200.">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-50.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="День 50. Refresh и выход — Не жди">
+<meta name="twitter:description" content="Refresh-токены: опаковый случайный токен и sha256-хеш в БД, expires_at и revoked_at, ротация при обмене, /auth/refresh и /auth/logout, HttpOnly+Secure+SameSite cookie, access в памяти, CSRF и реальный сценарий 401 → refresh → 200.">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="day-50" data-part="6">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 50 · refresh и выход</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>50</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 50 · Часть VI. Аутентификация</div>
+      <h1>Refresh и выход</h1>
+      <p class="dayhead__lead">Access-токен живёт пятнадцать минут — украли, и он быстро умирает. Но заставлять человека логиниться каждые пятнадцать минут нельзя. Для этого есть второй токен — долгий, но невидимый для JavaScript. Сегодня: опаковый refresh, хранение только хеша, ротация, <code class="inl">/auth/refresh</code>, <code class="inl">/auth/logout</code> и честный выход из системы.</p>
+      <div class="meta">
+        <span class="chip">⏱ 35–40 минут · урок</span>
+        <span class="chip">♻️ refresh-токены</span>
+        <span class="chip">🍪 HttpOnly cookie</span>
+        <span class="chip">🛡️ CSRF</span>
+        <span class="chip">🎯 задача: refresh и выход</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Access — это пропуск на пятнадцать минут. Если потерял — не страшно: через пятнадцать минут его никто не примет. Refresh — это ключ от сейфа, где лежат новые пропуска. Ключ долгий, поэтому его прячут в закрытый карман: HttpOnly cookie, куда JavaScript не заглядывает.</p>
+        <p>Выход — это не «выбросить пропуск». Это повернуть ключ в сейфе: сервер помечает refresh отозванным, и даже если старый ключ у кого-то есть, дверь больше не откроется.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <ol>
+        <li>Что такое <code class="inl">exp</code> в JWT и кто его проверяет? <details><summary>Показать ответ</summary><p>Поле времени истечения; проверяет сервер при декодировании. Если <code class="inl">exp</code> в прошлом — токен не принимается, даже если подпись верна.</p></details></li>
+        <li>Что возвращает <code class="inl">POST /auth/token</code>? <details><summary>Показать ответ</summary><p>Access-токен с <code class="inl">expires_in</code>; по канону части VI — ещё и refresh-токен, плюс сервер ставит cookie для браузера.</p></details></li>
+        <li>Почему <code class="inl">get_current_user</code> без токена отвечает <code class="inl">401</code>, а не <code class="inl">403</code>? <details><summary>Показать ответ</summary><p><code class="inl">401</code> — «не аутентифицирован» (нет или плохой токен), <code class="inl">403</code> — «аутентифицирован, но нельзя». Разница — в дне 49.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="why">
+      <div class="kicker">Зачем</div>
+      <h2 class="h2"><span class="badge">🎫</span>Два токена, две скорости</h2>
+      <p>Access-токен — JWT: его проверяют на каждом запросе без похода в базу. Удобно, но у него есть срок. Если сделать срок большим, украденный токен будет работать часами. Если маленьким — клиент будет выкидывать пользователя на логин каждые пятнадцать минут. Нужен механизм «дать новый access без пароля» — и он же должен уметь закрываться.</p>
+      <p>Так появляется пара. <b>Access</b> — короткий (в «Полке» 900 секунд), JWT в заголовке <code class="inl">Authorization: Bearer</code>. <b>Refresh</b> — долгий (604 800 секунд, семь дней), опаковый, лежит в базе и передаётся в HttpOnly cookie. Access процесс JavaScript держит в памяти, refresh — никогда: его не видит ни код на странице, ни расширение.</p>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Свойство</th><th>Access</th><th>Refresh</th></tr></thead>
+          <tbody>
+            <tr><td>Формат</td><td>JWT с подписью</td><td>случайная строка, без смысла</td></tr>
+            <tr><td>Срок</td><td>15 минут</td><td>7 дней</td></tr>
+            <tr><td>Где живёт у клиента</td><td>в памяти (переменная)</td><td>HttpOnly+Secure+SameSite cookie</td></tr>
+            <tr><td>Где живёт на сервере</td><td>нигде — JWT самодостаточен</td><td>строка в <code>refresh_tokens</code> (только хеш)</td></tr>
+            <tr><td>Можно ли отозвать</td><td>только сроком</td><td>да: <code>revoked_at</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Обрати внимание на последнюю строку: JWT отозвать нельзя, если у тебя нет чёрного списка. Поэтому access делают коротким, а отзываемым делают refresh. «Выйти» = отозвать refresh и дождаться, пока истечёт access (или добавить blacklist — отдельная тема для больших систем).</p>
+    </section>
+
+    <section class="section" id="opaque">
+      <div class="kicker">Хранение</div>
+      <h2 class="h2"><span class="badge">🎲</span>Опаковый токен: случайный, а в базе — хеш</h2>
+      <p>Refresh не должен быть JWT: в нём нет смысла, который нужно читать, а любой лишний смысл — лишняя поверхность атаки. Достаточно случайной строки с запасом энтропии. <code class="inl">secrets.token_urlsafe(48)</code> даёт 384 бита и 64 символа в base64url — такую строку не подобрать перебором.</p>
+      <p>Но хранить её в базе открытым текстом нельзя: утечка дампа = вход во все аккаунты. На диске — только sha256-хеш. Для паролей sha256 плох, потому что пароли предсказуемы и подбираются; для случайного токена на 384 битах подбирать нечего, и быстрый sha256 здесь уместен: он даёт дешёвый поиск по индексу.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/tokens.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import hashlib
+import secrets
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import select
+
+
+def hash_refresh_token(raw: str) -&gt; str:
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def new_refresh_token() -&gt; str:
+    return secrets.token_urlsafe(48)
+
+
+async def issue_refresh_token(session: AsyncSession, user_id: int) -&gt; str:
+    raw = new_refresh_token()
+    session.add(
+        RefreshTokenRow(
+            user_id=user_id,
+            token_hash=hash_refresh_token(raw),
+            expires_at=datetime.now(UTC) + timedelta(seconds=settings.refresh_token_ttl),
+        )
+    )
+    await session.commit()
+    return raw</code></pre>
+      </div>
+
+      <p>Проверим: получим токен при логине и сравним его хеш с тем, что лежит в базе.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · measure_extra.py</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">refresh-токен: tS8dvCVttHm2RQInx7PUt92g-StdTnVJL2IncA0bXX9peB8Pi9CYW-fsj36obzVt
+sha256(токен): 46e055f892c77c7edc08f8e414fc9aebbd78ddbb2b93aba7de502de98800b7cf
+длина токена: 64 | длина хеша: 64</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · psql</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text"> id |                            token_hash
+----+------------------------------------------------------------------
+  1 | 46e055f892c77c7edc08f8e414fc9aebbd78ddbb2b93aba7de502de98800b7cf</code></pre>
+      </div>
+
+      <p>Токен из ответа и хеш в базе совпали, но в базе нет самого токена — только 64 шестнадцатеричных символа. Если дамп утечёт, войти по этим строкам нельзя. Поля <code class="inl">refresh_token_ttl</code> и <code class="inl">cookie_secure</code> — из карточки настроек дня 47: в <code class="inl">.env</code> они заданы как <code class="inl">REFRESH_TOKEN_TTL=604800</code> и <code class="inl">COOKIE_SECURE=false</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · psql · таблица refresh_tokens</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">                                       Table "public.refresh_tokens"
+   Column   |           Type           | Collation | Nullable |                  Default
+------------+--------------------------+-----------+----------+--------------------------------------------
+ id         | integer                  |           | not null | nextval('refresh_tokens_id_seq'::regclass)
+ user_id    | integer                  |           | not null |
+ token_hash | character varying(64)    |           | not null |
+ expires_at | timestamp with time zone |           | not null |
+ revoked_at | timestamp with time zone |           |          |
+ created_at | timestamp with time zone |           | not null | now()
+Indexes:
+    "refresh_tokens_pkey" PRIMARY KEY, btree (id)
+    "refresh_tokens_token_hash_key" UNIQUE CONSTRAINT, btree (token_hash)
+Foreign-key constraints:
+    "fk_refresh_tokens_user_id_users" FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE</code></pre>
+      </div>
+
+      <p>Уникальный индекс на <code class="inl">token_hash</code> — не украшение: он гарантирует, что два одинаковых токена не появятся, и ускоряет поиск при refresh. <code class="inl">expires_at</code> — срок, <code class="inl">revoked_at</code> — отметка об отзыве.</p>
+    </section>
+
+    <section class="section" id="rotation">
+      <div class="kicker">Ротация</div>
+      <h2 class="h2"><span class="badge">♻️</span>Обмен с ротацией: старый умирает</h2>
+      <p><code class="inl">POST /auth/refresh</code> читает cookie, находит строку по хешу, проверяет срок и отзыв. Если всё хорошо — <b>отзывает старый refresh</b> и выдаёт новую пару: новый access и новый refresh в новой cookie. Это и есть ротация: каждый refresh одноразовый.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/routers/auth.py · /auth/refresh</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@router.post("/refresh", response_model=Token)
+async def refresh(request: Request, response: Response,
+                  session: AsyncSession = Depends(get_session)):
+    invalid = HTTPException(
+        status_code=401,
+        detail="refresh-токен недействителен",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    raw = request.cookies.get(REFRESH_COOKIE)
+    if not raw:
+        raise invalid
+    row = await get_active_token(session, raw)
+    if row is None:
+        raise invalid
+    user_id = row.user_id
+    await revoke_token(session, row)          # коммит №1: старый отозван
+    new_raw = await issue_refresh_token(session, user_id)  # коммит №2
+    set_refresh_cookie(response, new_raw, settings.refresh_token_ttl)
+    return Token(
+        access_token=create_access_token(str(user_id)),
+        expires_in=settings.access_token_ttl,
+        refresh_token=new_raw,
+    )</code></pre>
+      </div>
+
+      <p>Два коммита в одной сессии здесь допустимы: <code class="inl">get_session</code> из дня 34 не держит <code class="inl">session.begin()</code>, каждая операция коммитится сама. <code class="inl">user_id</code> запоминаем до первого коммита, чтобы не читать истёкший объект. Проверим обмен и повтор тем же токеном:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · measure_auth.py</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">POST /auth/refresh (cookie): 200
+  Set-Cookie: refresh_token=E7YkwkbRHDxiFXWUHDCL2ZwdnVcCQD63gfb12FNEhfWYS5Wc848gRPYDLamg0Vlo; HttpOnly; Max-Age=604800; Path=/auth; SameSite=lax
+  body: {"access_token":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...", "token_type":"bearer", "expires_in":900, "refresh_token":"E7YkwkbRHDxiFXWUHDCL2ZwdnVcCQD63gfb12FNEhfWYS5Wc848gRPYDLamg0Vlo"}
+
+POST /auth/refresh старым токеном (повтор): 401
+  www-authenticate: Bearer
+  body: {"error":{"code":"unauthorized","message":"refresh-токен недействителен","request_id":"30adcbd4"}}</code></pre>
+      </div>
+
+      <p>Второй запрос старым токеном получает <code class="inl">401</code>: строки с таким хешем больше нет среди активных — <code class="inl">revoked_at</code> заполнен. Зачем это нужно? Если refresh украли и им воспользовались, легитимный клиент однажды получит <code class="inl">401</code> при обмене — это сигнал, что токен скомпрометирован. В больших системах на таком повторном использовании строят «семейство токенов» и отзывают всю цепочку; в «Полке» достаточно самого факта ротации.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Что видно в базе после сценария</div>
+        <p>Две строки — обе с заполненным <code class="inl">revoked_at</code>: первую отозвала ротация, вторую — выход. TTL у обеих семь дней с точностью до микросекунд (<code class="inl">7 days 00:00:00.0324</code> у первой и <code class="inl">6 days 23:59:59.99984</code> у второй): <code class="inl">expires_at</code> считает Python, а <code class="inl">created_at</code> — <code class="inl">now()</code> базы, поэтому разница не «ровно ноль» — это нормально. Старые строки не удаляются сразу: они нужны, чтобы отличать «токен отозван» от «токен никогда не существовал» и чтобы расследовать инциденты.</p>
+      </div>
+    </section>
+
+    <section class="section" id="logout">
+      <div class="kicker">Выход</div>
+      <h2 class="h2"><span class="badge">🚪</span>Logout: отзыв и удаление cookie</h2>
+      <p>Выход из системы — это два действия. На сервере: пометить refresh отозванным, чтобы его нельзя было обменять. На клиенте: удалить cookie, чтобы браузер перестал её присылать. <code class="inl">POST /auth/logout</code> делает и то, и другое.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/routers/auth.py · /auth/logout</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@router.post("/logout", status_code=204)
+async def logout(request: Request, response: Response,
+                 session: AsyncSession = Depends(get_session)):
+    raw = request.cookies.get(REFRESH_COOKIE)
+    if raw:
+        row = await get_active_token(session, raw)
+        if row is not None:
+            await revoke_token(session, row)
+    response.delete_cookie(REFRESH_COOKIE, path="/auth")</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · measure_auth.py</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">POST /auth/logout: 204
+  Set-Cookie: refresh_token=""; expires=Sat, 05 Dec 2026 22:38:29 GMT; Max-Age=0; Path=/auth; SameSite=lax
+
+POST /auth/refresh после logout: 401
+  www-authenticate: Bearer
+  body: {"error":{"code":"unauthorized","message":"refresh-токен недействителен","request_id":"04db68f7"}}</code></pre>
+      </div>
+
+      <p>Код <code class="inl">204</code> — «сделано, тела нет». <code class="inl">Max-Age=0</code> — команда браузеру удалить cookie. После этого даже старый cookie-файл, сохранённый вручную, не откроет сессию: на сервере <code class="inl">revoked_at</code> заполнен.</p>
+      <p>Отдельный вопрос — «выход со всех устройств». Для него недостаточно одного токена: <code class="inl">UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = :id AND revoked_at IS NULL</code> отзовёт все сессии пользователя. Это пригодится в сборке №6.</p>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Logout не отменяет access</div>
+        <p>Уже выданный access-токен продолжит работать до <code class="inl">exp</code> — он самодостаточен, и сервер его не проверяет по базе. Пятнадцать минут после выхода — приемлемая цена за скорость; если это недопустимо, нужен чёрный список JWT или очень короткий TTL с refresh на каждый запрос. Для «Полки» канон остаётся прежним: короткий access и отзываемый refresh.</p>
+      </div>
+    </section>
+
+    <section class="section" id="cookie">
+      <div class="kicker">Клиент</div>
+      <h2 class="h2"><span class="badge">🍪</span>HttpOnly, Secure, SameSite — и почему access в памяти</h2>
+      <p>Refresh — самое дорогое, что есть у клиента, поэтому его нельзя отдавать в руки JavaScript. Сервер ставит cookie с флагами, и браузер сам прикладывает её к запросам на <code class="inl">/auth</code>. Вот настоящий заголовок из лаборатории:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · Set-Cookie</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">refresh_token=E7YkwkbRHDxiFXWUHDCL2ZwdnVcCQD63gfb12FNEhfWYS5Wc848gRPYDLamg0Vlo; HttpOnly; Max-Age=604800; Path=/auth; SameSite=lax</code></pre>
+      </div>
+
+      <ul>
+        <li><code class="inl">HttpOnly</code> — cookie недоступна <code class="inl">document.cookie</code>; XSS-скрипт её не прочитает.</li>
+        <li><code class="inl">Secure</code> — браузер отправит её только по HTTPS. В dev <code class="inl">COOKIE_SECURE=false</code>, поэтому в выводе выше флага нет; в проде выставь <code class="inl">true</code> — и появится <code class="inl">; Secure</code>, иначе cookie не вернётся по http.</li>
+        <li><code class="inl">SameSite=lax</code> — cookie не уйдёт с чужих сайтов на POST; это половина защиты от CSRF.</li>
+        <li><code class="inl">Path=/auth</code> — cookie прикладывается только к <code class="inl">/auth/*</code>, а не к каждому запросу к API: меньше мест, где её можно перехватить.</li>
+        <li><code class="inl">Max-Age=604800</code> — семь дней, как и <code class="inl">refresh_token_ttl</code>.</li>
+      </ul>
+
+      <p>Access, наоборот, хранят в памяти приложения: переменная в JS-модуле или замыкании. Он короткий, его не жалко; при перезагрузке страницы клиент молча сделает <code class="inl">POST /auth/refresh</code> и получит новый. В <code class="inl">localStorage</code> и <code class="inl">sessionStorage</code> не кладут ни access (его можно украсть XSS и использовать дольше), ни тем более refresh (украдут — и войдут навсегда).</p>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Где хранить</th><th>Что будет</th></tr></thead>
+          <tbody>
+            <tr><td>refresh в <code>localStorage</code></td><td>XSS читает токен и уводит сессию навсегда — худший вариант</td></tr>
+            <tr><td>refresh в обычной cookie без HttpOnly</td><td>то же самое, только через <code>document.cookie</code></td></tr>
+            <tr><td>refresh в HttpOnly cookie + access в памяти</td><td>канон: XSS не дотянется до refresh, а access живёт минуты</td></tr>
+            <tr><td>вечный refresh без срока</td><td>утечка = пожизненный доступ; нет способа «выгнать»</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="csrf">
+      <div class="kicker">CSRF</div>
+      <h2 class="h2"><span class="badge">🛡️</span>CSRF: почему SameSite и почему POST</h2>
+      <p>CSRF — это когда чужой сайт заставляет браузер пользователя отправить запрос на наш сервер. Cookie прикладывается автоматически, поэтому сервер думает, что это сам пользователь. С access-токеном в заголовке <code class="inl">Authorization</code> так не получится: чужой сайт не знает токен и не может подставить заголовок. А с cookie — может.</p>
+      <p>Поэтому refresh и logout, которые работают на cookie, защищают двумя простыми правилами. Первое: <code class="inl">SameSite=lax</code> (или <code class="inl">strict</code>) — браузер не пошлёт cookie на cross-site POST. Второе: только POST — GET-запросы не должны менять состояние. Проверим:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · measure_auth.py</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">GET /auth/refresh (не POST): 405
+  allow: POST
+  body: {"error":{"code":"method_not_allowed","message":"Method Not Allowed","request_id":"d7b65cd6"}}</code></pre>
+      </div>
+
+      <p><code class="inl">405</code> на GET — не случайность: даже если ссылку на refresh кто-то откроет в чужой вкладке, запрос не выполнится. Для параноидальных сценариев добавляют проверку <code class="inl">Origin</code>/<code class="inl">Referer</code> или double-submit CSRF-токен; для «Полки» хватает <code class="inl">SameSite</code>+POST, и это стоит явно записать в README.</p>
+
+      <div class="tip">
+        <div class="callout__title">✅ Правило</div>
+        <p>Cookie + автоматическая отправка = CSRF-поверхность. Заголовок Authorization + память = такой поверхности нет. Долгий refresh прячем в HttpOnly+Secure+SameSite, короткий access держим в памяти и шлём руками.</p>
+      </div>
+    </section>
+
+    <section class="section" id="flow">
+      <div class="kicker">Сценарий</div>
+      <h2 class="h2"><span class="badge">🔄</span>Access истёк → 401 → refresh → 200</h2>
+      <p>Самый частый путь в жизни клиента. Сначала — попытка с просроченным access: токен выпущен с <code class="inl">exp</code> в прошлом (подпись настоящая, срок — нет).</p>
+
+      <figure class="art">
+        <img src="assets/maps/refresh-cycle.svg" alt="Схема цикла refresh: клиент шлёт запрос с истёкшим access-токеном и получает 401 с заголовком WWW-Authenticate Bearer, берёт refresh из HttpOnly cookie, отправляет POST /auth/refresh, сервер ищет sha256 от refresh в таблице refresh_tokens, проверяет expires_at и revoked_at, отзывает старый токен и выдаёт новую пару — access на 15 минут и новый refresh, после чего исходный запрос повторяется и возвращает 200; отдельная ветка: POST /auth/logout ставит revoked_at и стирает cookie, и повторный refresh получает 401; внизу плашка «чего нельзя»: refresh в localStorage, вечный refresh, refresh в открытом виде в базе" width="1000" height="720" loading="lazy">
+        <figcaption>Клиент обновляет пару сам и незаметно: истёкший access — это не ошибка для пользователя, а повод тихо сходить в <code class="inl">/auth/refresh</code> и повторить запрос.</figcaption>
+      </figure>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · measure_auth.py</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">GET /auth/me с истёкшим access: 401
+  WWW-Authenticate: Bearer
+  body: {"error":{"code":"unauthorized","message":"Could not validate credentials","request_id":"45f3f1fb"}}
+
+GET /auth/me с подделанной подписью: 401
+  WWW-Authenticate: Bearer
+  body: {"error":{"code":"unauthorized","message":"Could not validate credentials","request_id":"9aa78d72"}}</code></pre>
+      </div>
+
+      <p>Клиент видит <code class="inl">401</code> и понимает: пора обновляться. Идёт <code class="inl">POST /auth/refresh</code> — cookie приложится браузером сама. Сервер отдаёт новую пару, клиент кладёт новый access в память и повторяет исходный запрос:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · measure_auth.py</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">POST /auth/refresh (cookie): 200
+  Set-Cookie: refresh_token=E7YkwkbRHDxiFXWUHDCL2ZwdnVcCQD63gfb12FNEhfWYS5Wc848gRPYDLamg0Vlo; HttpOnly; Max-Age=604800; Path=/auth; SameSite=lax
+  body: {"access_token":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...", "token_type":"bearer", "expires_in":900, "refresh_token":"..."}
+
+GET /auth/me с новым access: 200
+  body: {"id":1,"email":"anna@example.com","is_active":true,"created_at":"2026-12-05T22:41:56.276099Z"}</code></pre>
+      </div>
+
+      <p>В браузере этот цикл прячут в обёртку над <code class="inl">fetch</code>: если ответ <code class="inl">401</code> и есть cookie — один раз сходить в refresh и повторить запрос. Важно: refresh должен быть один на несколько параллельных <code class="inl">401</code>, иначе десять запросов сделают десять обменов, и девять из них получат <code class="inl">401</code> из-за ротации. Классическое решение — очередь ожидающих и одно «обновление в полёте».</p>
+
+      <p>И два отрицательных случая, которые тоже надо показывать:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · measure_auth.py и measure_extra.py</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">refresh как Bearer для /auth/me: 401
+  body: {"error":{"code":"unauthorized","message":"Could not validate credentials","request_id":"3af26e91"}}
+
+POST /auth/refresh с истёкшим refresh (expires_at в прошлом): 401
+  body: {"error":{"code":"unauthorized","message":"refresh-токен недействителен","request_id":"f5506267"}}</code></pre>
+      </div>
+
+      <p>Refresh нельзя использовать как access — это опаковая строка, а не JWT. И просроченный refresh не обменивается, даже если не отозван: срок проверяется на сервере.</p>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Лаборатория</div>
+      <h2 class="h2"><span class="badge">🧪</span>Собрать и прогнать</h2>
+      <p>Нужен Postgres из части IV и пакеты для паролей и JWT. Версии стенда: Python 3.15.2, pwdlib 0.4.2, PyJWT 2.15.1, email-validator 2.4.0, FastAPI 0.165.0, uvicorn 0.55.0, SQLAlchemy 2.1.9, asyncpg 0.32.0, PostgreSQL 14.20.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">createdb -h 127.0.0.1 -p 5544 -U postgres polka50
+alembic upgrade head
+python seed.py
+uvicorn app.main:app --port 8000
+
+python measure_auth.py
+python measure_extra.py</code></pre>
+      </div>
+
+      <p><b>Что попробовать:</b> сравнить <code class="inl">sha256</code> токена с базой; повторить refresh старым токеном и увидеть <code class="inl">401</code>; сдвинуть <code class="inl">expires_at</code> в прошлое и проверить, что обмен не работает; вызвать <code class="inl">/auth/logout</code> и убедиться, что cookie удалена ответом, а строка в базе отозвана; попробовать <code class="inl">GET /auth/refresh</code> и получить <code class="inl">405</code>.</p>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 40 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Refresh и настоящий выход.</b> Логин уже выдаёт access; теперь нужен способ жить дольше пятнадцати минут и корректно выходить.</p>
+        <ul class="criteria">
+          <li><code class="inl">app/tokens.py</code>: создание опакового токена (<code class="inl">secrets.token_urlsafe</code>), <code class="inl">sha256</code>-хеш, <code class="inl">issue_refresh_token</code>, <code class="inl">get_active_token</code> (проверка срока и отзыва), <code class="inl">revoke_token</code>.</li>
+          <li>Таблица <code class="inl">refresh_tokens</code> добавлена миграцией <code class="inl">0005_refresh_tokens</code>: <code class="inl">token_hash</code> unique, <code class="inl">expires_at</code>, <code class="inl">revoked_at</code>, <code class="inl">user_id</code> с <code class="inl">ON DELETE CASCADE</code>.</li>
+          <li><code class="inl">POST /auth/refresh</code>: читает cookie, отзывает старый refresh и выдаёт новую пару; повтор старым токеном — <code class="inl">401</code>.</li>
+          <li><code class="inl">POST /auth/logout</code>: отзывает refresh и удаляет cookie (<code class="inl">Max-Age=0</code>), отвечает <code class="inl">204</code>.</li>
+          <li>Cookie: <code class="inl">HttpOnly</code>, <code class="inl">SameSite=lax</code>, <code class="inl">Path=/auth</code>, срок = <code class="inl">REFRESH_TOKEN_TTL</code>; <code class="inl">Secure</code> — <code class="inl">COOKIE_SECURE=true</code> в проде.</li>
+          <li>В БД нет открытых refresh-токенов; в логах и ответах наружу — тоже.</li>
+          <li>Отчёт: сценарий «истёк access → 401 → refresh → 200», повтор старого refresh (<code class="inl">401</code>), выход и <code class="inl">Set-Cookie</code> с флагами.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td><code>POST /auth/token</code> с верными данными</td><td><code>200</code>, <code>expires_in=900</code>, refresh в теле и в <code>Set-Cookie</code></td></tr>
+              <tr><td><code>GET /auth/me</code> с истёкшим access</td><td><code>401</code>, <code>code: unauthorized</code>, <code>WWW-Authenticate: Bearer</code></td></tr>
+              <tr><td><code>POST /auth/refresh</code> с валидной cookie</td><td><code>200</code>, новая пара, старый refresh отозван</td></tr>
+              <tr><td>Повторный <code>POST /auth/refresh</code> старым токеном</td><td><code>401</code>, <code>code: unauthorized</code>, «refresh-токен недействителен»</td></tr>
+              <tr><td><code>POST /auth/logout</code>, затем refresh</td><td><code>204</code> с удалением cookie; refresh — <code>401</code></td></tr>
+              <tr><td><code>GET /auth/refresh</code></td><td><code>405</code></td></tr>
+              <tr><td>Проверка БД</td><td>только <code>sha256</code>-хеши, <code>expires_at</code> ≈ +7 дней, <code>revoked_at</code> после ротации</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <p>Хеширование и выпуск — из раздела «Опаковый токен», отзыв — так:</p>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/tokens.py · проверка и отзыв</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">async def get_active_token(session: AsyncSession, raw: str) -&gt; RefreshTokenRow | None:
+    row = await session.scalar(
+        select(RefreshTokenRow).where(
+            RefreshTokenRow.token_hash == hash_refresh_token(raw)
+        )
+    )
+    if row is None or row.revoked_at is not None:
+        return None
+    if row.expires_at &lt;= datetime.now(UTC):
+        return None
+    return row
+
+
+async def revoke_token(session: AsyncSession, row: RefreshTokenRow) -&gt; None:
+    row.revoked_at = datetime.now(UTC)
+    await session.commit()</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Cookie с флагами</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">response.set_cookie(
+    key="refresh_token",
+    value=raw,
+    max_age=settings.refresh_token_ttl,
+    httponly=True,
+    secure=settings.cookie_secure,   # в проде True
+    samesite="lax",
+    path="/auth",
+)</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Terminal · ревизия 0005</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-bash">$ alembic revision --autogenerate -m "refresh tokens"
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.autogenerate.compare.tables] Detected added table 'refresh_tokens'
+Generating /…/alembic/versions/d080fbddce60_refresh_tokens.py ...  done
+$ alembic upgrade head
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade e93c24ac6b3a -&gt; d080fbddce60, refresh tokens
+$ alembic current
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+d080fbddce60 (head)</code></pre>
+          </div>
+
+          <p>Файл переименовываем в <code class="inl">alembic/versions/0005_refresh_tokens.py</code>; <code class="inl">revision</code> внутри — <code class="inl">d080fbddce60</code>.</p>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">alembic/versions/0005_refresh_tokens.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">def upgrade() -&gt; None:
+    op.create_table(
+        "refresh_tokens",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("user_id", sa.Integer(), nullable=False),
+        sa.Column("token_hash", sa.String(length=64), nullable=False),
+        sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("revoked_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("created_at", sa.DateTime(timezone=True),
+                  server_default=sa.text("now()"), nullable=False),
+        sa.ForeignKeyConstraint(["user_id"], ["users.id"],
+                                name="fk_refresh_tokens_user_id_users",
+                                ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("token_hash"),
+    )</code></pre>
+          </div>
+          <p>Отчёт дополни цифрами из лаборатории: длина токена 64 символа, хеш 64 шестнадцатеричных знака, TTL ≈ 7 дней, <code class="inl">expires_in=900</code>, две строки после сценария — обе отозваны (ротация и выход). Не забудь <code class="inl">alembic upgrade head</code> перед <code class="inl">seed.py</code>.</p>
+        </details>
+      </div>
+    </div>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что идёт не так</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ Refresh в localStorage</div>
+          <div class="error-card__row"><b>Причина:</b> одна XSS-уязвимость — и долгий токен уведён. Он живёт семь дней и не виден серверу до следующего обмена.</div>
+          <div class="error-card__row"><b>Лечение:</b> refresh только в <code class="inl">HttpOnly; Secure; SameSite</code> cookie; access — в памяти, чтобы украденный жил минуты, а не недели.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Токен в базе открытым текстом</div>
+          <div class="error-card__row"><b>Причина:</b> дамп БД или SQL-инъекция отдают готовые refresh-токены; войти можно без пароля. Хуже — утечку не заметят.</div>
+          <div class="error-card__row"><b>Лечение:</b> хранить только <code class="inl">sha256</code>-хеш, искать по нему; сырой токен существует лишь в ответе клиенту и в cookie.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Нет ротации и срока</div>
+          <div class="error-card__row"><b>Причина:</b> «вечный» refresh, который можно обменивать сколько угодно раз. Кража не обнаруживается, выход не закрывает сессию.</div>
+          <div class="error-card__row"><b>Лечение:</b> <code class="inl">expires_at</code> + <code class="inl">revoked_at</code>, ротация при каждом обмене, повтор старого — <code class="inl">401</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Cookie без SameSite и GET-мутация</div>
+          <div class="error-card__row"><b>Причина:</b> чужой сайт отправляет форму на <code class="inl">/auth/refresh</code>, браузер прикладывает cookie — классический CSRF; GET-эндпоинт, меняющий состояние, ещё хуже.</div>
+          <div class="error-card__row"><b>Лечение:</b> <code class="inl">SameSite=lax</code>/<code class="inl">strict</code>, только POST, <code class="inl">405</code> на GET; при необходимости — проверка <code class="inl">Origin</code> или CSRF-токен.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 5 минут · refresh и cookie</div>
+      <ol>
+        <li>Зачем нужен refresh, если есть access?</li>
+        <li>Почему в базе хранят хеш, а не токен?</li>
+        <li>Почему sha256 достаточно, а для пароля — нет?</li>
+        <li>Что происходит со старым refresh при ротации?</li>
+        <li>Что видит клиент при повторе старым refresh?</li>
+        <li>За что отвечает каждый флаг cookie?</li>
+        <li>Почему Logout не отменяет access?</li>
+        <li>Почему refresh — cookie, а access — заголовок?</li>
+      </ol>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>1 — access короткий; refresh позволяет получить новый без пароля. 2 — утечка дампа не должна давать вход; хеш необратим. 3 — токен случайный, энтропии хватает; пароль предсказуем, нужен медленный argon2. 4 — помечается <code class="inl">revoked_at</code>, перестаёт работать. 5 — <code class="inl">401</code>, «refresh-токен недействителен». 6 — HttpOnly: JS не видит; Secure: только HTTPS; SameSite: не уходит с чужих сайтов; Path: только <code class="inl">/auth</code>; Max-Age: срок. 7 — access — JWT, проверяется подписью без базы; логика выхода на него не влияет. 8 — cookie отправляется автоматически (удобно для refresh), заголовок — только вручную и не подделывается чужим сайтом (защита от CSRF).</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>Access — 15 минут и в памяти; refresh — 7 дней и в HttpOnly cookie.</li>
+        <li>Refresh опаковый: <code class="inl">secrets.token_urlsafe(48)</code> → 64 символа; в базе только sha256-хеш.</li>
+        <li>Таблица: <code class="inl">token_hash</code> unique, <code class="inl">expires_at</code>, <code class="inl">revoked_at</code>; «активен» = не истёк и не отозван.</li>
+        <li>Ротация: обмен отзывает старый; повтор старым — <code class="inl">401</code>; выход отзывает refresh и стирает cookie. Два коммита в одной сессии работают, потому что <code class="inl">get_session</code> не держит <code class="inl">begin</code>.</li>
+        <li>Cookie: <code class="inl">HttpOnly; SameSite=lax; Path=/auth</code> и <code class="inl">Secure</code> в проде; access — в памяти, не в localStorage.</li>
+        <li>CSRF: cookie ходит автоматически, поэтому SameSite+POST; GET на refresh — <code class="inl">405</code>.</li>
+        <li>Реальный цикл: истёк access → <code class="inl">401</code> → refresh → <code class="inl">200</code> с новой парой.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 51</div>
+        <p>У «Полки» есть пользователи и настоящий выход. Осталось сделать закладки личными: у ссылки появится владелец, список будет отдавать только своё, а чужой <code class="inl">id</code> — <code class="inl">404</code>, а не <code class="inl">403</code>.</p>
+        <p>Завтра — сборка №6: приватные закладки, владение, тесты на 401/403/404, IDOR и Петля №5.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 50 · «Refresh и выход»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 27. SQLAlchemy 2.0 — Не жди</title>
+<meta name="description" content="SQLAlchemy 2.0: create_engine с psycopg, DeclarativeBase, Mapped и mapped_column, LinkRow и таблица links, create_all, первый insert и select через Session, echo=True и сравнение с SQL руками.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-27.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="День 27. SQLAlchemy 2.0 — Не жди">
+<meta property="og:description" content="SQLAlchemy 2.0: create_engine с psycopg, DeclarativeBase, Mapped и mapped_column, LinkRow и таблица links, create_all, первый insert и select через Session, echo=True и сравнение с SQL руками.">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-27.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="День 27. SQLAlchemy 2.0 — Не жди">
+<meta name="twitter:description" content="SQLAlchemy 2.0: create_engine с psycopg, DeclarativeBase, Mapped и mapped_column, LinkRow и таблица links, create_all, первый insert и select через Session, echo=True и сравнение с SQL руками.">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="day-27" data-part="4">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 27 · SQLAlchemy 2.0</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>27</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 27 · Часть IV. Данные</div>
+      <h1>SQLAlchemy 2.0</h1>
+      <p class="dayhead__lead">Вчера мы писали SQL руками: каждая строка запроса — вслух, каждая опечатка — в консоль. Сегодня класс Python станет таблицей, а обычные операции — запросами. Но SQL никуда не денется: мы будем смотреть на него через <code class="inl">echo=True</code>.</p>
+      <div class="meta">
+        <span class="chip">⏱ 30–35 минут · урок</span>
+        <span class="chip">🧬 SQLAlchemy 2.1</span>
+        <span class="chip">🧪 Session и echo</span>
+        <span class="chip">🎯 задача: LinkRow</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Вчера я научился говорить с кладовщиком на его языке: «положи на полку, найди по номеру». Получается, но медленно и с ошибками в каждом слове.</p>
+        <p>Сегодня беру переводчика. Я говорю по-питоновски: «вот объект, сохрани», а переводчик сам составляет фразу для кладовщика. И показывает, что именно сказал.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Три вопроса из дня 26. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Что записывает <code class="inl">\d+ links</code> в строке <code>Default</code> для <code>id</code>? <details><summary>Показать ответ</summary><p><code>nextval('links_id_seq'::regclass)</code> — значение берётся из последовательности, поэтому номер выдаёт сервер.</p></details></li>
+        <li>Что делает <code class="inl">BEGIN</code> … <code class="inl">ROLLBACK</code> в psql? <details><summary>Показать ответ</summary><p>Начинает транзакцию и отменяет все изменения в ней. Данные возвращаются к состоянию до <code class="inl">BEGIN</code>.</p></details></li>
+        <li>Чем <code class="inl">timestamptz</code> отличается от <code class="inl">timestamp</code>? <details><summary>Показать ответ</summary><p><code>timestamptz</code> хранит момент времени с учётом зоны: значение приводится к UTC и показывает один и тот же момент в любой зоне.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="why">
+      <div class="kicker">Зачем</div>
+      <h2 class="h2"><span class="badge">🧬</span>Переводчик между Python и SQL</h2>
+      <p>Ручной SQL работает, но у него есть цена. Приходится помнить имена колонок, типы, порядок параметров и не забывать про кавычки. Каждая новая выборка — новая строка текста, и опечатку поймает только база в момент выполнения.</p>
+      <p>ORM (object-relational mapping) связывает класс Python с таблицей, а атрибуты класса — с колонками. Ты создаёшь объект и говоришь «сохрани»; библиотека составляет <code class="inl">INSERT</code> с правильными параметрами. Это не «магия вместо SQL»: SQL всё равно генерируется, и его полезно видеть.</p>
+
+      <div class="term">
+        <div class="term__word">ORM</div>
+        <p>Object-relational mapping — слой, который отображает классы и объекты Python на таблицы и строки базы. В Python самая известная библиотека так и называется — SQLAlchemy.</p>
+        <p class="term__example">Переводчик на переговорах: ты говоришь на своём языке, кладовщик — на SQL.</p>
+      </div>
+
+      <p>SQLAlchemy 2.0 — новый стиль: вместо старых <code class="inl">Column</code> и <code class="inl">declarative_base()</code> теперь аннотации типов <code class="inl">Mapped</code> и класс <code class="inl">DeclarativeBase</code>. Код читается как обычный Python, а типы работают в редакторе и в mypy.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Версии, с которыми всё снято</div>
+        <p>SQLAlchemy <b>2.1.9</b>, psycopg <b>3.3.9</b>, Alembic <b>1.20.1</b>, asyncpg <b>0.32.0</b>, Python <b>3.15.2</b>. Движок синхронный — на <code class="inl">psycopg</code>; на дне 29 переедем на <code class="inl">asyncpg</code> и <code class="inl">create_async_engine</code>.</p>
+      </div>
+
+      <p>Сегодня два новых файла в проекте: <code class="inl">app/orm.py</code> с моделью и <code class="inl">app/db.py</code> с движком. Имена зафиксированы каноном части IV, чтобы дни 26–36 собирались в один проект, а не в набор разных примеров.</p>
+    </section>
+
+    <section class="section" id="orm">
+      <div class="kicker">Модель</div>
+      <h2 class="h2"><span class="badge">🏗️</span>app/orm.py: Base и LinkRow</h2>
+      <p>Модель описывает таблицу в терминах Python. Пока у нас одна сущность — ссылка, таблица <code class="inl">links</code>. Поля ровно те же, что вчера в DDL.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/orm.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from datetime import datetime
+
+from sqlalchemy import DateTime, Text, false, func
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class LinkRow(Base):
+    __tablename__ = "links"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    url: Mapped[str] = mapped_column(Text, unique=True)
+    title: Mapped[str] = mapped_column(Text)
+    description: Mapped[str | None] = mapped_column(Text, default=None)
+    is_public: Mapped[bool] = mapped_column(default=False, server_default=false())
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )</code></pre>
+      </div>
+
+      <div class="term">
+        <div class="term__word">Модель</div>
+        <p>Класс, который описывает таблицу: имя таблицы в <code class="inl">__tablename__</code>, колонки — атрибутами с типами. По модели SQLAlchemy строит SQL и создаёт DDL.</p>
+        <p class="term__example">Чертёж полки: пока не сама полка, но по нему её собирают одинаково.</p>
+      </div>
+
+      <p>Разберём строки. <code class="inl">Base</code> — общий предок всех моделей; через него SQLAlchemy собирает метаданные (список таблиц). <code class="inl">Mapped[int]</code> — и аннотация Python, и указание ORM «это колонка целого». <code class="inl">Mapped[str | None]</code> — та же запись, что «NULL разрешён».</p>
+      <p>Сравни с вчерашним DDL: <code class="inl">serial primary key</code> соответствует <code class="inl">primary_key=True</code> с типом <code class="inl">int</code>; <code class="inl">text not null</code> — <code class="inl">Mapped[str]</code>; <code class="inl">boolean not null default false</code> — <code class="inl">Mapped[bool]</code> плюс <code class="inl">default</code> и <code class="inl">server_default</code>. Это не два разных мира: одна и та же схема, записанная дважды.</p>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>В DDL дня 26</th><th>В модели дня 27</th></tr></thead>
+          <tbody>
+            <tr><td><code>serial primary key</code></td><td><code>Mapped[int]</code> + <code>primary_key=True</code></td></tr>
+            <tr><td><code>url text not null unique</code></td><td><code>Mapped[str]</code> + <code>Text</code> + <code>unique=True</code></td></tr>
+            <tr><td><code>description text</code></td><td><code>Mapped[str | None]</code></td></tr>
+            <tr><td><code>is_public boolean not null default false</code></td><td><code>default=False</code> + <code>server_default=false()</code></td></tr>
+            <tr><td><code>created_at timestamptz default now()</code></td><td><code>DateTime(timezone=True)</code> + <code>func.now()</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Зачем два дефолта у <code class="inl">is_public</code>? <code class="inl">default=False</code> подставляет значение в Python до <code class="inl">INSERT</code>, а <code class="inl">server_default=false()</code> записывает <code>DEFAULT false</code> в саму таблицу — на случай, если строку вставят из psql, мимо ORM. Хорошая привычка: правило живёт в базе, а не только в коде.</p>
+
+      <p>Имя класса — <code class="inl">LinkRow</code>: «строка таблицы links». Позже появится отдельная Pydantic-схема <code class="inl">LinkRead</code> для ответа API. Это разные роли: ORM-модель знает про базу, схема — про JSON. Разведём их на дне 30.</p>
+    </section>
+
+    <section class="section" id="engine">
+      <div class="kicker">Подключение</div>
+      <h2 class="h2"><span class="badge">🔌</span>app/db.py: движок и адрес базы</h2>
+      <p>Движок (engine) знает, к какой базе подключаться и через какой драйвер. Он держит пул соединений и умеет открывать транзакции. Создаётся один раз на процесс.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">.env</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">DATABASE_URL=postgresql+psycopg://postgres@127.0.0.1:5544/polka</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/db.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from sqlalchemy import create_engine
+
+from app.settings import get_settings
+
+engine = create_engine(get_settings().database_url, echo=True)</code></pre>
+      </div>
+
+      <p>В <code class="inl">app/settings.py</code> добавляется одно поле:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/settings.py · фрагмент</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">class Settings(BaseSettings):
+    # ... остальные поля
+    database_url: str = "postgresql+psycopg://postgres@127.0.0.1:5544/polka"</code></pre>
+      </div>
+
+      <p>Дефолт здесь учебный: пока проект живёт на одной машине, удобно запускать без настройки. В дне 47 мы его уберём — адрес станет обязательным, и приложение будет падать на старте с понятной ошибкой, а не молча ходить в локальную базу на чужом сервере.</p>
+
+      <div class="term">
+        <div class="term__word">Engine</div>
+        <p>Объект, который управляет подключениями к базе: адрес, драйвер, пул соединений. Через него SQLAlchemy отправляет SQL.</p>
+        <p class="term__example">Телефонный коммутатор к складу: держит линии и соединяет с кладовщиком.</p>
+      </div>
+
+      <div class="term">
+        <div class="term__word">Драйвер</div>
+        <p>Библиотека, которая реально говорит с базой по протоколу. В строке подключения — часть после <code class="inl">+</code>: <code class="inl">postgresql+psycopg</code> использует psycopg.</p>
+        <p class="term__example">Переводчик конкретного диалекта: один знает технический, другой — литературный.</p>
+      </div>
+
+      <p>В SQLAlchemy 2.1 голый <code class="inl">postgresql://</code> уже по умолчанию означает psycopg 3, но писать драйвер явно полезно: читатель сразу видит, что именно установлено. <code class="inl">echo=True</code> включает журнал SQL в лог — учебный режим: в приложении его выключают, в async-движке дня 30 он уже <code class="inl">False</code>.</p>
+    </section>
+
+    <section class="section" id="createall">
+      <div class="kicker">Таблица</div>
+      <h2 class="h2"><span class="badge">📐</span>create_all: DDL из модели</h2>
+      <p>Первый полезный трюк: по моделям можно создать таблицы, не открывая psql. <code class="inl">Base.metadata.create_all(engine)</code> проходит по всем моделям и создаёт недостающие таблицы.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">python probe.py</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · фрагмент</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">INFO sqlalchemy.engine.Engine
+CREATE TABLE links (
+	id SERIAL NOT NULL,
+	url TEXT NOT NULL,
+	title TEXT NOT NULL,
+	description TEXT,
+	is_public BOOLEAN DEFAULT false NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	PRIMARY KEY (id),
+	UNIQUE (url)
+)</code></pre>
+      </div>
+
+      <p>Тот же DDL, что мы писали руками. Только теперь его источник — класс. Ошибка в модели сразу видна в SQL-логе: <code class="inl">id SERIAL</code>, <code class="inl">TEXT</code>, <code class="inl">TIMESTAMP WITH TIME ZONE</code>, <code class="inl">DEFAULT false</code>.</p>
+
+      <p>Запустим ещё раз. <code class="inl">create_all</code> сначала спрашивает у базы, какие таблицы уже есть, и не создаёт существующую заново:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · фрагмент</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">INFO sqlalchemy.engine.Engine SELECT pg_catalog.pg_class.relname
+FROM pg_catalog.pg_class ...
+INFO sqlalchemy.engine.Engine COMMIT
+create_all готов</code></pre>
+      </div>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ create_all не меняет готовую таблицу</div>
+        <p>Добавил колонку в модель — <code class="inl">create_all</code> её не создаст. Он умеет только «создать отсутствующее», а не «привести к модели». Для изменений схемы нужны миграции — это день 33.</p>
+      </div>
+
+      <p>Вчерашнюю таблицу я удалил, чтобы увидеть этот DDL своими глазами. Если у тебя она уже есть, <code class="inl">create_all</code> ничего не сделает — и это нормально. В проекте с миграциями его вообще не вызывают в бою.</p>
+    </section>
+
+    <section class="section" id="session">
+      <div class="kicker">Данные</div>
+      <h2 class="h2"><span class="badge">✍️</span>Первый insert и select через Session</h2>
+      <p>С таблицей можно работать через объект <code class="inl">Session</code>. Он берёт соединение из пула, накапливает изменения и фиксирует их по <code class="inl">commit()</code>.</p>
+
+      <div class="term">
+        <div class="term__word">Session</div>
+        <p>Рабочая сессия с базой: через неё добавляют и находят объекты, она управляет транзакцией и кэшем объектов. Создаётся на одну операцию или запрос.</p>
+        <p class="term__example">Сменка с блокнотом: записываешь заказы, в конце смены сдаёшь их кладовщику.</p>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">probe.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.db import engine
+from app.orm import Base, LinkRow
+
+Base.metadata.create_all(engine)
+
+with Session(engine) as session:
+    session.add(LinkRow(url="https://fastapi.tiangolo.com/", title="FastAPI"))
+    session.commit()
+
+with Session(engine) as session:
+    rows = session.scalars(select(LinkRow)).all()
+    for row in rows:
+        print(row.id, row.title, row.created_at)</code></pre>
+      </div>
+
+      <p>Обрати внимание: про SQL в коде ни слова. <code class="inl">LinkRow(...)</code> — обычный объект, <code class="inl">session.add</code> — «положи в сессию», <code class="inl">commit</code> — «сохрани». А вот что SQLAlchemy сделал на самом деле:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · фрагмент</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">INFO sqlalchemy.engine.Engine INSERT INTO links (url, title, description, is_public)
+VALUES (%(url)s::VARCHAR, %(title)s::VARCHAR, %(description)s::VARCHAR, %(is_public)s)
+RETURNING links.id, links.created_at
+INFO sqlalchemy.engine.Engine [generated in 0.00007s]
+{'url': 'https://fastapi.tiangolo.com/', 'title': 'FastAPI', 'description': None, 'is_public': False}</code></pre>
+      </div>
+
+      <p>Вот он, «спрятанный» SQL. <code class="inl">INSERT</code> с параметрами вместо подстановки строк — защита от SQL-инъекций. <code class="inl">RETURNING</code> забирает сгенерированные базой <code class="inl">id</code> и <code class="inl">created_at</code> тем же запросом: после <code class="inl">commit</code> они уже есть у Python-объекта.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · фрагмент</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">INFO sqlalchemy.engine.Engine SELECT links.id, links.url, links.title, links.description, links.is_public, links.created_at
+FROM links
+1 FastAPI 2026-12-01 21:40:32.810654+03:00</code></pre>
+      </div>
+
+      <p><code class="inl">select(LinkRow)</code> превратился в <code class="inl">SELECT</code> со списком колонок. <code class="inl">scalars()</code> говорит: «верни объекты, а не строки результата». <code class="inl">.all()</code> выполняет запрос и отдаёт список.</p>
+
+      <p>Проверим глазами psql, что данные действительно в базе:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">psql</span><span class="codecard__badge">text</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">polka=# SELECT id, title, is_public, created_at FROM links ORDER BY id;
+ id |  title  | is_public |          created_at
+----+---------+-----------+-------------------------------
+  1 | FastAPI | f         | 2026-12-01 21:40:32.810654+03
+  2 | Python  | f         | 2026-12-01 21:41:23.742217+03
+(2 rows)</code></pre>
+      </div>
+
+      <p>Две строки потому, что вторую ссылку мы добавили тем же способом, только другим скриптом. ORM ничего не «хранит у себя» — он отправил SQL, а psql видит результат.</p>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Задача</th><th>SQL руками</th><th>ORM</th></tr></thead>
+          <tbody>
+            <tr><td>Создать строку</td><td><code>INSERT INTO links (...) VALUES (...)</code></td><td><code>session.add(LinkRow(...))</code> + <code>commit()</code></td></tr>
+            <tr><td>Прочитать все</td><td><code>SELECT id, url, ... FROM links</code></td><td><code>session.scalars(select(LinkRow))</code></td></tr>
+            <tr><td>Понять структуру</td><td><code>\d+ links</code></td><td>класс <code>LinkRow</code></td></tr>
+            <tr><td>Поймать опечатку</td><td>после запуска</td><td>в редакторе и в типах</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Теперь важно понять, где ORM кончается. Короткоживущая сессия на операцию — упрощение: в приложении сессия живёт в рамках запроса, а коммит и откат станут отдельной темой в дне 28. А на дне 29 движок станет асинхронным, и все эти <code class="inl">await session.execute(...)</code> поменяют форму.</p>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Лаборатория</div>
+      <h2 class="h2"><span class="badge">🧪</span>Две ссылки через ORM</h2>
+      <p>Добавь в <code class="inl">probe.py</code> вторую вставку и выборку с сортировкой. Посмотри в лог: сколько запросов ушло в базу и какие. Потом проверь те же строки в psql.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">python probe2.py
+psql -h 127.0.0.1 -p 5544 -U postgres -d polka \
+  -c "SELECT id, title FROM links ORDER BY id;"</code></pre>
+      </div>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Что проверить</th><th>Ожидание</th></tr></thead>
+          <tbody>
+            <tr><td>Лог <code>create_all</code> на пустой базе</td><td>Один <code>CREATE TABLE</code> и <code>COMMIT</code></td></tr>
+            <tr><td>Повторный <code>create_all</code></td><td>Только проверка таблиц, без DDL</td></tr>
+            <tr><td>Лог вставки</td><td><code>INSERT ... RETURNING id, created_at</code></td></tr>
+            <tr><td>Строки в psql</td><td>Те же, что напечатал Python</td></tr>
+            <tr><td>Смена модели без миграции</td><td>Колонка в базе не появится</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что ломается на первом подключении</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ OperationalError: database "polkaa" does not exist</div>
+          <div class="error-card__row"><b>Причина:</b> в <code class="inl">DATABASE_URL</code> опечатка в имени базы или база ещё не создана.</div>
+          <div class="error-card__row"><b>Лечение:</b> <code class="inl">\l</code> в psql или <code class="inl">createdb ... polka</code>. Строку подключения проверить до запуска скрипта.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ ProgrammingError: column links.notes does not exist</div>
+          <div class="error-card__row"><b>Причина:</b> колонку добавили только в модель. <code class="inl">create_all</code> не меняет существующую таблицу.</div>
+          <div class="error-card__row"><b>Лечение:</b> для опыта пересоздать таблицу, в проекте — миграция (день 33). <code class="inl">create_all</code> — только для пустой базы.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ MissingGreenlet: greenlet_spawn has not been called</div>
+          <div class="error-card__row"><b>Причина:</b> в синхронный <code class="inl">create_engine</code> подставили асинхронный драйвер <code class="inl">asyncpg</code>. Он умеет только <code class="inl">await</code>.</div>
+          <div class="error-card__row"><b>Лечение:</b> для синхронного движка <code class="inl">postgresql+psycopg</code>, для асинхронного — <code class="inl">create_async_engine</code> и <code class="inl">asyncpg</code>. Это день 29.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Connection refused при создании engine</div>
+          <div class="error-card__row"><b>Причина:</b> Postgres не запущен или порт в строке подключения не тот.</div>
+          <div class="error-card__row"><b>Лечение:</b> <code class="inl">pg_ctl -D /tmp/pg-a status</code>, затем <code class="inl">start</code> с <code class="inl">-p 5544</code>. Проверить <code class="inl">psql</code> тем же адресом.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 25 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Переведи таблицу links на ORM.</b> Создай <code class="inl">app/orm.py</code> с <code class="inl">Base</code> и <code class="inl">LinkRow</code>, подключи <code class="inl">app/db.py</code> к базе из дня 26, создай таблицу через <code class="inl">create_all</code> и вставь две ссылки через <code class="inl">Session</code>.</p>
+        <ul class="criteria">
+          <li>В <code class="inl">app/orm.py</code> — <code class="inl">Base(DeclarativeBase)</code> и <code class="inl">LinkRow</code> с <code class="inl">__tablename__ = "links"</code>.</li>
+          <li>Поля совпадают с каноном: <code class="inl">id</code>, <code class="inl">url</code> (unique), <code class="inl">title</code>, <code class="inl">description</code>, <code class="inl">is_public</code>, <code class="inl">created_at</code>.</li>
+          <li><code class="inl">DATABASE_URL</code> берётся из настроек, а не хардкодится в скрипте.</li>
+          <li>В базе появились две строки, <code>id</code> и <code>created_at</code> выдала база.</li>
+          <li>В логе видно <code>CREATE TABLE</code>, <code>INSERT</code> и <code>SELECT</code>.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>Первый запуск на пустой базе</td><td>Появляется таблица <code>links</code></td></tr>
+              <tr><td>Второй запуск</td><td>Таблица не пересоздаётся</td></tr>
+              <tr><td><code>SELECT</code> через <code>session.scalars</code></td><td>Две модели со всеми полями</td></tr>
+              <tr><td>Тот же <code>url</code> ещё раз</td><td>Ошибка unique constraint</td></tr>
+              <tr><td>Проверка в psql</td><td>Строки видны, типы совпадают</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/orm.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">from datetime import datetime
+
+from sqlalchemy import DateTime, Text, false, func
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class LinkRow(Base):
+    __tablename__ = "links"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    url: Mapped[str] = mapped_column(Text, unique=True)
+    title: Mapped[str] = mapped_column(Text)
+    description: Mapped[str | None] = mapped_column(Text, default=None)
+    is_public: Mapped[bool] = mapped_column(default=False, server_default=false())
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">probe.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.db import engine
+from app.orm import LinkRow
+
+with Session(engine) as session:
+    session.add(LinkRow(url="https://fastapi.tiangolo.com/", title="FastAPI"))
+    session.add(LinkRow(url="https://www.python.org/", title="Python"))
+    session.commit()
+
+with Session(engine) as session:
+    rows = session.scalars(select(LinkRow).order_by(LinkRow.id)).all()
+    for row in rows:
+        print(row.id, row.title)</code></pre>
+          </div>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text">1 FastAPI
+2 Python</code></pre>
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 4 минуты · модель и сессия</div>
+      <p>По памяти: объяви класс, который станет таблицей <code class="inl">links</code>; создай движок из строки подключения; вставь строку и прочитай все строки. Назови, какие SQL-запросы при этом уйдут в базу.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>Наследник <code class="inl">Base(DeclarativeBase)</code> с <code class="inl">__tablename__</code> и <code class="inl">Mapped</code>-полями; <code class="inl">create_engine(url)</code>; <code class="inl">Session(engine)</code>, <code class="inl">session.add(...)</code>, <code class="inl">session.commit()</code> → <code class="inl">INSERT ... RETURNING</code>; <code class="inl">session.scalars(select(LinkRow))</code> → <code class="inl">SELECT</code>.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>ORM связывает класс с таблицей, а атрибуты — с колонками; SQL генерируется, а не исчезает.</li>
+        <li><code class="inl">Base(DeclarativeBase)</code> + <code class="inl">Mapped</code> + <code class="inl">mapped_column</code> — стиль SQLAlchemy 2.0.</li>
+        <li><code class="inl">engine</code> создаётся из строки подключения; драйвер указывается после <code class="inl">+</code>.</li>
+        <li><code class="inl">create_all</code> создаёт недостающие таблицы, но не меняет существующие.</li>
+        <li><code class="inl">Session</code> копит изменения, <code class="inl">commit()</code> фиксирует; <code class="inl">echo=True</code> показывает SQL.</li>
+        <li><code class="inl">insert ... returning</code> и <code class="inl">select</code> — те же запросы, что в psql, только с параметрами.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 28</div>
+        <p>Переводчик работает, заказы уходят и возвращаются. Но я заметил странное: передал заказ, а кладовщик унёс его на склад только после отдельного «подтверждаю».</p>
+        <p>Завтра разберём эту смену целиком: что копится в сессии, когда она «грязная», что делает коммит и почему объект после него может снова сходить в базу.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 27 · «SQLAlchemy 2.0»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

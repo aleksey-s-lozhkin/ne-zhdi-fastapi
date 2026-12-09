@@ -1,0 +1,666 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 10. Блокирующий код — Не жди</title>
+<meta name="description" content="time.sleep и requests внутри async def останавливают весь event loop: замеры, asyncio.to_thread, GIL, CPU-bound в ProcessPoolExecutor и как поймать блокировку через дебаг-режим asyncio.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-10.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="День 10. Блокирующий код — Не жди">
+<meta property="og:description" content="time.sleep и requests внутри async def останавливают весь event loop: замеры, asyncio.to_thread, GIL, CPU-bound в ProcessPoolExecutor и как поймать блокировку через дебаг-режим asyncio.">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-10.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="День 10. Блокирующий код — Не жди">
+<meta name="twitter:description" content="time.sleep и requests внутри async def останавливают весь event loop: замеры, asyncio.to_thread, GIL, CPU-bound в ProcessPoolExecutor и как поймать блокировку через дебаг-режим asyncio.">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="day-10" data-part="2">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 10 · блокирующий код</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>10</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 10 · Часть II. Асинхронность</div>
+      <h1>Блокирующий код</h1>
+      <p class="dayhead__lead">Восемь дней мы повторяли: пока одна задача ждёт, другие работают. Это правда ровно до первой строки, которая не умеет ждать. Сегодня — как одна <code class="inl">time.sleep</code> превращает весь асинхронный код в очередь, почему потоки не всегда спасают и как поймать такую строку в своём проекте.</p>
+      <div class="meta">
+        <span class="chip">⏱ 35–40 минут · урок</span>
+        <span class="chip">🧱 блокировка loop</span>
+        <span class="chip">🧵 to_thread и процессы</span>
+        <span class="chip">🔍 дебаг-режим</span>
+        <span class="chip">🎯 задача «Полки»</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>У меня одна кухня и один повар. Восемь щупалец носят заказы, но готовит всё равно он один. Пока повар режет морковку — работа идёт, все ждут пару секунд.</p>
+        <p>А теперь представь, что он сам пошёл в магазин за морковкой. Стоит в очереди, а кухня стоит вместе с ним. Вот это и есть блокирующий вызов: loop не ждёт — он занят.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Три вопроса из последних дней. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Что делает <code class="inl">asyncio.sleep(1)</code>, пока корутина спит? <details><summary>Показать ответ</summary><p>Отдаёт управление loop. Корутина приостановлена, поток свободен, loop запускает другие готовые задачи. Ровно поэтому три <code class="inl">sleep(1)</code> через <code class="inl">gather</code> занимают около секунды, а не три.</p></details></li>
+        <li>В каком порядке <code class="inl">gather</code> возвращает результаты? <details><summary>Показать ответ</summary><p>В порядке аргументов, а не в порядке завершения. Быстрая задача не перескакивает вперёд медленной.</p></details></li>
+        <li>Что произойдёт, если внутри <code class="inl">async def</code> вызвать обычный <code class="inl">requests.get</code>? <details><summary>Показать ответ</summary><p>Запрос выполнится, но поток будет занят ожиданием ответа. Event loop не сможет запустить другие задачи, пока запрос не вернётся. Почему так и как это лечить — тема дня.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="block">
+      <div class="kicker">Что это</div>
+      <h2 class="h2"><span class="badge">🧵</span>Один поток на всех</h2>
+      <p>Event loop работает в одном потоке. Задачи не выполняются одновременно: loop берёт готовую задачу, гоняет её код до ближайшего <code class="inl">await</code>, на <code class="inl">await</code> откладывает и берёт следующую. Вся конкурентность держится на одном правиле: между двумя <code class="inl">await</code> задача обязана вернуть управление.</p>
+      <p>Блокирующий вызов это правило нарушает. Он сам не отдаёт управление и не даёт loop забрать поток обратно: пока функция не закончила, следующая задача не начнётся. Это касается любого ожидания, которое умеет только «стоять»: <code class="inl">time.sleep</code>, <code class="inl">requests.get</code>, чтение файла, <code class="inl">input()</code>.</p>
+
+      <div class="term">
+        <div class="term__word">Блокирующий вызов</div>
+        <p>Вызов, который занимает поток до своего завершения и не отдаёт управление event loop. Для асинхронного кода он опасен не тем, что медленный, а тем, что во время него останавливается весь loop.</p>
+        <p class="term__example"><code class="inl">time.sleep(1)</code> — спит поток, а не корутина. <code class="inl">await asyncio.sleep(1)</code> — спит корутина, поток свободен.</p>
+      </div>
+
+      <p>Коварство в том, что такой вызов не выдаёт себя. Он не падает, не печатает предупреждение, код выглядит асинхронным: <code class="inl">async def</code>, внутри <code class="inl">await</code>, всё как в учебнике. Но в один момент все остальные задачи замирают, и это видно только по времени.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Почему это не баг asyncio</div>
+        <p>Один поток не может одновременно спать в <code class="inl">time.sleep</code> и выполнять другой код. Асинхронность — не многопоточность: она умеет ждать несколько ожиданий сразу, только если каждое ожидание умеет быть приостановленным. Блокирующий вызов такого умения не имеет.</p>
+      </div>
+    </section>
+
+    <section class="section" id="measure">
+      <div class="kicker">Замер</div>
+      <h2 class="h2"><span class="badge">📏</span>Секунда, которую почувствовали все</h2>
+      <p>Проверим на трёх задачах. Первая спит секунду через <code class="inl">time.sleep</code> — с ошибкой. Вторая должна проспать <code class="inl">asyncio.sleep(0.2)</code>. Третья — тикер, который каждые 0.1 с печатает, что жив. Запускаем всё через <code class="inl">gather</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">block.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+import time
+
+START = time.perf_counter()
+
+def now():
+    return time.perf_counter() - START
+
+async def blocking():
+    time.sleep(1.0)
+    print(f"{now():.2f} с: blocking закончила")
+
+async def quick():
+    print(f"{now():.2f} с: quick стартовала")
+    await asyncio.sleep(0.2)
+    print(f"{now():.2f} с: quick закончила")
+
+async def ticker():
+    for _ in range(3):
+        await asyncio.sleep(0.1)
+        print(f"{now():.2f} с: tick")
+
+async def main():
+    await asyncio.gather(blocking(), quick(), ticker())
+    print(f"{now():.2f} с: всё закончилось")
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <p>Запускаем на Python 3.15.2:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">1.01 с: blocking закончила
+1.01 с: quick стартовала
+1.11 с: tick
+1.21 с: quick закончила
+1.21 с: tick
+1.31 с: tick
+1.31 с: всё закончилось</code></pre>
+      </div>
+
+      <p>Читай вывод по строкам. Тикер должен был напечатать <code class="inl">tick</code> на 0.10, 0.20 и 0.30 — все три прилетели после секунды, скопом. Быстрая задача должна была закончиться на 0.20, а реально закончилась на 1.21. Даже стартовала она только на 1.01: пока <code class="inl">blocking</code> спал, loop не запускал никого.</p>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Событие</th><th>Когда должно было</th><th>Когда случилось</th></tr></thead>
+          <tbody>
+            <tr><td>quick закончила</td><td>0.20 с</td><td>1.21 с</td></tr>
+            <tr><td>третий tick</td><td>0.30 с</td><td>1.31 с</td></tr>
+            <tr><td>всё закончилось</td><td>1.00 с</td><td>1.31 с</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Потеря небольшая: 0.3 секунды. Но она одинакова для всех задач, которые стояли в очереди. В сервисе, где таких задач десятки, сон на секунду означает, что на эту секунду очередь не обслуживается ни для кого.</p>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ gather не спасает от блокировки</div>
+        <p><code>gather</code> умеет запускать задачи вместе, но не умеет отбирать поток у задачи, которая села в <code class="inl">time.sleep</code>. Блокирующий вызов внутри корутины он не превращает в асинхронный — он лишь собирает результат в нужном порядке, когда очередь дойдёт.</p>
+      </div>
+
+      <figure class="art">
+        <img src="assets/maps/blocking-loop.svg" alt="Схема: слева time.sleep в async def занимает единственный поток, и задачи B и C стоят; справа await asyncio.to_thread уводит сон в отдельный поток пула, loop свободен и выполняет B и C" width="1000" height="600" loading="lazy">
+        <figcaption>Слева блокирующий вызов держит единственный поток — очередь стоит. Справа тот же сон уведён в поток пула, и loop продолжает раздавать задачи.</figcaption>
+      </figure>
+    </section>
+
+    <section class="section" id="to-thread">
+      <div class="kicker">Лечение</div>
+      <h2 class="h2"><span class="badge">🧵</span>to_thread: отправить блокировку в поток</h2>
+      <p>Если функция не умеет ждать асинхронно, её место — в отдельном потоке. Event loop останется в главном потоке и продолжит работать, а ожидание будет занимать другой поток. В стандартной библиотеке для этого есть <code class="inl">asyncio.to_thread</code>.</p>
+
+      <div class="term">
+        <div class="term__word">asyncio.to_thread</div>
+        <p>Функция, которая запускает синхронную функцию в отдельном потоке и позволяет ждать её результат через <code class="inl">await</code>, не блокируя event loop. Внутри используется пул потоков (thread pool).</p>
+        <p class="term__example"><code class="inl">await asyncio.to_thread(time.sleep, 1.0)</code> — спит поток, а loop в это время обслуживает другие задачи.</p>
+      </div>
+
+      <p>Меняем одну строку и запускаем тот же сценарий:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">block.py · исправленный</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">async def blocking():
+    await asyncio.to_thread(time.sleep, 1.0)
+    print(f"{now():.2f} с: blocking закончила")</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">0.00 с: quick стартовала
+0.10 с: tick
+0.20 с: quick закончила
+0.20 с: tick
+0.30 с: tick
+1.01 с: blocking закончила
+1.01 с: всё закончилось</code></pre>
+      </div>
+
+      <p>Картина перевернулась: тикер тикает по расписанию, быстрая задача укладывается в свои 0.20, и всё заканчивается через 1.01 вместо 1.31. Тяжёлое ожидание никуда не делось — оно честно длится секунду, — но перестало держать кухню.</p>
+
+      <p>Это спасает, только когда блокировка занимает заметное время. Короткое чтение конфига на 2 миллисекунды можно оставить как есть: накладные расходы на поток окажутся больше выигрыша. Ориентир — десятки миллисекунд и больше, плюс признак, что во время вызова другим задачам есть что делать.</p>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Способ</th><th>Как выглядит</th><th>Когда выбирать</th></tr></thead>
+          <tbody>
+            <tr><td><b>to_thread</b></td><td><code>await asyncio.to_thread(func, ...)</code></td><td>Синхронная библиотека, которую нельзя переписать</td></tr>
+            <tr><td><b>run_in_executor</b></td><td><code>loop.run_in_executor(None, func, ...)</code></td><td>То же самое, но старее и многословнее</td></tr>
+            <tr><td><b>async-клиент</b></td><td><code>await client.get(url)</code></td><td>Есть выбор: httpx, aiohttp и другие</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="note">
+        <div class="callout__title">🧭 Если твой конспект был на aiohttp</div>
+        <p>В исходном материале HTTP-клиент — <code class="inl">aiohttp</code>. Модель у него та же: сессия живёт долго, запрос — <code class="inl">await</code>, ответ читается отдельным <code class="inl">await</code>. Отличается лишь форма записи: в <code class="inl">aiohttp</code> ответ приходит контекстным менеджером и читается через <code class="inl">await resp.text()</code>, в <code class="inl">httpx</code> — сразу объектом <code class="inl">Response</code> с готовым <code class="inl">.text</code>.</p>
+        <p>Курс дальше пользуется <code class="inl">httpx</code>: у него один интерфейс для синхронного и асинхронного кода, удобный <code class="inl">AsyncClient</code> и те же таймауты/лимиты, которые понадобятся сервису в части V. Встретив в чужом коде <code class="inl">aiohttp</code>, читай его по этой же схеме — удивляться нечему.</p>
+      </div>
+
+      <p>Особенно наглядно это выглядит на запросах. Возьмём три URL, которые отвечают примерно за секунду, и обернём каждый <code class="inl">requests.get</code> в <code class="inl">async def</code>. Наивная версия выглядит асинхронной, но <code class="inl">gather</code> выстроит запросы в очередь.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">req_async.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+import time
+
+import requests
+
+URLS = [f"https://httpbin.org/delay/1?i={i}" for i in (1, 2, 3)]
+START = time.perf_counter()
+
+def now():
+    return time.perf_counter() - START
+
+async def fetch(url):
+    response = requests.get(url, timeout=10)   # блокирующий вызов
+    print(f"{now():.2f} с: {url} → {response.status_code}")
+
+async def main():
+    await asyncio.gather(*(fetch(url) for url in URLS))
+    print(f"всего: {now():.2f} с")
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">1.56 с: https://httpbin.org/delay/1?i=1 → 200
+3.23 с: https://httpbin.org/delay/1?i=2 → 200
+4.89 с: https://httpbin.org/delay/1?i=3 → 200
+всего: 4.89 с</code></pre>
+      </div>
+
+      <p>4.89 секунды — сумма, а не максимум. Запросы честно шли по очереди, будто никакого <code class="inl">gather</code> не было. С <code class="inl">to_thread</code> тот же файл даёт другую картину:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">req_async.py · с to_thread</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">async def fetch(url):
+    response = await asyncio.to_thread(requests.get, url, timeout=10)
+    print(f"{now():.2f} с: {url} → {response.status_code}")</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">1.57 с: https://httpbin.org/delay/1?i=1 → 200
+1.57 с: https://httpbin.org/delay/1?i=3 → 200
+4.18 с: https://httpbin.org/delay/1?i=2 → 200
+всего: 4.18 с</code></pre>
+      </div>
+
+      <p>В этом прогоне httpbin задержал второй запрос: сервер сам решает, когда ответить, и на общий результат влияет его очередь. В удачных прогонах на этой машине выходило 1.68 с — втрое быстрее синхронного варианта. Запомни главное: <code class="inl">to_thread</code> вернул <code class="inl">gather</code> возможность запускать запросы вместе, и числа будут плавать вместе с сетью.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 to_thread — не лучший путь, а аварийный выход</div>
+        <p>Каждый поток ест память и переключается с накладными расходами. Потоков в пуле немного (по умолчанию до 32, но не больше <code class="inl">cpu_count + 4</code>), и при сотне одновременных запросов очередь образуется уже в пуле. Если библиотека умеет асинхронно — бери асинхронную: для HTTP это <code class="inl">httpx.AsyncClient</code> из дня 9.</p>
+      </div>
+    </section>
+
+    <section class="section" id="gil">
+      <div class="kicker">Границы</div>
+      <h2 class="h2"><span class="badge">⚙️</span>GIL: поток — не второй процессор</h2>
+      <p>Логичный вопрос: если поток спасает от блокировки, почему бы не запускать в потоках вообще всё? Потому что потоки в Python не дают параллельно исполнять код на нескольких ядрах. За это отвечает GIL — глобальная блокировка интерпретатора.</p>
+
+      <div class="term">
+        <div class="term__word">GIL (Global Interpreter Lock)</div>
+        <p>Встроенный механизм CPython: в каждый момент байткод Python исполняет только один поток. Потоки по очереди получают блокировку, поэтому операции на Python-коде не ускоряются от добавления потоков.</p>
+        <p class="term__example">Восемь щупалец тянутся к одной плите — работать на ней может только одно. Потоки не делают кухню шире.</p>
+      </div>
+
+      <p>Важная оговорка: на время системных вызовов — чтения с диска, ожидания сети, <code class="inl">time.sleep</code> — GIL отпускается. Именно поэтому <code class="inl">to_thread</code> и работает для ввода-вывода: поток спит, GIL свободен, loop живёт. А с расчётами иначе: они выполняются в самом интерпретаторе и держат GIL.</p>
+
+      <p>Проверим. Рядом с работой запускаем heartbeat-задачу, которая каждые 20 мс ставит «тик», и смотрим, сколько тиков успело пройти и какая была максимальная пауза.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">gil_measure.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+import time
+from concurrent.futures import ProcessPoolExecutor
+
+def io_work():
+    time.sleep(0.8)
+
+def cpu_loop(n=20_000_000):
+    total = 0
+    for i in range(n):
+        total += i * i
+    return total
+
+def cpu_c(n=100_000_000):
+    return sum(range(n))
+
+async def measure(result, label):
+    ticks = 0
+    max_gap = 0.0
+    last = time.perf_counter()
+    stopped = False
+
+    async def beat():
+        nonlocal ticks, max_gap, last
+        while not stopped:
+            await asyncio.sleep(0.02)
+            now = time.perf_counter()
+            gap = now - last
+            last = now
+            ticks += 1
+            max_gap = max(max_gap, gap)
+
+    task = asyncio.create_task(beat())
+    started = time.perf_counter()
+    await result
+    elapsed = time.perf_counter() - started
+    stopped = True
+    await task
+    print(f"{label:<22} работа {elapsed:.3f} с, тиков {ticks:>2}, макс. пауза {max_gap*1000:>4.0f} мс")
+
+async def main():
+    loop = asyncio.get_running_loop()
+    await measure(asyncio.to_thread(io_work), "to_thread: sleep")
+    await measure(asyncio.to_thread(cpu_loop), "to_thread: Python-цикл")
+    await measure(asyncio.to_thread(cpu_c), "to_thread: sum(range)")
+    with ProcessPoolExecutor(max_workers=1) as pool:
+        await measure(loop.run_in_executor(pool, cpu_c), "ProcessPool: sum(range)")
+
+if __name__ == "__main__":
+    asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">to_thread: sleep       работа 0.805 с, тиков 39, макс. пауза   21 мс
+to_thread: Python-цикл работа 0.637 с, тиков 20, макс. пауза   40 мс
+to_thread: sum(range)  работа 0.417 с, тиков  1, макс. пауза  438 мс
+ProcessPool: sum(range) работа 0.521 с, тиков 25, макс. пауза   21 мс</code></pre>
+      </div>
+
+      <p>Четыре строки — четыре разных вывода. На <code class="inl">time.sleep</code> loop получил 39 тиков: ожидание в потоке GIL не держит. На Python-цикле тиков вдвое меньше обычного, паузы выросли до 40 мс: GIL периодически переключается, loop дышит, но медленно.</p>
+      <p>Самый резкий случай — <code class="inl">sum(range(100_000_000))</code>. Эта работа выполняется внутри C, GIL на неё не переключается, и heartbeat застыл: один тик за 0.417 с работы, максимальная пауза 438 мс. В эти миллисекунды сервер не отвечал никому.</p>
+
+      <div class="term">
+        <div class="term__word">ProcessPoolExecutor</div>
+        <p>Пул процессов из модуля <code class="inl">concurrent.futures</code>. Каждый процесс — свой интерпретатор со своим GIL, поэтому расчёты идут по-настоящему параллельно. Цена — запуск процессов и сериализация аргументов и результатов.</p>
+        <p class="term__example">Вместо одного повара с одной плитой нанимаем вторую кухню: готовить могут одновременно, но передавать блюда нужно через окошко.</p>
+      </div>
+
+      <p>Последняя строка замера это подтверждает: тот же <code class="inl">sum(range)</code> в отдельном процессе дал 25 тиков и паузу 21 мс. Event loop не заметил работы вообще. Так и лечат CPU-bound: не потоками, а процессами или несколькими воркерами uvicorn.</p>
+
+      <div class="warn">
+        <div class="callout__title">⚠️ Два подводных камня процессов</div>
+        <p>Аргументы и результат должны переживать сериализацию (pickle): открытый сокет или соединение с базой в процесс не передашь. На macOS процесс к тому же запускается через spawn, поэтому код запуска оборачивают в <code class="inl">if __name__ == "__main__":</code> — без этого новый процесс попытается импортировать главный модуль заново и упадёт.</p>
+      </div>
+    </section>
+
+    <section class="section" id="debug">
+      <div class="kicker">Диагностика</div>
+      <h2 class="h2"><span class="badge">🔍</span>Как поймать блокировку у себя</h2>
+      <p>Искать такие строки глазами в чужом коде утомительно. У asyncio есть дебаг-режим: он замеряет, сколько времени loop тратит на один колбэк, и предупреждает, если это дольше порога. Код менять не нужно.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">debug_block.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+import time
+
+async def fetch():
+    time.sleep(0.6)          # блокирующий вызов внутри корутины
+    return "ok"
+
+async def main():
+    await asyncio.gather(fetch(), asyncio.sleep(0.1))
+    print("готово")
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <p>Обычный запуск молчит и печатает только <code class="inl">готово</code>. Запускаем тот же файл с переменной окружения <code class="inl">PYTHONASYNCIODEBUG=1</code>:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">PYTHONASYNCIODEBUG=1 python debug_block.py</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">Executing &lt;Task finished name='Task-2' coro=&lt;fetch() done, defined at …/polka/debug_block.py:4&gt; result='ok' created at …/python3.15/asyncio/tasks.py:755&gt; took 0.605 seconds
+готово</code></pre>
+      </div>
+
+      <p>Строка <code class="inl">took 0.605 seconds</code> — приговор. Задача <code class="inl">fetch</code> держала поток 605 миллисекунд, хотя должна была только ждать. Имя корутины и файл указаны прямо в предупреждении, дальше уже дело техники — найти строку со сном или запросом.</p>
+
+      <p>Тот же режим можно включить внутри кода — полезно, когда приложение запускает кто-то другой (uvicorn, тесты). Заодно настраивается порог: по умолчанию он 0.1 с.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">debug_block.py · вариант</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">async def main():
+    loop = asyncio.get_running_loop()
+    loop.set_debug(True)
+    loop.slow_callback_duration = 0.1
+    await asyncio.gather(fetch(), asyncio.sleep(0.1))
+    print("готово")</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">Executing &lt;Task finished name='Task-2' coro=&lt;fetch() done, defined at …/polka/debug_block.py:4&gt; result='ok' created at …/python3.15/asyncio/tasks.py:755&gt; took 0.604 seconds
+готово</code></pre>
+      </div>
+
+      <div class="tip">
+        <div class="callout__title">🔍 Дебаг-режим в работе</div>
+        <p>Включай его локально и в тестах: он ловит не только блокировки, но и никогда не ожидавшиеся корутины. В продакшене он дорогой — loop хранит стеки всех задач и тратит на это память.</p>
+      </div>
+    </section>
+
+    <section class="section" id="lab">
+      <div class="kicker">Руками</div>
+      <h2 class="h2"><span class="badge">🧪</span>Лаборатория: три вердикта дебаг-режима</h2>
+      <p>Собери файл с двумя задачами: одна блокирует loop, вторая прячет тот же сон в поток. Запусти сначала без дебага, потом с дебагом — и сравни, сколько предупреждений будет.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">lab10.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio
+import time
+
+async def blocked():
+    time.sleep(0.3)                      # блокирует loop
+
+async def threaded():
+    await asyncio.to_thread(time.sleep, 0.3)   # ждёт в потоке
+
+async def main():
+    await asyncio.gather(blocked(), threaded())
+    print("готово")
+
+asyncio.run(main())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">python lab10.py
+PYTHONASYNCIODEBUG=1 python lab10.py</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод без дебага</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">готово</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод с дебагом</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">Executing &lt;Task finished name='Task-2' coro=&lt;blocked() done, defined at /private/tmp/nz-lab/lab10.py:4&gt; result=None created at …/python3.15/asyncio/tasks.py:755&gt; took 0.310 seconds
+готово</code></pre>
+      </div>
+
+      <p>Предупреждение одно. <code class="inl">blocked</code> получила его за 310 мс сна в потоке, а <code class="inl">threaded</code> — нет: внутри потока ожидание не держит event loop. Значит, критерий не «есть ли <code class="inl">to_thread</code> в коде», а «сколько времени задача держит поток, когда могла бы ждать».</p>
+      <p>Теперь поменяй в <code class="inl">main</code> порог: добавь <code class="inl">loop.set_debug(True)</code> и <code class="inl">loop.slow_callback_duration = 0.05</code>. Запускай без переменной окружения. Предупреждение останется, а порог можно ставить под свой сервис: 50 мс для API — уже заметно.</p>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Где прячется блокировка</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ requests.get внутри async def</div>
+          <div class="error-card__row"><b>Причина:</b> синхронный HTTP-клиент ждёт ответа в потоке. Пока он ждёт, loop не обслуживает другие запросы, и <code class="inl">gather</code> превращается в очередь.</div>
+          <div class="error-card__row"><b>Лечение:</b> <code class="inl">httpx.AsyncClient</code> или, если код менять нельзя, <code class="inl">await asyncio.to_thread(requests.get, url)</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ open() и файлы в асинхронной функции</div>
+          <div class="error-card__row"><b>Причина:</b> файловый ввод-вывод умеет блокировать: большой файл, медленный диск, сетевая папка. <code class="inl">Path.read_text()</code> держит loop, как и <code class="inl">time.sleep</code>.</div>
+          <div class="error-card__row"><b>Лечение:</b> для больших и редких операций — <code class="inl">to_thread</code>. <code class="inl">aiofiles</code> — удобная обёртка, но внутри тот же пул потоков, а не магия.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ «Всё async, значит быстро»</div>
+          <div class="error-card__row"><b>Причина:</b> async ускоряет ожидание, а не вычисления. Расчёт в корутине занимает тот же поток и держит GIL, сколько бы <code class="inl">async def</code> ни было в подписи.</div>
+          <div class="error-card__row"><b>Лечение:</b> CPU-bound — в <code class="inl">ProcessPoolExecutor</code> или в отдельные воркеры. Async-функция сама по себе не добавляет ни ядер, ни потоков.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ create_task сделает быстрее</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">create_task</code> планирует корутину в том же loop и том же потоке. Если внутри блокирующий вызов, он переедет в другую задачу и всё равно всех остановит.</div>
+          <div class="error-card__row"><b>Лечение:</b> сначала убрать блокировку (<code class="inl">to_thread</code>, async-клиент, процесс), потом задача. Планирование не лечит причину.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 25 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Вернуть сканеру скорость, не переписывая запросы.</b> В <code class="inl">polka/scan.py</code> из дня 5 запросы идут по очереди. Сделай <code class="inl">polka/scan_async.py</code>: функционально тот же сканер, но асинхронный и с замером, который доказывает разницу.</p>
+        <ul class="criteria">
+          <li>Каждая проверка — <code class="inl">async def check(url)</code>, результаты собираются через <code class="inl">asyncio.gather</code>.</li>
+          <li>Внутри <code class="inl">check</code> — <code class="inl">await asyncio.to_thread(requests.get, url, timeout=5)</code>: библиотека остаётся синхронной, loop не блокируется.</li>
+          <li><code class="inl">requests.RequestException</code> ловится на каждую ссылку: мёртвый адрес не роняет скан.</li>
+          <li>Печатается таблица «статус — время — URL» и строка «всего: X с, ссылок N».</li>
+          <li>В <code class="inl">urls.txt</code> — три ссылки <code class="inl">httpbin.org/delay/1</code> и одна мёртвая <code class="inl">http://127.0.0.1:9/</code>.</li>
+          <li>Запусти оба варианта (с <code class="inl">to_thread</code> и без) и сохрани два числа в <code class="inl">notes/async-scan.md</code>.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>3 медленные ссылки без <code>to_thread</code></td><td>Сумма времён ≈ 4.8–5.0 с — <code>gather</code> не помог</td></tr>
+              <tr><td>Те же ссылки с <code>to_thread</code></td><td>≈ 1.7 с, все три задачи идут вместе</td></tr>
+              <tr><td>Мёртвая ссылка в списке</td><td>Скан доходит до конца, в строке — <code>ConnectionError</code></td></tr>
+              <tr><td>Одна ссылка отвечает 1 с, вторая 0.2 с</td><td>Общее время определяется медленной, а не суммой</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">scan_async.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">import asyncio
+import time
+from pathlib import Path
+
+import requests
+
+HERE = Path(__file__).parent
+urls = [line.strip() for line in (HERE / "urls.txt").read_text().splitlines() if line.strip()]
+
+async def check(url):
+    started = time.perf_counter()
+    try:
+        response = await asyncio.to_thread(requests.get, url, timeout=5)
+        return url, response.status_code, time.perf_counter() - started
+    except requests.RequestException as exc:
+        return url, type(exc).__name__, time.perf_counter() - started
+
+async def main():
+    started = time.perf_counter()
+    rows = await asyncio.gather(*(check(url) for url in urls))
+    for url, status, elapsed in rows:
+        print(f"{str(status):&lt;18} {elapsed:&gt;6.2f} с  {url}")
+    total = time.perf_counter() - started
+    print(f"\nвсего: {total:.2f} с, ссылок {len(rows)}")
+
+asyncio.run(main())</code></pre>
+          </div>
+          <p>Вывод с <code class="inl">to_thread</code> на этой машине:</p>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text">200                  1.54 с  https://httpbin.org/delay/1?i=1
+200                  1.68 с  https://httpbin.org/delay/1?i=2
+200                  1.56 с  https://httpbin.org/delay/1?i=3
+ConnectionError      0.00 с  http://127.0.0.1:9/
+
+всего: 1.68 с, ссылок 4</code></pre>
+          </div>
+          <p>Вариант без <code class="inl">to_thread</code> — та же программа, внутри обычный <code class="inl">response = requests.get(url, timeout=5)</code>:</p>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">Вывод без to_thread</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text">200                  1.56 с  https://httpbin.org/delay/1?i=1
+200                  1.68 с  https://httpbin.org/delay/1?i=2
+200                  1.67 с  https://httpbin.org/delay/1?i=3
+ConnectionError      0.00 с  http://127.0.0.1:9/
+
+всего: 4.91 с, ссылок 4</code></pre>
+          </div>
+          <p>Числа для <code class="inl">notes/async-scan.md</code>: было 4.91 с, стало 1.68 с. Мёртвая ссылка в обоих случаях попала в таблицу как <code class="inl">ConnectionError</code> и скан не уронила.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 4 минуты · блокирует или ждёт</div>
+      <p>Для каждой строки скажи: блокирует event loop или отдаёт управление. Потом проверь себя.</p>
+      <ol>
+        <li><code class="inl">time.sleep(1)</code></li>
+        <li><code class="inl">await asyncio.sleep(1)</code></li>
+        <li><code class="inl">requests.get(url)</code></li>
+        <li><code class="inl">await asyncio.to_thread(requests.get, url)</code></li>
+        <li><code class="inl">Path("dump.json").read_text()</code></li>
+        <li><code class="inl">await client.get(url)</code> в httpx</li>
+        <li><code class="inl">sum(range(50_000_000))</code></li>
+        <li><code class="inl">await loop.run_in_executor(process_pool, cpu_work)</code></li>
+      </ol>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>Блокируют: 1, 3, 5, 7. Отдают управление: 2, 4, 6, 8. Пятая строка зависит от размера файла и диска: маленький конфиг никто не заметит, а дамп на сотни мегабайт остановит loop.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>Event loop однопоточный: блокирующий вызов останавливает все задачи, а не одну.</li>
+        <li><code class="inl">gather</code> не лечит блокировку — он лишь собирает результаты, когда очередь дойдёт.</li>
+        <li><code class="inl">asyncio.to_thread</code> уводит синхронное ожидание в поток: на замере 1.31 с превратились в 1.01 с.</li>
+        <li>GIL отпускается на I/O и держится на вычислениях: CPU-bound в потоке замедляет loop, а не ускоряет работу.</li>
+        <li>Для CPU-bound — <code class="inl">ProcessPoolExecutor</code> или отдельные воркеры, не потоки.</li>
+        <li>Блокировку ловит дебаг-режим: <code class="inl">PYTHONASYNCIODEBUG=1</code>, <code class="inl">loop.set_debug(True)</code>, <code class="inl">slow_callback_duration</code>.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 11</div>
+        <p>Скорость мы вернули. Но пока кухня работает быстро, никто не заметил, что из очереди тихо пропадают заказы: задача упала, а отчёт пустой.</p>
+        <p>Завтра разберём, куда деваются исключения в асинхронных задачах, почему «Task exception was never retrieved» — это про твой сервис и как сделать так, чтобы падение не терялось.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 10 · «Блокирующий код»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

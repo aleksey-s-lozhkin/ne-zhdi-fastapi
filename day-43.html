@@ -1,0 +1,485 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 43. WebSocket — Не жди</title>
+<meta name="description" content="WebSocket в FastAPI: рукопожатие 101 Switching Protocols, @app.websocket, приём и отправка, broadcast двум клиентам, отличие от SSE, замер доставки трёх событий, разрыв и ConnectionClosed, тесты через TestClient.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-43.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="День 43. WebSocket — Не жди">
+<meta property="og:description" content="WebSocket в FastAPI: рукопожатие 101 Switching Protocols, @app.websocket, приём и отправка, broadcast двум клиентам, отличие от SSE, замер доставки трёх событий, разрыв и ConnectionClosed, тесты через TestClient.">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-43.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="День 43. WebSocket — Не жди">
+<meta name="twitter:description" content="WebSocket в FastAPI: рукопожатие 101 Switching Protocols, @app.websocket, приём и отправка, broadcast двум клиентам, отличие от SSE, замер доставки трёх событий, разрыв и ConnectionClosed, тесты через TestClient.">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="day-43" data-part="5">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 43 · WebSocket</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>43</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 43 · Часть V. Настоящая асинхронность</div>
+      <h1>WebSocket</h1>
+      <p class="dayhead__lead">Вчера SSE дал нам один канал: сервер говорит, клиент слушает. Сегодня канал двусторонний — браузер и сервер могут писать друг другу в любой момент. Сделаем хаб событий «Полки», доставим три события двум клиентам, разберём рукопожатие и научимся переживать разрыв соединения.</p>
+      <div class="meta">
+        <span class="chip">⏱ 30–35 минут · урок</span>
+        <span class="chip">🔌 рукопожатие 101</span>
+        <span class="chip">📡 broadcast</span>
+        <span class="chip">🎯 задача: WS-хаб</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Почтовый ящик удобен: положил письмо — и свободен. Но если надо перекинуться парой слов, бегать к ящику глупо. Для этого есть рация: нажал — говоришь, услышали оба.</p>
+        <p>WebSocket — это рация. Один раз настроились на канал, и дальше говорим в обе стороны, пока кто-нибудь не выключит. Плата за это — канал надо держать открытым и следить, что он жив.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Три вопроса из дней 41–42.</p>
+      <ol>
+        <li>Чем SSE отличается от обычного HTTP-ответа? <details><summary>Показать ответ</summary><p>Ответ не закрывается: сервер держит соединение и дописывает события порциями. Формат — <code class="inl">text/event-stream</code>, события начинаются с <code class="inl">data:</code>.</p></details></li>
+        <li>Почему SSE не подходит для чата? <details><summary>Показать ответ</summary><p>Канал односторонний: сервер → клиент. Чтобы клиент сказал что-то серверу, нужен отдельный HTTP-запрос, и обратной доставки по тому же каналу нет.</p></details></li>
+        <li>Что означает код <code class="inl">101</code>? <details><summary>Показать ответ</summary><p>Switching Protocols — протокол меняется. Для WebSocket это значит, что HTTP-соединение превращается в канал с кадрами WebSocket.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="why">
+      <div class="kicker">Выбор</div>
+      <h2 class="h2"><span class="badge">🆚</span>SSE или WebSocket</h2>
+      <p>Оба варианта — «сервер присылает события, когда они появились». Разница в направлении и цене. SSE — это обычный HTTP-ответ, который не заканчивается: прокси понимают его, браузер переподключается сам, а сервер только пишет. WebSocket — отдельный протокол поверх одного TCP-соединения, где обе стороны могут отправлять кадры когда угодно.</p>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th></th><th>SSE</th><th>WebSocket</th></tr></thead>
+          <tbody>
+            <tr><td>Направление</td><td>сервер → клиент</td><td>в обе стороны</td></tr>
+            <tr><td>Протокол</td><td>обычный HTTP</td><td>Upgrade с HTTP на WS</td></tr>
+            <tr><td>Переподключение</td><td>встроено в браузер</td><td>пишем сами</td></tr>
+            <tr><td>Прокси и кэши</td><td>работает как обычный стрим</td><td>нужен Upgrade, не все прокси дружат</td></tr>
+            <tr><td>Когда брать</td><td>статусы, уведомления, прогресс</td><td>чат, совместное редактирование, игры</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <figure class="art">
+        <img src="assets/maps/sse-vs-ws.svg" alt="Сравнение SSE и WebSocket: слева SSE — GET-запрос держит ответ открытым, сервер шлёт события data/id/retry, браузер переподключается сам; справа WebSocket — рукопожатие Upgrade и 101, затем кадры в обе стороны и рассылка всем клиентам; внизу таблица «когда что»" width="1000" height="720" loading="lazy">
+        <figcaption>Один канал сервер → клиент или двусторонний канал после рукопожатия. Внизу — шпаргалка «когда что».</figcaption>
+      </figure>
+
+      <p>Для «Полки» честный ответ: для статуса обработки ссылки хватило бы SSE — мы это уже сделали. WebSocket нужен, когда клиент тоже говорит: например, подписывается на конкретные ссылки, снимает подписку, шлёт «покажи прогресс». Даже если сегодня мы используем его как односторонний — учимся на нём, потому что в реальном проекте выбор часто падает на WS «на вырост».</p>
+
+      <div class="term">
+        <div class="term__word">Кадр</div>
+        <p>Единица данных в WebSocket. Бывают текстовые и бинарные, плюс служебные <code class="inl">ping</code>/<code class="inl">pong</code> и кадр закрытия с кодом и причиной. Прикладной код обычно видит только текстовые/бинарные сообщения.</p>
+        <p class="term__example">Строка в рации: «приём», «понял», «конец связи» — каждое сообщение это отдельный кадр.</p>
+      </div>
+    </section>
+
+    <section class="section" id="handshake">
+      <div class="kicker">Рукопожатие</div>
+      <h2 class="h2"><span class="badge">🤝</span>Как HTTP превращается в канал</h2>
+      <p>Клиент посылает обычный GET с заголовками <code class="inl">Upgrade: websocket</code> и случайным ключом. Сервер отвечает <code class="inl">101 Switching Protocols</code> и своим ключом-подтверждением. После этого байты в сокете — уже не HTTP, а кадры WebSocket.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal · curl</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -i --http1.1 --max-time 1 \
+  -H "Connection: Upgrade" -H "Upgrade: websocket" \
+  -H "Sec-WebSocket-Version: 13" \
+  -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" \
+  http://127.0.0.1:28480/ws/links</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">HTTP/1.1 101 Switching Protocols
+Upgrade: websocket
+Connection: Upgrade
+Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=
+date: Tue, 01 Dec 2026 18:52:40 GMT
+server: uvicorn</code></pre>
+      </div>
+
+      <p><code class="inl">Sec-WebSocket-Accept</code> — это <code class="inl">base64(sha1(ключ_клиента + GUID))</code>, где GUID фиксирован стандартом. Проверка нужна, чтобы обычный HTTP-ответ нельзя было принять за WebSocket. Дальше curl просто висит: соединение открыто и ждёт кадров, поэтому <code class="inl">--max-time 1</code> обрывает его с ошибкой таймаута — это ожидаемо.</p>
+
+      <p>А если прийти на этот адрес обычным GET без заголовков? FastAPI не найдёт HTTP-обработчик и ответит <code class="inl">404</code>: у WebSocket-маршрута другая область видимости.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · без Upgrade</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">HTTP/1.1 404 Not Found
+content-type: application/json</code></pre>
+      </div>
+    </section>
+
+    <section class="section" id="hub">
+      <div class="kicker">Код</div>
+      <h2 class="h2"><span class="badge">🧩</span>Хаб: подписчики и рассылка</h2>
+      <p>Сервер должен помнить, кто сейчас на связи, и уметь отправить событие всем. Держим набор сокетов под <code class="inl">asyncio.Lock</code>: подключаются и отключаются клиенты из разных задач, а <code class="inl">set</code> в Python не потокобезопасен для изменения.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/events.py · хаб</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">class Hub:
+    def __init__(self) -> None:
+        self._clients: set[WebSocket] = set()
+        self._lock = asyncio.Lock()
+
+    async def connect(self, ws: WebSocket) -> None:
+        await ws.accept()
+        async with self._lock:
+            self._clients.add(ws)
+
+    async def disconnect(self, ws: WebSocket) -> None:
+        async with self._lock:
+            self._clients.discard(ws)
+
+    async def broadcast(self, payload: dict) -> int:
+        async with self._lock:
+            clients = list(self._clients)
+        delivered = 0
+        for ws in clients:
+            try:
+                await ws.send_json(payload)
+                delivered += 1
+            except Exception:      # сокет уже закрыт
+                await self.disconnect(ws)
+        return delivered</code></pre>
+      </div>
+
+      <p>Маршрут — это обычная функция с декоратором <code class="inl">@router.websocket</code>. Внутри бесконечный цикл: ждём сообщение от клиента и отвечаем. Когда клиент отключается, <code class="inl">receive_text</code> бросает <code class="inl">WebSocketDisconnect</code> — именно здесь клиента надо убрать из набора, иначе <code class="inl">broadcast</code> будет каждый раз спотыкаться о мёртвый сокет.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/events.py · маршрут</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@router.websocket("/ws/links")
+async def ws_links(ws: WebSocket) -> None:
+    hub: Hub = ws.app.state.hub
+    await hub.connect(ws)
+    try:
+        while True:
+            raw = await ws.receive_text()
+            if raw == "ping":
+                await ws.send_json({"type": "pong", "clients": hub.size})
+    except WebSocketDisconnect:
+        await hub.disconnect(ws)</code></pre>
+      </div>
+
+      <p>Событие появляется после обновления метаданных ссылки. Обработчик <code class="inl">POST /links/{id}/refresh</code> отвечает <code class="inl">202</code> сразу, а тяжёлую часть уносит в <code class="inl">BackgroundTasks</code> — потом она и вызывает <code class="inl">broadcast</code>. Так клиент не ждёт сеть.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/events.py · событие</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">async def simulate_refresh(hub: Hub, link_id: int) -> None:
+    await asyncio.sleep(0.02)          # здесь будет fetch_meta
+    await hub.broadcast(
+        {"type": "link.ready", "link_id": link_id,
+         "title": f"Ссылка {link_id}"}
+    )
+
+
+@router.post("/links/{link_id}/refresh", status_code=202)
+async def refresh_link(link_id: int, background: BackgroundTasks,
+                       hub: Hub = Depends(get_hub)) -> dict:
+    background.add_task(simulate_refresh, hub, link_id)
+    return {"link_id": link_id, "status": "pending",
+            "clients": hub.size}</code></pre>
+      </div>
+
+      <p>В логах uvicorn видно два уровня: HTTP-запрос на обновление и отдельная строка про WebSocket-соединение. <code class="inl">[accepted]</code> — рукопожатие прошло, <code class="inl">connection open</code> — канал открыт.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">uvicorn.log</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">INFO: 127.0.0.1:50929 - "WebSocket /ws/links" [accepted]
+INFO:     connection open
+INFO:     127.0.0.1:50930 - "POST /links/101/refresh HTTP/1.1" 202 Accepted</code></pre>
+      </div>
+    </section>
+
+    <section class="section" id="measure">
+      <div class="kicker">Замер</div>
+      <h2 class="h2"><span class="badge">⏱</span>Три события — двум клиентам</h2>
+      <p>Проверяем то, ради чего всё затевалось: одно событие должно дойти до всех подключённых клиентов, а не только до того, кто заказал обновление. Скрипт открывает два WebSocket-соединения и запускает три обновления одновременно через <code class="inl">httpx</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">ws_measure.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">async def client(label, log, ready):
+    async with websockets.connect(WS_URL) as ws:
+        print(f"{label}: рукопожатие 101, "
+              f"accept={ws.response.headers['sec-websocket-accept']}")
+        ready.set()
+        while True:
+            raw = await ws.recv()
+            log.append((time.perf_counter(), label, json.loads(raw)))</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">client-A: рукопожатие 101, accept=nxG8xGGqSvQ3…
+client-B: рукопожатие 101, accept=y81ITkF1httO…
+ответы: [(202, 101), (202, 102), (202, 103)]
+событий всего: 6
+  client-A: 3 события за 0.0 мс, первое через +33.7 мс
+  client-B: 3 события за 0.1 мс, первое через +33.6 мс
+запросы: 13.2 мс; разброс доставки: 0.1 мс
+     33.6 мс  client-B  {'type': 'link.ready', 'link_id': 101, …}
+     33.7 мс  client-B  {'type': 'link.ready', 'link_id': 102, …}
+     33.7 мс  client-B  {'type': 'link.ready', 'link_id': 103, …}
+     33.7 мс  client-A  {'type': 'link.ready', 'link_id': 101, …}
+     33.7 мс  client-A  {'type': 'link.ready', 'link_id': 102, …}
+     33.7 мс  client-A  {'type': 'link.ready', 'link_id': 103, …}</code></pre>
+      </div>
+
+      <p>Читаем числа. Три HTTP-запроса заняли 13.2 мс. События пришли через 33.6–33.7 мс: разница — это <code class="inl">asyncio.sleep(0.02)</code> в фоновой задаче плюс накладные расходы. Главное: <b>шесть доставок, по три на клиента, разброс между клиентами 0.1 мс</b>. Событие не выбирает «кому», его получают все, кто был в наборе на момент рассылки.</p>
+
+      <p>Проверим ещё одну вещь: историю никто не хранит. Клиент, подключившийся после первого события, получит только следующие.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">late_subscriber.py · вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">health: {'status': 'ok', 'clients': 3}
+A получил: [1, 2]
+B получил: [1, 2]
+C (подключился позже) получил: [2]</code></pre>
+      </div>
+
+      <p>Это нормальное поведение WebSocket-хаба, а не баг. Если новому клиенту нужен текущий статус, отправляйте его отдельным сообщением сразу после <code class="inl">accept</code> — «снимок» плюс поток изменений.</p>
+    </section>
+
+    <section class="section" id="breaks">
+      <div class="kicker">Разрыв</div>
+      <h2 class="h2"><span class="badge">🔌</span>Соединение умерло. Что тогда?</h2>
+      <p>Канал живёт, пока обе стороны его держат. Умер процесс, пропал Wi-Fi, прокси разорвал соединение — клиент получит исключение. При штатном завершении сервер успевает прислать кадр закрытия, и клиент видит код <code class="inl">1012</code> (Service Restart).</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">close_test.py · штатная остановка</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">соединение открыто
+исключение: ConnectionClosedError
+код: 1012 reason: ''</code></pre>
+      </div>
+
+      <p>А если процесс убить без предупреждения, кадра закрытия не будет вовсе: <code class="inl">rcvd</code> окажется <code class="inl">None</code>. Для приложения это тот самый «аварийный» случай, который браузеры показывают как код 1006, — и лечится он переподключением.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">close_test.py · kill -9</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">соединение открыто
+исключение: ConnectionClosedError
+код: None reason: None</code></pre>
+      </div>
+
+      <p>На стороне сервера тот же разрыв приходит как <code class="inl">WebSocketDisconnect</code> в цикле <code class="inl">receive_text</code>. Минимальная гигиена: убрать клиента из набора, не дать <code class="inl">broadcast</code> упасть на мёртвом сокете и не держать бесконечное ожидание без таймаута. Для «жив ли канал» клиенты и серверы шлют служебные ping, а <code class="inl">websockets</code> автоматически отвечает pong.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">клиент с переподключением</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">import asyncio, websockets
+
+async def listen() -> None:
+    delay = 1
+    while True:
+        try:
+            async with websockets.connect(
+                    "ws://127.0.0.1:28480/ws/links") as ws:
+                delay = 1
+                async for raw in ws:
+                    print("событие:", raw)
+        except websockets.exceptions.ConnectionClosed:
+            print(f"обрыв, переподключаюсь через {delay} с")
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 30)</code></pre>
+      </div>
+
+      <p>Обрати внимание на рост задержки: при падении сервера клиенты не должны долбить его каждые 100 мс. Экспоненциальная пауза с потолком — базовый рецепт.</p>
+    </section>
+
+    <section class="section" id="tests">
+      <div class="kicker">Тесты</div>
+      <h2 class="h2"><span class="badge">🧪</span>Без браузера и без сервера</h2>
+      <p>WebSocket можно проверять в обычном тесте: <code class="inl">TestClient</code> умеет открыть соединение и работать с ним синхронно. Это удобно для CI: не нужен ни uvicorn, ни браузер.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">testclient_ws.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from fastapi.testclient import TestClient
+from app.main import app
+
+with TestClient(app) as client:
+    with client.websocket_connect("/ws/links") as ws:
+        ws.send_text("ping")
+        print(ws.receive_json())
+        r = client.post("/links/7/refresh")
+        print(r.status_code, r.json())
+        print(ws.receive_json())</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">ответ на ping: {'type': 'pong', 'clients': 1}
+POST /links/7/refresh: 202 {'link_id': 7, 'status': 'pending', 'clients': 1}
+событие: {'type': 'link.ready', 'link_id': 7, 'title': 'Ссылка 7'}</code></pre>
+      </div>
+
+      <p>В тестах <code class="inl">TestClient</code> выполняет фоновые задачи до возврата из <code class="inl">post</code>, поэтому событие уже ждёт в очереди соединения. На живом сервере между 202 и событием есть задержка — мы её и измеряли. И да: если увидишь предупреждение Starlette про <code class="inl">httpx2</code>, это не ошибка — тест работает.</p>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что ломается в WS</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ Хаб в памяти процесса</div>
+          <div class="error-card__row"><b>Причина:</b> запустили два воркера uvicorn — у каждого свой набор клиентов; событие из воркера A не видит клиентов воркера B.</div>
+          <div class="error-card__row"><b>Лечение:</b> для нескольких процессов — Redis pub/sub или общий брокер; для одного процесса это нормально и быстро.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Параллельная запись в сокет</div>
+          <div class="error-card__row"><b>Причина:</b> две задачи одновременно вызывают <code class="inl">send_json</code> — кадры могут перемешаться, соединение порвётся.</div>
+          <div class="error-card__row"><b>Лечение:</b> одна очередь на клиента или <code class="inl">asyncio.Lock</code> вокруг отправки.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Мёртвые клиенты в наборе</div>
+          <div class="error-card__row"><b>Причина:</b> клиент ушёл, а <code class="inl">WebSocketDisconnect</code> не обработан; <code class="inl">broadcast</code> падает на первом же мёртвом сокете.</div>
+          <div class="error-card__row"><b>Лечение:</b> <code class="inl">try/except</code> в цикле рассылки и <code class="inl">discard</code> после ошибки, плюс обработка разрыва в маршруте.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Ожидание без таймаута</div>
+          <div class="error-card__row"><b>Причина:</b> соединение висит часами, сервер не знает, что клиент «зомби», ресурсы копятся.</div>
+          <div class="error-card__row"><b>Лечение:</b> ping/pong с интервалом, таймаут на неактивность и лимит числа соединений.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 35 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Сделай WS-хаб для событий обработки ссылок.</b> Маршрут <code class="inl">/ws/links</code>, набор подключённых клиентов, рассылка <code class="inl">link.ready</code> после обновления ссылки, аккуратная обработка отключений и добровольного выхода.</p>
+        <ul class="criteria">
+          <li><code class="inl">@app.websocket("/ws/links")</code> принимает соединение и добавляет клиента в набор.</li>
+          <li>Есть ответ на <code class="inl">{"type": "ping"}</code> или строку <code class="inl">ping</code> — <code class="inl">pong</code> с числом клиентов.</li>
+          <li>После <code class="inl">POST /links/{id}/refresh</code> событие <code class="inl">link.ready</code> получают <b>все</b> подключённые клиенты.</li>
+          <li>При отключении клиент удаляется из набора; число в <code class="inl">/health</code> уменьшается.</li>
+          <li>Работает тест через <code class="inl">TestClient.websocket_connect</code> без запуска uvicorn.</li>
+          <li>Есть скрипт-замер: два клиента, три события, вывод времени доставки.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>Один клиент, ping</td><td><code class="inl">pong</code>, <code class="inl">clients: 1</code></td></tr>
+              <tr><td>Два клиента, три refresh</td><td>6 доставок, по 3 на клиента, разброс &lt; 1 мс</td></tr>
+              <tr><td>Клиент подключился позже</td><td>Получает только новые события</td></tr>
+              <tr><td>Клиент закрыл соединение</td><td>Сервер удалил его; следующий broadcast не падает</td></tr>
+              <tr><td>Убить сервер с клиентом</td><td>Клиент ловит <code class="inl">ConnectionClosedError</code> и переподключается</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <p>Полный хаб — в разделе «Код». Для задачи хватит трёх вещей: <code class="inl">Hub</code> с набором и <code class="inl">broadcast</code>, маршрут с <code class="inl">try/except WebSocketDisconnect</code> и вызов <code class="inl">broadcast</code> из фоновой задачи обновления. В тесте проверяй и «двое получили», и «третий не получил старое».</p>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">test_ws.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">def test_broadcast_to_all():
+    with TestClient(app) as client:
+        with client.websocket_connect("/ws/links") as a, \
+             client.websocket_connect("/ws/links") as b:
+            client.post("/links/1/refresh")
+            assert a.receive_json()["link_id"] == 1
+            assert b.receive_json()["link_id"] == 1</code></pre>
+          </div>
+          <p>Обрати внимание: <code class="inl">TestClient</code> синхронный, поэтому фоновые задачи успевают выполниться к моменту <code class="inl">receive_json</code>. На живом сервере то же самое проверяется скриптом из раздела «Замер».</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 4 минуты · WS вслух</div>
+      <p>По памяти: чем SSE отличается от WebSocket; что происходит при рукопожатии; зачем <code class="inl">Sec-WebSocket-Accept</code>; что делает <code class="inl">broadcast</code>; почему мёртвый клиент мешает; как сервер узнаёт об отключении; зачем нужен ping/pong; почему хаб в памяти ломается на нескольких воркерах.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>SSE — односторонний HTTP-стрим, WS — двусторонний канал после Upgrade. Рукопожатие меняет протокол на 101, ключ подтверждает, что это именно WS. <code class="inl">broadcast</code> обходит всех клиентов и шлёт каждому. Мёртвый сокет нельзя держать: отправка упадёт. Отключение приходит как <code class="inl">WebSocketDisconnect</code>. Ping/pong проверяет живость канала. В памяти — только один процесс, для нескольких нужен брокер.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>WebSocket начинается с HTTP-запроса с <code class="inl">Upgrade: websocket</code> и ответа <code class="inl">101</code>; дальше — кадры.</li>
+        <li>Хаб = набор сокетов под блокировкой + рассылка всем; новые клиенты историю не получают.</li>
+        <li>Событие после обновления ссылки уходит всем: замер — 3 события, 2 клиента, разброс 0.1 мс.</li>
+        <li>Разрыв — обычная ситуация: <code class="inl">WebSocketDisconnect</code> на сервере, <code class="inl">ConnectionClosedError</code> и переподключение с паузой на клиенте.</li>
+        <li>Один процесс — хаб в памяти; несколько воркеров — общий брокер (Redis pub/sub).</li>
+        <li>Тестируется без сервера: <code class="inl">TestClient.websocket_connect</code>.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 44</div>
+        <p>События летают, канал двусторонний. Но у ссылки есть обложка — картинка, которую пользователь загружает с компьютера. Это уже не текст и не JSON: байты, размер, тип и имя файла.</p>
+        <p>Завтра — файлы: multipart, лимит размера с отказом 413, проверка типа по содержимому, безопасное имя вместо клиентского, отдача с ETag и стримингом. И снова проверим всё живыми curl.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 43 · «WebSocket»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

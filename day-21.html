@@ -1,0 +1,690 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 21. Роутеры и структура — Не жди</title>
+<meta name="description" content="APIRouter с prefix и tags, слои проекта «Полка», lifespan через asynccontextmanager, pydantic-settings и .env, Settings как зависимость. Живой запуск uvicorn и curl.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-21.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="День 21. Роутеры и структура — Не жди">
+<meta property="og:description" content="APIRouter с prefix и tags, слои проекта «Полка», lifespan через asynccontextmanager, pydantic-settings и .env, Settings как зависимость. Живой запуск uvicorn и curl.">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-21.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="День 21. Роутеры и структура — Не жди">
+<meta name="twitter:description" content="APIRouter с prefix и tags, слои проекта «Полка», lifespan через asynccontextmanager, pydantic-settings и .env, Settings как зависимость. Живой запуск uvicorn и curl.">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="day-21" data-part="3">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 21 · роутеры и структура</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>21</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 21 · Часть III. FastAPI с нуля</div>
+      <h1>Роутеры и структура</h1>
+      <p class="dayhead__lead">Пока «Полка» живёт в одном <code class="inl">main.py</code>, её легко читать. Но эндпоинтов становится больше, рядом появляются схемы, настройки и репозиторий — и файл превращается в свалку. Сегодня разложим проект по слоям, вынесем маршруты в <code class="inl">APIRouter</code>, подключим <code class="inl">lifespan</code> и настройки из <code class="inl">.env</code>.</p>
+      <div class="meta">
+        <span class="chip">⏱ 35–40 минут · урок</span>
+        <span class="chip">🗂️ APIRouter</span>
+        <span class="chip">⚙️ lifespan и settings</span>
+        <span class="chip">🎯 задача: разложить по слоям</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>Сначала у меня на кухне был один повар и одна доска. Он делал всё: и суп, и десерт, и мытьё посуды. Пока заказов мало — нормально. Когда пошёл поток, пришлось разделить цеха.</p>
+        <p>Теперь у каждого цеха свой вход и своё меню, а склад с продуктами один на всех. Сегодня сделаем так же с кодом: маршруты — по цехам, настройки — на складе.</p>
+      </div>
+    </div>
+
+    <div class="warmup">
+      <div class="warmup__label">🔁 Разминка · 3 минуты</div>
+      <p class="small">Три вопроса из дней 16–20. Сначала ответь себе, потом открой спойлер.</p>
+      <ol>
+        <li>Куда FastAPI положит <code class="inl">link_id</code> из пути <code class="inl">/links/{link_id}</code> и <code class="inl">limit=10</code> из запроса <code class="inl">?limit=10</code>? <details><summary>Показать ответ</summary><p><code class="inl">link_id</code> — path-параметр, он часть адреса и обязателен. <code class="inl">limit</code> — query-параметр: идёт после <code class="inl">?</code>, у него есть значение по умолчанию, поэтому он необязателен.</p></details></li>
+        <li>Зачем в <code class="inl">response_model</code> указывать схему, если функция и так возвращает словарь или модель? <details><summary>Показать ответ</summary><p>FastAPI фильтрует ответ по схеме: лишние поля не утекут наружу, а документация получит точный контракт ответа. Возвращать можно что угодно — наружу уйдёт только описанное.</p></details></li>
+        <li>Что даёт <code class="inl">Depends(get_repo)</code>, если можно вызвать <code class="inl">repo</code> напрямую? <details><summary>Показать ответ</summary><p>FastAPI готовит зависимость сам, кэширует её в рамках запроса и позволяет подменить в тестах через <code class="inl">dependency_overrides</code>. Обработчик не знает, откуда взялся репозиторий.</p></details></li>
+      </ol>
+    </div>
+
+    <section class="section" id="why">
+      <div class="kicker">Зачем</div>
+      <h2 class="h2"><span class="badge">🧱</span>Один файл — это не структура</h2>
+      <p>К дню 20 в <code class="inl">main.py</code> у «Полки» лежат создание приложения, эндпоинты, схемы Pydantic, репозиторий и настройки. Читается ещё терпимо. Дальше появится PATCH, DELETE, middleware, обработчики ошибок — и файл вырастет до нескольких сотен строк.</p>
+      <p>Проблема не в длине как таковой. Проблема в том, что в одном файле смешаны разные причины для изменений: добавить эндпоинт, поменять формат ответа, поправить конфиг. Правки в одной части файла конфликтуют с правками в другой, а тесты тянут за собой весь мир.</p>
+      <p>Лечится это слоями. Каждый слой отвечает за одно и знает только то, что ему нужно. Направление импортов — сверху вниз: <code class="inl">main</code> знает про роутеры, роутеры — про репозиторий и схемы, репозиторий — только про схемы и данные. Обратных стрелок нет.</p>
+
+      <div class="term">
+        <div class="term__word">Слой</div>
+        <p>Группа файлов с одной ответственностью: маршруты, хранение, схемы, настройки, сборка приложения. Слои общаются через импорты в одну сторону — сверху вниз.</p>
+        <p class="term__example">Кухня: зал принимает заказы, цех готовит, склад хранит продукты. Повар не бегает в зал принимать заказ.</p>
+      </div>
+
+      <div class="term">
+        <div class="term__word">APIRouter</div>
+        <p>Мини-приложение FastAPI: набор маршрутов, который подключается к основному приложению через <code class="inl">include_router</code>. У роутера есть свой префикс и свои теги, поэтому пути в нём пишутся короче.</p>
+        <p class="term__example">Отдельный цех со своим входом: внутри свои рецепты, снаружи один адрес.</p>
+      </div>
+    </section>
+
+    <section class="section" id="tree">
+      <div class="kicker">Структура</div>
+      <h2 class="h2"><span class="badge">🗂️</span>Как выглядит «Полка»</h2>
+      <p>Вот к чему мы идём. Пока это каталог <code class="inl">polka/</code>, в котором уже есть сканеры из части II. Внутри появляется пакет <code class="inl">app/</code> — там живёт сервис.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">polka/</span><span class="codecard__badge">tree</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">polka/
+  scan.py            # часть II: асинхронный сканер
+  scan_async.py
+  urls.txt
+  .env               # не в git
+  .env.example       # образец без секретов
+  .gitignore
+  app/
+    __init__.py
+    main.py          # собирает приложение
+    settings.py      # Settings через pydantic-settings
+    deps.py          # get_settings, get_repo
+    models.py        # схемы Pydantic
+    repo.py          # LinkRepo: CRUD в памяти
+    routers/
+      __init__.py
+      links.py       # /links
+      health.py      # /health</code></pre>
+      </div>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Файл</th><th>Ответственность</th><th>Про что не знает</th></tr></thead>
+          <tbody>
+            <tr><td><code>main.py</code></td><td>создаёт app, подключает роутеры, lifespan</td><td>как устроено хранение</td></tr>
+            <tr><td><code>routers/*.py</code></td><td>HTTP: путь, параметры, коды, ответы</td><td>как выглядит .env</td></tr>
+            <tr><td><code>deps.py</code></td><td>связка: отдаёт готовые репозиторий и настройки</td><td>про HTTP-пути</td></tr>
+            <tr><td><code>repo.py</code></td><td>данные: seed, all, get, add, update, delete</td><td>про FastAPI и роутеры</td></tr>
+            <tr><td><code>models.py</code></td><td>схемы запроса и ответа</td><td>про хранение и HTTP</td></tr>
+            <tr><td><code>settings.py</code></td><td>конфигурация из окружения</td><td>про всё остальное</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <figure class="art">
+        <img src="assets/maps/palka-structure.svg" alt="Схема слоёв «Полки»: main собирает приложение, routers принимают HTTP, deps связывает, repo и models работают с данными, settings читает окружение. Стрелки импортов идут сверху вниз" width="1000" height="720" loading="lazy">
+        <figcaption>Сверху — сборка приложения, ниже — HTTP-слой, ещё ниже — данные и схемы. Импорты идут только вниз: репозиторий не знает про роутеры, настройки не знают ни о ком.</figcaption>
+      </figure>
+
+      <p>Проверка «правильно ли разложено» простая: попробуй представить <code class="inl">repo.py</code> без FastAPI. Если получается — слой чистый. Если репозиторий импортирует <code class="inl">APIRouter</code> или <code class="inl">HTTPException</code>, граница уже нарушена.</p>
+    </section>
+
+    <section class="section" id="repo">
+      <div class="kicker">Хранилище</div>
+      <h2 class="h2"><span class="badge">🗃️</span>repo.py: данные отдельно от HTTP</h2>
+      <p>Список <code class="inl">LINKS</code> из <code class="inl">app/links.py</code> переезжает в <code class="inl">app/repo.py</code> и превращается в класс <code class="inl">LinkRepo</code>. Экземпляр один на приложение, а методы <code class="inl">all</code>, <code class="inl">get</code>, <code class="inl">add</code>, <code class="inl">delete</code> прячут словарь за понятными операциями. Это первый день, когда появляется <code class="inl">app/repo.py</code>: до него данные жили просто в списке.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/repo.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from dataclasses import dataclass
+from datetime import datetime, timezone
+
+from .models import LinkCreate
+
+
+@dataclass
+class Link:
+    id: int
+    url: str
+    title: str
+    description: str | None
+    tags: list[str]
+    is_public: bool
+    created_at: datetime
+
+
+class LinkRepo:
+    def __init__(self) -&gt; None:
+        self._items: dict[int, Link] = {}
+        self._next_id = 1
+
+    def seed(self, count: int) -&gt; None:
+        seeds = [
+            ("https://fastapi.tiangolo.com/", "FastAPI", ["docs"]),
+            ("https://www.python.org/", "Python", ["docs"]),
+            ("https://docs.python.org/3/", "Документация Python", ["python", "docs"]),
+        ]
+        for url, title, tags in seeds[:count]:
+            self.add(LinkCreate(url=url, title=title, tags=tags, is_public=True))
+
+    def all(self, tag: str | None = None, limit: int = 10, offset: int = 0) -&gt; list[Link]:
+        items = list(self._items.values())
+        if tag is not None:
+            items = [link for link in items if tag in link.tags]
+        return items[offset : offset + limit]
+
+    def get(self, link_id: int) -&gt; Link | None:
+        return self._items.get(link_id)
+
+    def add(self, payload: LinkCreate) -&gt; Link:
+        link = Link(
+            id=self._next_id,
+            url=str(payload.url),
+            title=payload.title,
+            description=payload.description,
+            tags=list(payload.tags),
+            is_public=payload.is_public,
+            created_at=datetime.now(timezone.utc),
+        )
+        self._items[link.id] = link
+        self._next_id += 1
+        return link
+
+    def delete(self, link_id: int) -&gt; bool:
+        return self._items.pop(link_id, None) is not None</code></pre>
+      </div>
+
+      <p>Репозиторий не знает про FastAPI: он возвращает <code class="inl">None</code> или <code class="inl">False</code>, а превращать это в <code>404</code> — работа роутера. Импорты идут только вниз: <code class="inl">repo.py</code> знает про <code class="inl">models.py</code>, но не про <code class="inl">APIRouter</code>. Метод <code class="inl">delete</code> пока не используется; вместе с <code class="inl">update</code> он понадобится для <code class="inl">PATCH</code> и <code class="inl">DELETE</code> в дне 24. Тогда же в <code class="inl">models.py</code> появится <code class="inl">LinkUpdate</code>.</p>
+    </section>
+
+    <section class="section" id="router">
+      <div class="kicker">Роутер</div>
+      <h2 class="h2"><span class="badge">🔌</span>Выносим маршруты в APIRouter</h2>
+      <p>Начнём с <code class="inl">routers/links.py</code>. Здесь те же самые эндпоинты, что были в <code class="inl">main.py</code>, только теперь их хозяин — роутер. <code class="inl">prefix="/links"</code> избавляет от повторов в каждом пути, а <code class="inl">tags=["links"]</code> позже сгруппирует операции в документации.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/routers/links.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from fastapi import APIRouter, Depends, HTTPException, Query
+
+from ..deps import get_repo
+from ..models import LinkCreate, LinkRead
+from ..repo import LinkRepo
+
+router = APIRouter(prefix="/links", tags=["links"])
+
+
+@router.get("", response_model=list[LinkRead], summary="Список ссылок")
+async def list_links(
+    tag: str | None = None,
+    limit: int = Query(10, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    repo: LinkRepo = Depends(get_repo),
+) -> list[LinkRead]:
+    return repo.all(tag=tag, limit=limit, offset=offset)
+
+
+@router.get("/{link_id}", response_model=LinkRead, summary="Ссылка по id")
+async def get_link(link_id: int, repo: LinkRepo = Depends(get_repo)) -> LinkRead:
+    link = repo.get(link_id)
+    if link is None:
+        raise HTTPException(status_code=404, detail="Ссылка не найдена")
+    return link
+
+
+@router.post("", response_model=LinkRead, status_code=201,
+             summary="Добавить ссылку")
+async def create_link(
+    data: LinkCreate, repo: LinkRepo = Depends(get_repo)
+) -> LinkRead:
+    return repo.add(data)</code></pre>
+      </div>
+
+      <p>Обрати внимание на путь внутри роутера: <code class="inl">@router.get("")</code> — пустая строка. Префикс уже содержит <code class="inl">/links</code>, поэтому пустая строка даёт ровно <code class="inl">/links</code>. Если написать <code class="inl">@router.get("/links")</code>, получится <code class="inl">/links/links</code> — классическая ловушка при переносе.</p>
+
+      <p>Второй роутер — служебный. Он маленький, но показывает принцип: у каждого модуля свой <code class="inl">APIRouter</code>, даже если маршрут один.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/routers/health.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from fastapi import APIRouter
+
+router = APIRouter(tags=["service"])
+
+
+@router.get("/health", summary="Проверка живости")
+async def health() -> dict[str, str]:
+    return {"status": "ok"}</code></pre>
+      </div>
+
+      <p>Теперь <code class="inl">main.py</code> худеет: он только собирает приложение из частей. Импорт роутеров идёт из пакета <code class="inl">routers</code>, поэтому в <code class="inl">routers/__init__.py</code> ничего писать не нужно — Python найдёт модули сам.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+from .deps import get_settings
+from .repo import LinkRepo
+from .routers import health, links
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    cfg = get_settings()
+    app.state.repo = LinkRepo()
+    if cfg.debug:
+        print(f"[lifespan] {cfg.app_name}: старт")
+        app.state.repo.seed(cfg.links_seed)
+    yield
+    print(f"[lifespan] {cfg.app_name}: остановка")
+
+
+app = FastAPI(title="Полка", version="1.0.0", lifespan=lifespan)
+app.include_router(health.router)
+app.include_router(links.router)</code></pre>
+      </div>
+
+      <p>Запускаем и проверяем, что пути не поехали. Лог и ответы — с этой машины:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">uvicorn app.main:app --port 28517
+curl -s localhost:28517/health
+curl -s "localhost:28517/links?limit=2"</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">INFO:     Started server process [59012]
+INFO:     Waiting for application startup.
+[lifespan] Полка: старт
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:28517 (Press CTRL+C to quit)
+
+{"status":"ok"}
+[{"id":1,"url":"https://fastapi.tiangolo.com/","title":"FastAPI",...},
+ {"id":2,"url":"https://www.python.org/","title":"Python",...}]</code></pre>
+      </div>
+
+      <p>Пути в OpenAPI сложились правильно: <code class="inl">/health</code>, <code class="inl">/links</code>, <code class="inl">/links/{link_id}</code>. Префикс роутера применился, теги прикрепились. Если бы <code class="inl">include_router</code> забыли, все три адреса вернули бы <code class="inl">404</code> — приложение работает, но маршрутов в нём нет.</p>
+    </section>
+
+    <section class="section" id="prefix">
+      <div class="kicker">Префиксы</div>
+      <h2 class="h2"><span class="badge">🧩</span>Порядок подключения и вложенные префиксы</h2>
+      <p><code class="inl">include_router</code> можно вызывать сколько угодно раз и с дополнительным префиксом. Он складывается с префиксом роутера: <code class="inl">include_router(links.router, prefix="/api")</code> превращает <code class="inl">/links</code> в <code class="inl">/api/links</code>. Это пригодится завтра, когда появится версия API.</p>
+      <p>Порядок подключения важен, когда два маршрута могут совпасть. FastAPI проверяет роуты в том порядке, в каком они добавлены. Правило простое: конкретные пути подключай раньше параметрических. Для «Полки» это значит, что <code class="inl">/links/search</code>, если появится, должен идти до <code class="inl">/links/{link_id}</code>.</p>
+
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ 404 на всех адресах</div>
+          <div class="error-card__row"><b>Причина:</b> роутер создан, но <code class="inl">app.include_router(...)</code> забыт. Файл импортируется, приложение поднимается — маршрутов нет.</div>
+          <div class="error-card__row"><b>Лечение:</b> проверить <code class="inl">main.py</code> и открыть <code class="inl">/openapi.json</code>: если путей нет, дело в подключении.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ /links/links вместо /links</div>
+          <div class="error-card__row"><b>Причина:</b> префикс указан дважды — в роутере и ещё раз в пути декоратора.</div>
+          <div class="error-card__row"><b>Лечение:</b> внутри роутера писать путь без префикса: <code class="inl">@router.get("")</code> или <code class="inl">@router.get("/{link_id}")</code>.</div>
+        </div>
+      </div>
+
+      <p>Проверим ловушку руками. В нашем приложении <code class="inl">/links/links</code> попадает в маршрут <code class="inl">/links/{link_id}</code>, и FastAPI пытается превратить строку <code class="inl">links</code> в число:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">curl -s -w "\nHTTP %{http_code}\n" localhost:28517/links/links
+curl -s -w "\nHTTP %{http_code}\n" localhost:28517/api/links</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">{"detail":[{"type":"int_parsing","loc":["path","link_id"],
+"msg":"Input should be a valid integer, unable to parse string as an integer",
+"input":"links"}]}
+HTTP 422
+{"detail":"Not Found"}
+HTTP 404</code></pre>
+      </div>
+
+      <p>Первое — не «страница не найдена», а ошибка валидации: путь существует, но значение не того типа. Второе — честный <code class="inl">404</code>: префикса <code class="inl">/api</code> в приложении нет. Разные ошибки, разные причины, и обе полезно узнавать с первого взгляда.</p>
+    </section>
+
+    <section class="section" id="lifespan">
+      <div class="kicker">Жизненный цикл</div>
+      <h2 class="h2"><span class="badge">⚙️</span>lifespan: что выполняется до и после</h2>
+      <p>Приложению нужно подготовиться до первого запроса: загрузить настройки, наполнить хранилище, открыть пул соединений. И убрать за собой при остановке. Для этого у FastAPI есть <code class="inl">lifespan</code> — асинхронный контекстный менеджер, который оборачивает всю жизнь приложения.</p>
+      <p>Код до <code class="inl">yield</code> выполняется на старте, после <code class="inl">yield</code> — на остановке. Пока старт не закончился, сервер не принимает запросы: uvicorn ждёт, затем печатает <code class="inl">Application startup complete</code>.</p>
+
+      <div class="term">
+        <div class="term__word">lifespan</div>
+        <p>Функция с <code class="inl">@asynccontextmanager</code>, которую FastAPI вызывает один раз на старте и один раз на остановке. Всё, что нужно сделать до первого запроса и после последнего, живёт здесь.</p>
+        <p class="term__example">Открыть цех утром, включить плиты, а вечером выключить и помыть полы. Не на каждый заказ.</p>
+      </div>
+
+      <p>Теперь главное правило: <b>lifespan не место для долгой работы</b>. Пока он выполняется, сервер не отвечает даже на <code class="inl">/health</code>. Проверим на опыте: добавим в начало <code class="inl">lifespan</code> имитацию долгой инициализации <code class="inl">await asyncio.sleep(2)</code> и попробуем достучаться каждые полсекунды.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод · опрос /health во время старта</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">попытка 1: ConnectError через 0.03 с
+попытка 2: ConnectError через 0.58 с
+попытка 3: ConnectError через 1.10 с
+попытка 4: ConnectError через 1.60 с
+попытка 5: ConnectError через 2.12 с
+попытка 6: HTTP 200 через 2.64 с</code></pre>
+      </div>
+
+      <p>Пять отказов соединения — это не сеть, а ожидание. Балансировщик в это время считает сервис мёртвым, а при масштабировании новый инстанс будет «холодным» две секунды. Короткая загрузка настроек — нормально. Долгие миграции, скачивание данных и обход внешних API — плохая идея: их место в отдельном шаге деплоя или в фоне.</p>
+
+      <div class="note">
+        <div class="callout__title">💡 Старый способ</div>
+        <p>Раньше использовали <code class="inl">@app.on_event("startup")</code> и <code class="inl">@app.on_event("shutdown")</code>. В новых версиях FastAPI это устарело: <code class="inl">lifespan</code> даёт один общий контекст, а ресурсы можно корректно закрыть в <code class="inl">finally</code> или после <code class="inl">yield</code>.</p>
+      </div>
+    </section>
+
+    <section class="section" id="settings">
+      <div class="kicker">Настройки</div>
+      <h2 class="h2"><span class="badge">🔐</span>pydantic-settings и .env</h2>
+      <p>Порт, имя сервиса, флаг отладки, размер стартовой выборки — всё это не должно быть зашито в код. Настройки читаются из окружения: переменных процесса и файла <code class="inl">.env</code>, который лежит рядом с проектом и не попадает в git.</p>
+      <p>Библиотека <code class="inl">pydantic-settings</code> описывает настройки обычной Pydantic-моделью. Типы проверяются при загрузке: <code class="inl">debug: bool</code> превратит строку <code class="inl">"true"</code> в <code class="inl">True</code>.</p>
+
+      <p>Имена переменных — часть внешнего контракта деплоя, поэтому в «Полке» они без префикса. В Docker Compose, CI и на платформе переменные задают один раз и называют как есть: <code class="inl">DATABASE_URL</code>, <code class="inl">SECRET_KEY</code>, <code class="inl">DEBUG</code>. Префикс добавлял бы второе имя для каждой настройки. Внутри одного приложения конфликтов нет — конфликт возможен, только когда два сервиса делят один набор переменных, и тогда префикс — осознанный выбор, а не правило по умолчанию.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/settings.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        extra="ignore",
+    )
+
+    app_name: str = "polka"
+    version: str = "1.0.0"
+    debug: bool = False
+    links_seed: int = 3
+    cors_origins: list[str] = [
+        "http://localhost:5173",
+        "https://polka.example",
+    ]</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">.env</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">APP_NAME=Полка
+VERSION=1.0.0
+DEBUG=true
+LINKS_SEED=3
+CORS_ORIGINS=["http://localhost:5173","https://polka.example"]</code></pre>
+      </div>
+
+      <p><code class="inl">cors_origins</code> — список, поэтому в окружении он задаётся JSON-строкой. Сами CORS-настройки понадобятся в дне 23, когда к «Полке» подключится фронтенд; пока поле просто живёт в <code class="inl">Settings</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">.env.example</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">APP_NAME=polka
+VERSION=1.0.0
+DEBUG=false
+LINKS_SEED=3
+CORS_ORIGINS=["http://localhost:5173"]</code></pre>
+      </div>
+
+      <p>Файл <code class="inl">.env.example</code> — образец без секретов, его коммитят в git. Настоящий <code class="inl">.env</code> остаётся только на машине разработчика.</p>
+
+      <p>Проверим три сценария: значения из <code class="inl">.env</code>, переменная окружения поверх файла и голые умолчания, когда файла нет.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">python -c "from app.settings import Settings; s=Settings(); print(s.app_name, s.version, s.debug, s.links_seed)"
+DEBUG=false python -c "from app.settings import Settings; s=Settings(); print('debug =', s.debug)"
+cd /tmp && python -c "import sys; sys.path.insert(0,'/tmp/polka3'); from app.settings import Settings; s=Settings(); print(s.app_name, s.version, s.debug, s.links_seed)"</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">Полка 1.0.0 True 3
+debug = False
+polka 1.0.0 False 3</code></pre>
+      </div>
+
+      <p>Третья строка — важная. Когда запускаешь из другой папки, <code class="inl">.env</code> не находится, и настройки молча берут умолчания. Поэтому и <code class="inl">uvicorn</code>, и скрипты запускай из корня <code class="inl">polka/</code>, где лежит <code class="inl">.env</code>. Если нужна другая папка — задай <code class="inl">env_file</code> абсолютным путём.</p>
+
+      <p>Секреты в git не едут: <code class="inl">.env</code> в <code class="inl">.gitignore</code>, а в репозиторий кладут <code class="inl">.env.example</code> с пустыми значениями. Проверка это подтверждает:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">git check-ignore -v .env</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">.gitignore:4:.env	.env</code></pre>
+      </div>
+    </section>
+
+    <section class="section" id="deps">
+      <div class="kicker">Зависимость</div>
+      <h2 class="h2"><span class="badge">🔌</span>Settings как зависимость</h2>
+      <p>Читать <code class="inl">Settings()</code> в каждом обработчике — расточительно: файл и окружение перечитываются на каждый запрос. Надёжнее завести функцию-зависимость с <code class="inl">lru_cache</code>: первый вызов создаёт объект, дальше отдаётся готовый.</p>
+      <p>С репозиторием другой приём: он создаётся один раз в <code class="inl">lifespan</code> и кладётся в <code class="inl">app.state</code>. <code class="inl">get_repo</code> достаёт его оттуда по ссылке на запрос — поэтому тесты могут положить в <code class="inl">app.state</code> свой репозиторий.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/deps.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from functools import lru_cache
+
+from fastapi import Request
+
+from .repo import LinkRepo
+from .settings import Settings
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+def get_repo(request: Request) -> LinkRepo:
+    return request.app.state.repo</code></pre>
+      </div>
+
+      <p>Теперь обработчик получает настройки так же, как репозиторий: через <code class="inl">Depends</code>. FastAPI сам вызовет <code class="inl">get_settings</code>, закэширует результат в рамках запроса и передаст аргументом. Покажем на отдельном учебном приложении, чтобы не тащить в «Полку» лишний эндпоинт:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">env_demo.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">from fastapi import Depends, FastAPI
+
+from app.deps import get_settings
+from app.settings import Settings
+
+app = FastAPI()
+
+
+@app.get("/config")
+def config(cfg: Settings = Depends(get_settings)) -> dict:
+    return {"app_name": cfg.app_name, "debug": cfg.debug, "seed": cfg.links_seed}</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">uvicorn env_demo:app --port 28519
+curl -s localhost:28519/config</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">{"app_name":"Полка","debug":true,"seed":3}</code></pre>
+      </div>
+
+      <p>Почему зависимость, а не глобальный импорт? В тестах <code class="inl">get_settings</code> подменяется через <code class="inl">dependency_overrides</code>: тест получает своё окружение и не зависит от <code class="inl">.env</code> разработчика. Это тот же приём, что с репозиторием, и он держит слои развязанными.</p>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <div class="kicker">Грабли</div>
+      <h2 class="h2"><span class="badge">⚠️</span>Что ломает структуру</h2>
+      <div class="errors">
+        <div class="error-card">
+          <div class="error-card__title">❌ Циклический импорт</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">repo.py</code> импортирует роутер, а роутер — репозиторий. Python не может собрать модули.</div>
+          <div class="error-card__row"><b>Лечение:</b> импорты только сверху вниз. Репозиторий не знает про HTTP; если нужен тип — вынеси его в <code class="inl">models.py</code>.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ .env «не читается»</div>
+          <div class="error-card__row"><b>Причина:</b> запуск из другой папки: <code class="inl">.env</code> не находится, и настройки молча берут умолчания.</div>
+          <div class="error-card__row"><b>Лечение:</b> запускать из корня проекта, где лежит <code class="inl">.env</code>, и распечатать <code class="inl">Settings()</code> на старте в debug-режиме.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Долгий lifespan</div>
+          <div class="error-card__row"><b>Причина:</b> в старте ждут миграции, внешние API или большие файлы. Сервер не отвечает, healthcheck падает.</div>
+          <div class="error-card__row"><b>Лечение:</b> в lifespan — только быстрая инициализация. Долгое — отдельным шагом деплоя или в фоне после старта.</div>
+        </div>
+        <div class="error-card">
+          <div class="error-card__title">❌ Префикс указан дважды</div>
+          <div class="error-card__row"><b>Причина:</b> <code class="inl">prefix="/links"</code> в роутере и <code class="inl">"/links"</code> в декораторе. Путь становится <code class="inl">/links/links</code>.</div>
+          <div class="error-card__row"><b>Лечение:</b> внутри роутера писать путь без префикса, а полный адрес проверять в <code class="inl">/openapi.json</code>.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">отдельный заход · 30 минут · «Полка»</span>
+      </div>
+      <div class="task__body">
+        <p><b>Разложи «Полку» по слоям.</b> Создай пакет <code class="inl">app/</code> с <code class="inl">main.py</code>, <code class="inl">settings.py</code>, <code class="inl">deps.py</code>, <code class="inl">models.py</code>, <code class="inl">repo.py</code> и <code class="inl">routers/links.py</code>, <code class="inl">routers/health.py</code>. Перенеси туда код из <code class="inl">main.py</code>, ничего не меняя в поведении.</p>
+        <ul class="criteria">
+          <li>В <code class="inl">main.py</code> остались только создание <code class="inl">app</code>, <code class="inl">lifespan</code> и вызовы <code class="inl">include_router</code>.</li>
+          <li>Роутер ссылок создан с <code class="inl">prefix="/links"</code> и <code class="inl">tags=["links"]</code>; пути внутри — без префикса.</li>
+          <li><code class="inl">Settings</code> читает <code class="inl">.env</code> без префикса — имена переменных как в окружении (<code class="inl">DEBUG</code>, <code class="inl">APP_NAME</code>); <code class="inl">.env</code> в <code class="inl">.gitignore</code>.</li>
+          <li><code class="inl">lifespan</code> наполняет репозиторий демо-ссылками и печатает старт/остановку.</li>
+          <li><code class="inl">app/links.py</code> удалён: <code class="inl">LINKS</code> переехал в <code class="inl">LinkRepo</code>, <code class="inl">next_id</code> больше не нужен.</li>
+          <li><code class="inl">GET /health</code> и <code class="inl">GET /links</code> отвечают как раньше; <code class="inl">/openapi.json</code> показывает три пути.</li>
+          <li>Импорты идут только сверху вниз: <code class="inl">repo.py</code> не знает про FastAPI.</li>
+        </ul>
+        <p><b>Тест-кейсы:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td><code>GET /health</code></td><td><code>{"status":"ok"}</code></td></tr>
+              <tr><td><code>GET /links?limit=2</code></td><td>Две демо-ссылки из lifespan</td></tr>
+              <tr><td><code>GET /links/99</code></td><td><code>404</code> с <code>detail</code></td></tr>
+              <tr><td><code>GET /api/links</code></td><td><code>404</code> — префикса ещё нет</td></tr>
+              <tr><td>Запуск из другой папки</td><td><code>.env</code> не читается — понятно по логу и умолчаниям</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать решение</summary>
+          <p>Полные <code class="inl">settings.py</code>, <code class="inl">deps.py</code> и роутеры — в разделах выше. Главное — <code class="inl">main.py</code> и карта переноса.</p>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">app/main.py · итог</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-python">from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+from .deps import get_settings
+from .repo import LinkRepo
+from .routers import health, links
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    cfg = get_settings()
+    app.state.repo = LinkRepo()
+    if cfg.debug:
+        print(f"[lifespan] {cfg.app_name}: старт")
+        app.state.repo.seed(cfg.links_seed)
+    yield
+    print(f"[lifespan] {cfg.app_name}: остановка")
+
+
+app = FastAPI(title="Полка", version="1.0.0", lifespan=lifespan)
+app.include_router(health.router)
+app.include_router(links.router)</code></pre>
+          </div>
+          <p>Карта переноса: эндпоинты <code class="inl">/links</code> — в <code class="inl">routers/links.py</code>, <code class="inl">/health</code> — в <code class="inl">routers/health.py</code>, схемы — в <code class="inl">models.py</code>, <code class="inl">LinkRepo</code> — в <code class="inl">repo.py</code>, <code class="inl">get_repo</code>/<code class="inl">get_settings</code> — в <code class="inl">deps.py</code>, окружение — в <code class="inl">settings.py</code>. Если <code class="inl">openapi.json</code> всё ещё показывает старые пути, значит роутеры не подключены.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 4 минуты · карта файлов</div>
+      <p>Закрой текст и по памяти назови: где живут маршруты, где схемы, где репозиторий, где настройки; что делает <code class="inl">include_router</code>; в каком порядке выполняется код до и после <code class="inl">yield</code> в lifespan; что произойдёт, если запустить uvicorn не из корня проекта.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>Маршруты — <code class="inl">routers/*.py</code>, схемы — <code class="inl">models.py</code>, репозиторий — <code class="inl">repo.py</code>, настройки — <code class="inl">settings.py</code>. <code class="inl">include_router</code> вставляет маршруты роутера в приложение, складывая префиксы. До <code class="inl">yield</code> — старт, после — остановка. Без <code class="inl">.env</code> настройки возьмут умолчания.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>Один файл — это прототип; структура — это предсказуемые правки и тесты.</li>
+        <li><code class="inl">APIRouter(prefix="/links", tags=["links"])</code> убирает повторы; внутри роутера путь пишется без префикса.</li>
+        <li>Импорты только сверху вниз: <code class="inl">main → routers → deps → repo/models</code>; репозиторий не знает про FastAPI.</li>
+        <li><code class="inl">lifespan</code> — до первого запроса и после последнего; долгая работа здесь задерживает готовность сервера.</li>
+        <li><code class="inl">pydantic-settings</code> читает <code class="inl">.env</code> и переменные окружения без префикса — имена как в окружении; секреты не в git.</li>
+        <li><code class="inl">get_settings</code> через <code class="inl">Depends</code> и <code class="inl">lru_cache</code> — один объект на процесс и возможность подмены в тестах.</li>
+      </ul>
+    </div>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в день 22</div>
+        <p>Цеха разделены, у каждого свой вход, склад настроек на месте. Но клиенты видят не файлы, а документацию: Swagger и <code class="inl">openapi.json</code> — это меню, по которому они заказывают.</p>
+        <p>Завтра сделаем меню честным: заголовок, описание, версия, теги, примеры ответов и <code class="inl">/api/v1</code>. Документация перестанет быть автогенерацией «как получилось» и станет контрактом.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 21 · «Роутеры и структура»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>

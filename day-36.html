@@ -1,0 +1,690 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>День 36. Сборка №4 и Петля №3 — Не жди</title>
+<meta name="description" content="Сборка №4 и Петля №3: переводим «Полку» на PostgreSQL — миграция Alembic, репозиторий на AsyncSession, старые тесты на тестовой базе, curl и отчёт; затем петля — устные вопросы по всей части IV, карточки, ретро и шаблон notes/retro-03.md.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#faf5ea">
+<script defer src="assets/course.js"></script>
+<script defer src="assets/highlight.js"></script>
+<script defer src="assets/app.js"></script>
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<!-- seo:start -->
+<link rel="canonical" href="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-36.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Не жди — FastAPI">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="День 36. Сборка №4 и Петля №3 — Не жди">
+<meta property="og:description" content="Сборка №4 и Петля №3: переводим «Полку» на PostgreSQL — миграция Alembic, репозиторий на AsyncSession, старые тесты на тестовой базе, curl и отчёт; затем петля — устные вопросы по всей части IV, карточки, ретро и шаблон notes/retro-03.md.">
+<meta property="og:url" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/day-36.html">
+<meta property="og:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Не жди — FastAPI от первого запроса до прода: курс из 62 дней с осьминогом Осей">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="День 36. Сборка №4 и Петля №3 — Не жди">
+<meta name="twitter:description" content="Сборка №4 и Петля №3: переводим «Полку» на PostgreSQL — миграция Alembic, репозиторий на AsyncSession, старые тесты на тестовой базе, curl и отчёт; затем петля — устные вопросы по всей части IV, карточки, ретро и шаблон notes/retro-03.md.">
+<meta name="twitter:image" content="https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/assets/img/og-cover.png">
+<!-- seo:end -->
+</head>
+<body data-page="day-36" data-part="4">
+<a class="skip-link" href="#main">К содержанию</a>
+
+<div class="lessonbar">
+  <div class="lessonbar__inner">
+    <a class="brand" href="index.html">
+      <span class="brand__num" aria-hidden="true">🐙</span>
+      <span class="brand__title">Не жди<small>День 36 · сборка №4 и петля №3</small></span>
+    </a>
+    <div class="dots" id="dots" role="navigation" aria-label="Части курса"></div>
+    <span class="bar-day"><b>36</b> / 62</span>
+    <button class="drawer-btn" id="drawerBtn" type="button">Все дни</button>
+  </div>
+  <div class="lessonbar__progress" id="reading"></div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer__panel">
+    <div class="drawer__head">
+      <span class="drawer__title">Курс «Не жди» · 62 дня</span>
+      <button class="drawer__close" type="button" data-drawer-close>Закрыть ✕</button>
+    </div>
+    <div id="drawerList"></div>
+  </div>
+</div>
+
+<main class="page" id="main">
+  <div class="narrow">
+
+    <header class="dayhead">
+      <div class="dayhead__eyebrow">День 36 · Часть IV. Данные</div>
+      <h1>Сборка №4 и Петля №3</h1>
+      <p class="dayhead__lead">Новых тем сегодня нет. Всё, что нужно, изучено в днях 26–35: база, сессии, ORM, миграции, транзакции, слои и тесты. Осталось собрать «Полку v2» по чертежу, проверить старым контрактом и зафиксировать результат — без сюрпризов и переписывания с нуля.</p>
+      <p class="dayhead__lead"><b>Сегодня страница длиннее обычного:</b> сначала сборка, потом петля №3 на всю часть IV. Это два вечера — можно сделать сборку и коммит, а петлю перенести на следующий.</p>
+      <div class="meta">
+        <span class="chip">⏱ 45–60 минут</span>
+        <span class="chip">🔧 сборка</span>
+        <span class="chip">🧱 миграция</span>
+        <span class="chip">🧪 старые тесты</span>
+        <span class="chip">📝 отчёт</span>
+        <span class="chip">🔄 петля №3</span>
+      </div>
+    </header>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Ося объясняет</div>
+        <p>В мастерской лежат детали от прошлой смены: репозиторий, тесты, обработчики ошибок. Сегодня мы не придумываем новые блюда — мы собираем из них блюдо по меню.</p>
+        <p>У сборки есть чертёж и приёмка: старые гости должны узнать вкус, новые — увидеть, что заказы теперь хранятся в журнале. Если вкус изменился, сборку не принимают.</p>
+      </div>
+    </div>
+
+    <section class="section" id="plan">
+      <div class="kicker">Чертёж</div>
+      <h2 class="h2"><span class="badge">🗂️</span>Что должно получиться</h2>
+      <p>Цель — заменить память на PostgreSQL, не меняя HTTP-контракт. Значит, эндпоинты, коды и схемы остаются прежними, а внутри появляются <code class="inl">app/db.py</code>, <code class="inl">app/orm.py</code>, миграция и репозиторий на сессии.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Структура после сборки</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">app/
+  db.py        engine, async_sessionmaker, Base, get_session
+  orm.py       LinkRow, TagRow, link_tags
+  models.py    LinkCreate, LinkUpdate, LinkRead
+  repo.py      LinkRepo поверх AsyncSession
+  deps.py      get_repo(session), Annotated-зависимости
+  main.py      обработчики ошибок, lifespan, роутеры
+  routers/     links.py, health.py
+alembic/
+  env.py
+  versions/0001_initial.py
+tests/
+  test_links.py</code></pre>
+      </div>
+
+      <div class="table-wrap">
+        <table class="table--compact">
+          <thead><tr><th>Шаг</th><th>Что делаем</th><th>Чем проверяем</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><td><code>db.py</code> и <code>orm.py</code>, миграция</td><td><code>alembic upgrade head</code>, <code>\dt</code></td></tr>
+            <tr><td>2</td><td>репозиторий на сессии, <code>get_session</code>, <code>get_repo</code></td><td>импорты, <code>ruff</code></td></tr>
+            <tr><td>3</td><td>роутеры без изменений контракта</td><td><code>/docs</code>, старые тесты</td></tr>
+            <tr><td>4</td><td>обработчик <code>IntegrityError</code> → 409</td><td>повторный POST</td></tr>
+            <tr><td>5</td><td>тесты на тестовой базе</td><td>8 проверок</td></tr>
+            <tr><td>6</td><td>живые запросы и коммит</td><td>curl, <code>git show --stat</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="step1">
+      <div class="kicker">Шаг 1</div>
+      <h2 class="h2"><span class="badge">🧱</span>База, ORM и миграция</h2>
+      <p>Начинаем с фундамента: движок и фабрика сессий в <code class="inl">db.py</code>, таблицы в <code class="inl">orm.py</code>. Схему не создаём руками через <code class="inl">create_all</code> и не правим в psql — её описывает миграция.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/orm.py · фрагмент</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">link_tags = Table(
+    "link_tags",
+    Base.metadata,
+    Column("link_id", ForeignKey("links.id", ondelete="CASCADE"), primary_key=True),
+    Column("tag_id", ForeignKey("tags.id", ondelete="CASCADE"), primary_key=True),
+)
+
+
+class LinkRow(Base):
+    __tablename__ = "links"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    url: Mapped[str] = mapped_column(Text, unique=True)
+    title: Mapped[str] = mapped_column(Text)
+    description: Mapped[str | None] = mapped_column(Text, default=None)
+    is_public: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    tags: Mapped[list["TagRow"]] = relationship(
+        secondary=link_tags,
+        back_populates="links",
+        lazy="raise",
+        order_by="TagRow.name",
+    )</code></pre>
+      </div>
+
+      <p>Новую миграцию генерировать не нужно: <code class="inl">0001_initial.py</code> из дня 33 уже описывает ровно эту схему — <code class="inl">links</code>, <code class="inl">tags</code> и связку, включая индексы. Autogenerate здесь не помощник: он сравнивает модели с базой и на пустой базе предложил бы создать всё заново. На пустую базу накатывают уже готовую миграцию. Реальный вывод:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">alembic upgrade head
+alembic current</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> ceb97d74d495, initial schema
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+ceb97d74d495 (head)</code></pre>
+      </div>
+
+      <p>Смотрим, что в базе:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">psql · \dt</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">              List of relations
+ Schema |      Name       | Type  |  Owner   
+--------+-----------------+-------+----------
+ public | alembic_version | table | postgres
+ public | link_tags       | table | postgres
+ public | links           | table | postgres
+ public | tags            | table | postgres
+(4 rows)</code></pre>
+      </div>
+
+      <p>Таблица <code class="inl">alembic_version</code> — журнал миграций: в ней одна строка с текущей ревизией. Именно поэтому <code class="inl">alembic current</code> отвечает <code class="inl">ceb97d74d495 (head)</code>, а повторный <code class="inl">upgrade</code> ничего не делает.</p>
+    </section>
+
+    <section class="section" id="step2">
+      <div class="kicker">Шаг 2</div>
+      <h2 class="h2"><span class="badge">📚</span>Репозиторий и зависимости</h2>
+      <p>Репозиторий переезжает на сессию, но имена методов и их смысл не меняются. Открытие и закрытие сессии — забота <code class="inl">get_session</code>; репозиторий только добавляет изменения и делает <code class="inl">flush</code>.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/repo.py и app/deps.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">class LinkRepo:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+
+    async def add(self, payload: LinkCreate) -> LinkRow:
+        link = LinkRow(url=str(payload.url), title=payload.title, ...)
+        link.tags = await self._tags(payload.tags)
+        self.session.add(link)
+        await self.session.flush()
+        return link
+
+
+# app/deps.py
+def get_repo(session: SessionDep) -> LinkRepo:
+    return LinkRepo(session)
+
+
+RepoDep = Annotated[LinkRepo, Depends(get_repo)]</code></pre>
+      </div>
+
+      <p>В роутерах сигнатуры стали короче: вместо <code class="inl">repo: LinkRepo = Depends(get_repo)</code> теперь <code class="inl">repo: RepoDep</code>. Это не косметика: <code class="inl">ruff</code> перестал ругаться на <code class="inl">B008</code>, а зависимости собраны в одном месте.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/routers/links.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@router.get("", response_model=list[LinkRead], summary="Список ссылок")
+async def list_links(
+    repo: RepoDep,
+    tag: str | None = None,
+    limit: int = Query(default=10, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> list[LinkRead]:
+    rows = await repo.all(tag=tag, limit=limit, offset=offset)
+    return [LinkRead.from_row(row) for row in rows]</code></pre>
+      </div>
+    </section>
+
+    <section class="section" id="step3">
+      <div class="kicker">Шаг 3</div>
+      <h2 class="h2"><span class="badge">🚦</span>Ошибка вместо падения</h2>
+      <p>Уникальный url — новое ограничение, которого не было в памяти. Когда оно срабатывает, клиент не должен получать <code class="inl">500</code>: это ожидаемая ситуация, у неё есть свой код <code class="inl">409</code>. Обработчик из дня 34 остаётся в сборке.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">app/main.py</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python">@app.exception_handler(IntegrityError)
+async def integrity_error(request: Request, exc: IntegrityError) -> JSONResponse:
+    orig = exc.orig
+    cause = getattr(orig, "__cause__", None)
+    constraint = getattr(cause, "constraint_name", None)
+    unique = getattr(orig, "pgcode", None) == "23505"
+    message = (
+        "Ссылка с таким url уже есть"
+        if unique and constraint == "links_url_key"
+        else "Нарушено ограничение целостности"
+    )
+    return JSONResponse(status_code=409, content={...})</code></pre>
+      </div>
+
+      <p>Проверка живым запросом: первый POST создаёт ссылку, второй с тем же url получает <code class="inl">409</code> и тот же конверт ошибки, что и остальные коды.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">curl</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">HTTP/1.1 201 Created
+{"id":1,"url":"https://fastapi.tiangolo.com/","title":"FastAPI",
+ "description":null,"tags":["python","api"],"is_public":true,
+ "created_at":"2026-12-01T18:43:20.729639Z"}
+
+HTTP/1.1 409 Conflict
+x-request-id: 7107a279
+{"error":{"code":"conflict","message":"Ссылка с таким url уже есть","request_id":"7107a279"}}</code></pre>
+      </div>
+    </section>
+
+    <section class="section" id="step4">
+      <div class="kicker">Шаг 4</div>
+      <h2 class="h2"><span class="badge">🧪</span>Старые тесты</h2>
+      <p>Главная проверка сборки — не «работает ли новое», а «не сломалось ли старое». Восемь сценариев из сборки №3 прогоняются той же командой и теми же assert-ами. Изменилась только обвязка: тестовую базу нужно подготовить и очистить.</p>
+
+      <p>Посмотрим, что именно поменялось в файле тестов. Реальный diff по сравнению со сборкой №3:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">git diff --stat</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">tests/test_links.py | 38 ++++++++++++++++++++++++++++++++++++++++------
+1 file changed, 32 insertions(+), 6 deletions(-)</code></pre>
+      </div>
+
+      <p>Тридцать две добавленные строки — это engine, сессия, override и очистка базы. Ни одна проверка не тронута: <code class="inl">test_health</code>, <code class="inl">test_create_link</code>, <code class="inl">test_get_and_404</code>, пагинация, <code class="inl">PATCH</code>, удаление, валидация и <code class="inl">405</code> остались дословно.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Было → стало в make_client</span><span class="codecard__badge">python</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-python"># сборка №3: репозиторий в памяти
+def make_client() -> TestClient:
+    repo = LinkRepo()
+    app.dependency_overrides[get_repo] = lambda: repo
+    return TestClient(app)
+
+# сборка №4: тестовая база и сессия
+def make_client() -> TestClient:
+    with sync_engine.begin() as conn:
+        conn.execute(text("truncate link_tags, tags, links restart identity cascade"))
+    return TestClient(app)</code></pre>
+      </div>
+
+      <p>Реальный прогон:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">PYTHONPATH=. python tests/test_links.py</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">ok   test_create_link
+ok   test_delete
+ok   test_get_and_404
+ok   test_health
+ok   test_list_filter_and_pagination
+ok   test_method_not_allowed
+ok   test_patch_changes_only_sent_fields
+ok   test_validation_errors
+
+всего проверок: 8, все прошли</code></pre>
+      </div>
+
+      <div class="note">
+        <div class="callout__title">💡 «Без изменений» — это про проверки</div>
+        <p>Файл тестов всё же изменился: репозиторий в памяти больше не подходит, ему нужна сессия. Но сценарии, данные и ожидания остались прежними — контракт проверяется по-старому, и это главное доказательство, что API не сломан.</p>
+      </div>
+    </section>
+
+    <section class="section" id="step5">
+      <div class="kicker">Шаг 5</div>
+      <h2 class="h2"><span class="badge">🌐</span>Живые запросы</h2>
+      <p>Тесты проверяют контракт в процессе, но сборку принимают по живым запросам. Поднимаем uvicorn на базе и проходим сценарий от создания до удаления.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Terminal</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">uvicorn app.main:app --reload
+
+curl -s http://127.0.0.1:8000/health
+curl -s -X POST http://127.0.0.1:8000/links -H 'Content-Type: application/json' \
+  -d '{"url":"https://fastapi.tiangolo.com/","title":"FastAPI","tags":["python","api"]}'
+curl -s 'http://127.0.0.1:8000/links?limit=2'
+curl -s http://127.0.0.1:8000/links/99</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">HTTP/1.1 200 OK
+x-request-id: 5583827c
+x-process-time: 0.0013
+{"status":"ok"}
+
+{"id":1,"url":"https://fastapi.tiangolo.com/","title":"FastAPI",
+ "description":null,"tags":["python","api"],"is_public":true,
+ "created_at":"2026-12-01T18:43:20.729639Z"}
+
+[{"id":1,"url":"https://fastapi.tiangolo.com/","title":"FastAPI", ...}]
+
+{"error":{"code":"not_found","message":"Ссылка 99 не найдена","request_id":"ce3293ea"}}</code></pre>
+      </div>
+
+      <p>Проверим и остальные коды, которые обещает канон: <code class="inl">204</code> на удаление, <code class="inl">422</code> на плохие данные, <code class="inl">405</code> на неподдерживаемый метод. Все ответы — в едином формате ошибки.</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">DELETE /links/1 → 204 (тела нет)
+
+POST /links {"url":"не-урл","title":""} → 422
+{"error":{"code":"validation_error","message":"Проверь поля запроса",
+ "fields":[{"loc":"body.url","msg":"Input should be a valid URL, relative URL without a base"},
+           {"loc":"body.title","msg":"String should have at least 1 character"}],
+ "request_id":"9c5529ed"}}
+
+PUT /links → 405
+{"error":{"code":"method_not_allowed","message":"Method Not Allowed","request_id":"e054b704"}}</code></pre>
+      </div>
+
+      <p>После удаления ссылки в <code class="inl">link_tags</code> не остаётся связей, но теги в <code class="inl">tags</code> остаются: каскад чистит связи, а не справочник. Это нормально для v2; сборка мусора в тегах — отдельная задача, которую можно повесить на фон в части V.</p>
+    </section>
+
+    <section class="section" id="report">
+      <div class="kicker">Отчёт</div>
+      <h2 class="h2"><span class="badge">📝</span>Что изменилось</h2>
+      <p>Отчёт «что изменилось» — это не список файлов, а таблица «было / стало». Его пишут в <code class="inl">notes/build-04.md</code> и коммитят вместе с кодом, чтобы через месяц было понятно, зачем появились миграция и 409.</p>
+
+      <div class="table-wrap">
+        <table class="cases">
+          <thead><tr><th>Что</th><th>Было (v1)</th><th>Стало (v2)</th></tr></thead>
+          <tbody>
+            <tr><td>Хранилище</td><td>словарь в памяти</td><td>PostgreSQL, таблицы links / tags / link_tags</td></tr>
+            <tr><td>Репозиторий</td><td><code>LinkRepo()</code>, синхронный</td><td><code>LinkRepo(session)</code>, <code>async</code></td></tr>
+            <tr><td>Схема</td><td>создавалась кодом</td><td>миграция Alembic</td></tr>
+            <tr><td>Дубль url</td><td>невозможен</td><td><code>409</code> через <code>IntegrityError</code></td></tr>
+            <tr><td>Тесты</td><td>репозиторий в памяти</td><td>тестовая база, 8 сценариев</td></tr>
+            <tr><td>Контракт API</td><td colspan="2">не изменился: пути, коды, схемы те же</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Фиксируем результат коммитом. Реальная статистика:</p>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">git</span><span class="codecard__badge">bash</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-bash">git add -A
+git commit -m "Сборка №4: Полка v2 на PostgreSQL — ORM, миграция, репозиторий на сессии"
+git show --stat --oneline HEAD</code></pre>
+      </div>
+
+      <div class="codecard">
+        <div class="codecard__bar"><span class="codecard__name">Вывод</span><span class="codecard__badge">текст</span><button class="copy" type="button">Копировать</button></div>
+        <pre><code class="lang-text">fd73158 Сборка №4: Полка v2 на PostgreSQL — ORM, миграция, репозиторий на сессии
+ alembic.ini                                     | 149 ++++++++++++++++++++++++
+ alembic/env.py                                  |  93 +++++++++++++++
+ alembic/versions/0001_initial.py                 |  73 ++++++++++++
+ app/db.py                                       |  17 +++
+ app/deps.py                                     |  15 ++-
+ app/main.py                                     |  30 ++++-
+ app/models.py                                   |  17 ++-
+ app/orm.py                                      |  56 +++++++++
+ app/repo.py                                     |  62 ++++++----
+ app/routers/links.py                            |  21 ++--
+ app/settings.py                                 |   4 +-
+ notes/build-04.md                               |  20 ++++
+ tests/test_links.py                             |  26 +++--
+ 13 files changed, 536 insertions(+), 47 deletions(-)</code></pre>
+      </div>
+
+      <p>Пустой индекс и отсутствие <code class="inl">.env</code> в коммите — часть приёмки. В <code class="inl">.gitignore</code> уже есть строка, проверяем её перед коммитом, а не после.</p>
+    </section>
+
+    <section class="section" id="checklist">
+      <div class="kicker">Приёмка</div>
+      <h2 class="h2"><span class="badge">✅</span>Чек-лист сдачи</h2>
+      <p>Сборка считается сданной, когда выполнены все пункты. Это не формальность: каждый пункт — это реальная ошибка, которая однажды случилась в чужом проекте.</p>
+
+      <div class="checklist">
+        <label class="check"><input type="checkbox" data-check="b1"><span><code class="inl">alembic upgrade head</code> проходит с нуля, <code class="inl">downgrade -1</code> и повторный <code class="inl">upgrade</code> тоже.</span></label>
+        <label class="check"><input type="checkbox" data-check="b2"><span>Все восемь старых проверок зелёные на тестовой базе, ни одна не выключена.</span></label>
+        <label class="check"><input type="checkbox" data-check="b3"><span>Контракт не изменился: пути, коды, схемы, формат ошибки.</span></label>
+        <label class="check"><input type="checkbox" data-check="b4"><span>Дубль url даёт <code class="inl">409</code> с <code>request_id</code>, а не <code>500</code>.</span></label>
+        <label class="check"><input type="checkbox" data-check="b5"><span>Коммит один на операцию — в обработчике; <code>get_session</code> только закрывает сессию и откатывает при исключении.</span></label>
+        <label class="check"><input type="checkbox" data-check="b6"><span><code>ruff check .</code> чистый, <code>git status</code> чистый, <code>.env</code> не в индексе.</span></label>
+        <label class="check"><input type="checkbox" data-check="b7"><span>Отчёт <code>notes/build-04.md</code> с таблицей «было / стало» и реальными выводами.</span></label>
+        <label class="check"><input type="checkbox" data-check="b8"><span>curl-сценарий пройден руками: 201, 409, список, PATCH, 204, 404, 422, 405.</span></label>
+      </div>
+
+      <div class="error-card">
+        <div class="error-card__title">❌ «Тесты зелёные» на рабочей базе</div>
+        <div class="error-card__row"><b>Причина:</b> тесты смотрят в ту же базу, что и приложение, и после прогона там остаются данные — или тест удаляет рабочую строку.</div>
+        <div class="error-card__row"><b>Лечение:</b> отдельная база <code class="inl">polka_test</code>, очистка перед каждым тестом и подмена зависимости сессии, а не адреса в рабочем <code class="inl">.env</code>.</div>
+      </div>
+    </section>
+
+    <div class="quiz" data-answer="a">
+      <p class="quiz__q">Что доказывает, что сборка №4 не сломала контракт API?</p>
+      <div class="quiz__opts">
+        <button class="quiz__opt" type="button" data-opt="a" data-letter="A">Старые тесты с теми же проверками проходят на новой базе</button>
+        <button class="quiz__opt" type="button" data-opt="b" data-letter="B">В проекте появился <code>app/orm.py</code></button>
+        <button class="quiz__opt" type="button" data-opt="c" data-letter="C">Миграция применилась без ошибок</button>
+        <button class="quiz__opt" type="button" data-opt="d" data-letter="D">Код репозитория стал асинхронным</button>
+      </div>
+      <p class="quiz__why" hidden>Ни ORM, ни миграция сами по себе не говорят, что клиенты получают то же самое. Доказательство — прежние проверки контракта, прошедшие без изменений.</p>
+    </div>
+
+    <div class="task">
+      <div class="task__head">
+        <span class="task__label">🎯 Задача дня</span>
+        <span class="task__time">40 минут · сборка</span>
+      </div>
+      <div class="task__body">
+        <p><b>Собери «Полку v2» по шагам и оформи отчёт.</b> Не переписывай проект заново: меняй по одному слою и после каждого шага запускай приложение. В конце — коммит и отчёт «что изменилось».</p>
+        <ul class="criteria">
+          <li><code>app/db.py</code> и <code>app/orm.py</code> созданы; миграция <code>0001_initial.py</code> из дня 33 прочитана и применена к базе.</li>
+          <li>Репозиторий на <code>AsyncSession</code>, зависимости через <code>Annotated</code>, контракт API прежний.</li>
+          <li>Все восемь старых проверок проходят на тестовой базе; вывод приложен в отчёт.</li>
+          <li>Дубль url → <code>409</code>, атомарность ссылки и тегов проверена.</li>
+          <li>Коммит с сообщением «Сборка №4…», <code>notes/build-04.md</code> с таблицей и выводами.</li>
+          <li>Проверки <code>ruff</code>, <code>git status</code>, <code>alembic current</code> — чистые.</li>
+        </ul>
+        <p><b>Тест-кейсы приёмки:</b></p>
+        <div class="table-wrap">
+          <table class="cases">
+            <thead><tr><th>Сценарий</th><th>Ожидание</th></tr></thead>
+            <tbody>
+              <tr><td>Чистая база, затем <code>upgrade head</code></td><td>таблицы links, tags, link_tags, alembic_version</td></tr>
+              <tr><td>Повторный <code>upgrade head</code></td><td>миграция не применяется второй раз</td></tr>
+              <tr><td>Восемь старых тестов</td><td>все прошли, вывод в отчёте</td></tr>
+              <tr><td>POST с дублем url</td><td>409, одна строка в links</td></tr>
+              <tr><td>DELETE существующей ссылки</td><td>204, связи удалены, ссылки нет</td></tr>
+              <tr><td>Git-коммит после сборки</td><td><code>.env</code> и кеши не в индексе</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <details class="solution">
+          <summary>Показать шаблон отчёта</summary>
+          <div class="codecard">
+            <div class="codecard__bar"><span class="codecard__name">notes/build-04.md</span><span class="codecard__badge">markdown</span><button class="copy" type="button">Копировать</button></div>
+            <pre><code class="lang-text"># Сборка №4: Полка v2
+
+## Что изменилось
+| Что | Было | Стало |
+| --- | --- | --- |
+| Хранилище | память | PostgreSQL |
+| Репозиторий | синхронный | AsyncSession |
+| Схема | код | миграция Alembic |
+| Дубль url | невозможен | 409 |
+
+## Проверки
+- alembic upgrade head: ок, ревизия ceb97d74d495
+- тесты: 8 проверок, все прошли
+- curl: 201 / 409 / 200 / 204 / 404 / 422 / 405
+- ruff: All checks passed
+
+## Что дальше
+- вынести обработчики ошибок в app/errors.py
+- кэшировать список ссылок с TTL (часть V)
+- чистка неиспользуемых тегов</code></pre>
+          </div>
+          <p>В отчёте важны не только галочки, но и решения: почему миграция, почему 409, что осталось на потом.</p>
+        </details>
+      </div>
+    </div>
+
+    <div class="drill">
+      <div class="drill__label">⌨️ Дрилл · 4 минуты · команды сборки</div>
+      <p>Назови, что делает каждая команда: <code class="inl">alembic revision --autogenerate</code>, <code class="inl">alembic upgrade head</code>, <code class="inl">alembic downgrade -1</code>, <code class="inl">alembic current</code>, <code class="inl">git check-ignore -v .env</code>, <code class="inl">ruff check .</code>.</p>
+      <details>
+        <summary>Проверить себя</summary>
+        <p>Сгенерировать миграцию по разнице моделей и базы; применить все миграции до последней; откатить одну; показать текущую ревизию; проверить, что <code class="inl">.env</code> скрыт правилом; проверить код линтером.</p>
+      </details>
+    </div>
+
+    <div class="summary">
+      <div class="summary__title">✅ Запомни</div>
+      <ul>
+        <li>Сборка — это перенос проверенных решений в проект, а не новые идеи.</li>
+        <li>Схема живёт в миграции: <code class="inl">autogenerate</code>, глазами, <code class="inl">upgrade</code>.</li>
+        <li>Репозиторий на сессии с теми же именами; коммит один на операцию — в обработчике.</li>
+        <li>Контракт API не меняется; дубль url даёт <code class="inl">409</code>.</li>
+        <li>Старые проверки — главное доказательство, что ничего не сломано.</li>
+        <li>Сборка закрыта коммитом и отчётом «было / стало».</li>
+      </ul>
+    </div>
+
+    <section class="section" id="loop">
+      <div class="kicker">Петля №3</div>
+      <h2 class="h2"><span class="badge">🔄</span>Петля №3: часть IV вслух</h2>
+      <p>Сборка закончена, но часть IV на этом не закрыта. Петля — проверка без нового кода: объяснить своими словами то, что весь месяц делал руками. Если объяснение рассыпается, в проекте осталась дырка — лучше найти её сейчас.</p>
+      <div class="note">
+        <div class="callout__title">💡 Как проходить</div>
+        <p>Отвечай вслух, не подглядывая. Спойлер открывай после своей версии и сравнивай формулировку. На всю петлю — 20–25 минут.</p>
+      </div>
+    </section>
+
+    <section class="section" id="questions">
+      <div class="kicker">Разговор</div>
+      <h2 class="h2"><span class="badge">🗣️</span>Десять вопросов по части IV</h2>
+      <ol class="questions">
+        <li>Чем <code class="inl">psql</code> отличается от сессии SQLAlchemy и зачем нужны оба? <details><summary>Показать ответ</summary><p><code class="inl">psql</code> — клиент к базе: в нём смотрят схему, данные и планы запросов. Сессия — программная единица работы, которая держит транзакцию и объекты. В <code class="inl">psql</code> ты проверяешь, что сделала программа.</p></details></li>
+        <li>Зачем <code class="inl">create_async_engine</code> и драйвер asyncpg, если есть psycopg? <details><summary>Показать ответ</summary><p>asyncpg — асинхронный драйвер для event loop; psycopg нужен там, где async нет: миграции, скрипты, подготовка тестовой базы. Один Postgres, разные способы соединения.</p></details></li>
+        <li>Что такое unit of work и как её реализует <code class="inl">AsyncSession</code>? <details><summary>Показать ответ</summary><p>Это «единица работы»: изменения копятся в сессии, а отправляются в базу по <code class="inl">flush</code>, фиксируются по <code class="inl">commit</code>. Сессия следит за объектами и знает, что изменилось.</p></details></li>
+        <li>Чем <code class="inl">flush</code> отличается от <code class="inl">commit</code> и кто ставит границу транзакции? <details><summary>Показать ответ</summary><p><code class="inl">flush</code> отправляет изменения в текущую транзакцию, <code class="inl">commit</code> делает их видимыми всем. Граница — там, где <code class="inl">commit</code>: его делает обработчик после всех изменений; репозиторий делает только <code class="inl">flush</code>.</p></details></li>
+        <li>Почему нельзя держать одну сессию на всё приложение? <details><summary>Показать ответ</summary><p>Сессия привязана к циклу событий и не потокобезопасна: один экземпляр смешает транзакции разных запросов. Пул соединений — можно, сессию — нет.</p></details></li>
+        <li>Зачем две модели на сущность: <code class="inl">LinkRow</code> и <code class="inl">LinkRead</code>? <details><summary>Показать ответ</summary><p><code class="inl">LinkRow</code> — таблица и связи, <code class="inl">LinkRead</code> — контракт наружу: имена тегов вместо объектов, только нужные поля. Слой базы не диктует формат JSON.</p></details></li>
+        <li>Как найти N+1 и что делает <code class="inl">selectinload</code>? <details><summary>Показать ответ</summary><p>Считают SQL-запросы на запрос: список из трёх ссылок с ленивыми тегами даёт 1 + N. <code class="inl">selectinload</code> заменяет их одним дополнительным запросом и заранее грузит связь — без <code class="inl">MissingGreenlet</code> в async.</p></details></li>
+        <li>Когда индекс не ускоряет запрос и что показывает <code class="inl">EXPLAIN</code>? <details><summary>Показать ответ</summary><p>Индекс не работает при <code class="inl">LIKE '%слово'</code>, низкой селективности и выражении над колонкой. <code class="inl">EXPLAIN ANALYZE</code> показывает, читает ли база таблицу целиком (<code class="inl">Seq Scan</code>) или идёт по индексу.</p></details></li>
+        <li>Что делает <code class="inl">alembic autogenerate</code> и почему файл проверяют глазами? <details><summary>Показать ответ</summary><p>Он сравнивает модели с базой и пишет миграцию. Типы и удаления угадывает не всегда, а ошибка ломает всех — файл читают перед <code class="inl">upgrade</code>.</p></details></li>
+        <li>Как связаны <code class="inl">IntegrityError</code>, <code class="inl">FOR UPDATE</code> и идемпотентность? <details><summary>Показать ответ</summary><p><code class="inl">IntegrityError</code> — попытка нарушить ограничение, честный способ поймать дубль. <code class="inl">FOR UPDATE</code> заставляет второго ждать, когда двое меняют одну строку. Идемпотентность — когда повторный запрос не создаёт второй объект, и ограничение в базе здесь главный помощник.</p></details></li>
+      </ol>
+    </section>
+
+    <section class="section" id="loop-cards">
+      <div class="kicker">Повторение</div>
+      <h2 class="h2"><span class="badge">🃏</span>Шесть карточек</h2>
+      <p>Короткие вопросы, которые всплывают на собеседовании и в ревью. Отвечай вслух, потом открывай.</p>
+
+      <div class="try">
+        <div class="try__label">Карточка 1</div>
+        <h3>Зачем <code class="inl">expire_on_commit=False</code>?</h3>
+        <details class="answer"><summary>Ответ</summary><p>Без него объекты после <code class="inl">commit</code> помечаются устаревшими, и чтение поля вызывает запрос — в async это <code class="inl">MissingGreenlet</code>. С флагом объект остаётся доступным после коммита.</p></details>
+      </div>
+
+      <div class="try">
+        <div class="try__label">Карточка 2</div>
+        <h3>Чем <code class="inl">selectinload</code> отличается от <code class="inl">joinedload</code>?</h3>
+        <details class="answer"><summary>Ответ</summary><p><code class="inl">joinedload</code> добавляет колонки связи в тот же SQL через JOIN и может дублировать строки. <code class="inl">selectinload</code> делает отдельный запрос на всю страницу — предсказуемее для коллекций.</p></details>
+      </div>
+
+      <div class="try">
+        <div class="try__label">Карточка 3</div>
+        <h3>Почему <code class="inl">await session.execute(select(...))</code>, а не <code class="inl">session.query(...)</code>?</h3>
+        <details class="answer"><summary>Ответ</summary><p><code class="inl">select()</code> — обычное SQL-выражение 2.0-стиля: его можно собрать заранее и передать в <code class="inl">execute</code>. <code class="inl">query()</code> — старый интерфейс 1.x, в async-коде его место занял 2.0.</p></details>
+      </div>
+
+      <div class="try">
+        <div class="try__label">Карточка 4</div>
+        <h3>Что произойдёт с объектом после <code class="inl">session.add</code> без <code class="inl">flush</code> и <code class="inl">commit</code>?</h3>
+        <details class="answer"><summary>Ответ</summary><p>Объект живёт в сессии, <code class="inl">id</code> ещё нет: он появится только после <code class="inl">flush</code>. В базу запрос уйдёт при flush, а виден станет после commit.</p></details>
+      </div>
+
+      <div class="try">
+        <div class="try__label">Карточка 5</div>
+        <h3>Что проверять в файле миграции, сгенерированном autogenerate?</h3>
+        <details class="answer"><summary>Ответ</summary><p>Что не потерялись <code class="inl">NOT NULL</code> и значения по умолчанию, что типы совпадают с задумкой, что удаления не лишние, и что <code class="inl">downgrade</code> действительно откатывает изменения.</p></details>
+      </div>
+
+      <div class="try">
+        <div class="try__label">Карточка 6</div>
+        <h3>Как тестировать приложение с базой, не портя рабочую?</h3>
+        <details class="answer"><summary>Ответ</summary><p>Отдельная тестовая база, очистка перед каждым тестом (или транзакция с откатом) и подмена <code class="inl">get_session</code> через <code class="inl">dependency_overrides</code>. В TestClient — <code class="inl">NullPool</code>, чтобы не тащить соединения между циклами.</p></details>
+      </div>
+    </section>
+
+    <section class="section" id="loop-retro">
+      <div class="kicker">Ретро</div>
+      <h2 class="h2"><span class="badge">🪞</span>Ретро части IV</h2>
+      <p>Отметь то, что можешь показать в своём проекте, а не «читал и помню». Если пункт не закрыт — запиши, что перечитать, и не ставь галочку.</p>
+
+      <div class="checklist">
+        <label class="check"><input type="checkbox" data-check="r1"><span>Таблицы <code class="inl">links</code>, <code class="inl">tags</code>, <code class="inl">link_tags</code> созданы миграцией, а не <code class="inl">create_all</code>.</span></label>
+        <label class="check"><input type="checkbox" data-check="r2"><span>Репозиторий на <code class="inl">AsyncSession</code> с теми же методами; репозиторий делает <code class="inl">flush</code>, коммит — в обработчике.</span></label>
+        <label class="check"><input type="checkbox" data-check="r3"><span>Одна транзакция на запрос; исключение откатывает изменения, дубль url даёт <code class="inl">409</code>.</span></label>
+        <label class="check"><input type="checkbox" data-check="r4"><span>Список и одна ссылка грузят теги через <code class="inl">selectinload</code>; в логе два запроса.</span></label>
+        <label class="check"><input type="checkbox" data-check="r5"><span>Тесты идут на отдельной базе, восемь старых сценариев зелёные.</span></label>
+        <label class="check"><input type="checkbox" data-check="r6"><span>Могу объяснить <code class="inl">EXPLAIN</code> на своём запросе и показать, где используется индекс.</span></label>
+        <label class="check"><input type="checkbox" data-check="r7"><span>Ошибки в едином формате: <code>404</code>, <code>409</code>, <code>422</code>, <code>500</code> с <code>request_id</code>.</span></label>
+        <label class="check"><input type="checkbox" data-check="r8"><span>Сборка №4 закоммичена, <code class="inl">notes/build-04.md</code> написан, <code>ruff</code> чистый.</span></label>
+      </div>
+
+      <p>Незакрытый пункт — не «потом как-нибудь», а конкретные дни: <b>26–27</b> — SQL и движок, <b>28–29</b> — сессия и async, <b>30–31</b> — модель/схема и связи, <b>32–33</b> — запросы и миграции, <b>34–35</b> — транзакции и тесты. Запиши в <code class="inl">notes/retro-03.md</code>.</p>
+
+      <details class="solution">
+        <summary>Показать шаблон ретро</summary>
+        <div class="codecard">
+          <div class="codecard__bar"><span class="codecard__name">notes/retro-03.md</span><span class="codecard__badge">markdown</span><button class="copy" type="button">Копировать</button></div>
+          <pre><code class="lang-text"># Ретро части IV. Данные
+
+## Закрыто
+- [ ] миграция и таблицы
+- [ ] репозиторий на сессии: flush в репозитории, commit в обработчике
+- [ ] транзакции, 409 на дубль
+- [ ] selectinload, два запроса на список
+- [ ] тесты на отдельной базе
+- [ ] EXPLAIN своего запроса
+
+## Не закрыто
+- ...
+
+## Что перечитать
+- дни: ...
+- вопросы, на которые не ответил: ...
+
+## Числа
+- проверок: 8
+- SQL на список: 2
+- ревизия: ceb97d74d495
+- коммит сборки: fd73158</code></pre>
+        </div>
+        <p>Ретро — это список действий, а не отчёт для галочки. Месяц спустя он напомнит, где было тонко.</p>
+      </details>
+    </section>
+
+    <div class="osya">
+      <div class="osya__pic"><img src="assets/img/osya.gif" alt="Ося — осьминог-диспетчер" width="320" height="320" loading="lazy"></div>
+      <div>
+        <div class="osya__label">Мост в часть V</div>
+        <p>«Полка v2» собрана: ссылки в Postgres, миграция применена, тесты зелёные. Часть IV закрыта — данные больше не теряются при перезапуске.</p>
+        <p>Дальше часть V: сервис сам ходит в интернет. День 37 — <code class="inl">httpx</code> в сервисе: «Полка» будет сама сходить за заголовком ссылки, а значит, появятся таймауты, ретраи и чужие ошибки, которых не было в базе.</p>
+      </div>
+    </div>
+
+    <div class="done-wrap">
+      <button class="done-btn" id="doneBtn" type="button">✓ Отметить день пройденным</button>
+    </div>
+
+    <nav class="pager" id="pager" aria-label="Переходы" hidden></nav>
+
+    <footer class="footer">
+      <span>День 36 · «Сборка №4 и Петля №3»</span>
+      <span><a href="index.html">На главную</a> · <a href="roadmap.html">Карта</a> · <a href="diagnostic.html">Диагностика</a> · <a href="install.html">Установить</a></span>
+    </footer>
+  </div>
+</main>
+<!-- analytics:start -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "015279fcf9f04f0f93cbac29076f8819"}'></script>
+<!-- analytics:end -->
+</body>
+</html>
