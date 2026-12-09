@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://aleksey-s-lozhkin.github.io/ne-zhdi-fastapi/sitemap.xml

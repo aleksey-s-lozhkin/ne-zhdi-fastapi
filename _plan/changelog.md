@@ -205,3 +205,17 @@ PWA под подкаталогом: scope `…/ne-zhdi-fastapi/`, кэш 102 ф
 - Проверка через CDP: `Page.getAppManifest` — 0 ошибок, `Page.getInstallabilityErrors` —
   0 ошибок, service worker active, все 4 иконки отдаются 200. Офлайн-кэш — 108 файлов
   (4.98 МБ), включая `install.html` и иконки.
+
+### SEO, соцпревью и аналитика
+
+- `tools/gen_seo.cjs` — идемпотентный SEO-слой: canonical, Open Graph и Twitter-карточки
+  на всех 66 страницах, JSON-LD `Course` + `WebSite` на обложке, `robots.txt` с ссылкой
+  на карту сайта, `sitemap.xml` из 66 URL (строится из `course.js`), метка `noindex`
+  на 404. Блоки помечены `seo:start/end` и `analytics:start/end`.
+- `assets/img/og-cover.png` 1200×630 — превью для мессенджеров и соцсетей (снято
+  в браузере с Ося, локальные шрифты).
+- Счётчик посещаемости — Cloudflare Web Analytics (тот же токен, что у серии и книги):
+  сниппет на 66 страницах, 404 без счётчика. `tools/check.cjs` разрешает
+  canonical-ссылки и этот единственный внешний скрипт.
+- `tools/indexnow.cjs` + ключ `site/<key>.txt` — отправка всех URL в Bing/Yandex/Seznam
+  через IndexNow после публикации (запускается вручную, требует доступ к api.indexnow.org).

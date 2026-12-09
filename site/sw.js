@@ -1,7 +1,8 @@
 // Сгенерировано tools/gen_sw.cjs — не править руками.
 // Пересобрать после добавления страниц или картинок: node tools/gen_sw.cjs
-const CACHE = "nz-fastapi-v335c548e";
+const CACHE = "nz-fastapi-ve1843af7";
 const PRECACHE = [
+  "./1f035fa48bac72c9203055db8124b023.txt",
   "./404.html",
   "./assets/app.js",
   "./assets/course.js",
@@ -18,6 +19,7 @@ const PRECACHE = [
   "./assets/icons/icon-512.png",
   "./assets/icons/icon-maskable-512.png",
   "./assets/img/favicon.svg",
+  "./assets/img/og-cover.png",
   "./assets/img/osya-avatar.webp",
   "./assets/img/osya-hero.webp",
   "./assets/img/osya.gif",
@@ -109,7 +111,9 @@ const PRECACHE = [
   "./index.html",
   "./install.html",
   "./manifest.webmanifest",
-  "./roadmap.html"
+  "./roadmap.html",
+  "./robots.txt",
+  "./sitemap.xml"
 ];
 
 self.addEventListener("install", (e) => {

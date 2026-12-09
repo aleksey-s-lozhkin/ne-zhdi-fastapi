@@ -301,6 +301,9 @@ function collectRefs(html) {
     if (!names) continue;
     const attrs = attrsOf(m[2]);
     const offset = m.index;
+    /* canonical и alternate — абсолютные URL на этот же сайт; офлайн их не грузит */
+    const rel = (attrs.get("rel") || "").toLowerCase();
+    if (tagName === "link" && (rel === "canonical" || rel === "alternate")) continue;
     for (const name of names) {
       const val = attrs.get(name);
       if (val === undefined) continue;
@@ -379,6 +382,8 @@ function checkRef(ref, pageRel, pageFull, html, counters) {
 
   // внешние ссылки и схемы не проверяем по файлам
   if (/^(https?:)?\/\//i.test(raw)) {
+    /* единственное разрешённое внешнее исключение — счётчик Cloudflare (AGENTS §1.8) */
+    if (/static\.cloudflareinsights\.com\/beacon\.min\.js/i.test(raw)) return;
     if (ref.tagName !== "a" && ref.tagName !== "area" && ref.tagName !== "use") {
       warn(`${where}: внешний ресурс ${raw} — сайт должен открываться офлайн, положи файл локально`);
     }
